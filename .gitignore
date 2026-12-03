@@ -23,6 +23,7 @@ assets/uploads/faces/
 
 # Backup files
 *.bak
+cookies.txt
 
 # Scratch/temp
 scratch/

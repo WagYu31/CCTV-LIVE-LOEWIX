@@ -5,17 +5,114 @@
             "name": "WAGYU",
             "category": "vip",
             "role": "Super Admin & Owner",
-            "photo": "assets\/uploads\/faces\/WAGYU\/face_20260918_112025_8723.jpg",
-            "created_at": "2026-09-18 11:20:25"
+            "photo": "assets/uploads/faces/WAGYU/face_20261126_145944_1016.jpg",
+            "encoding": null,
+            "created_at": "2026-11-26 14:59:44"
         },
         {
-            "name": "PRISKA",
+            "name": "Chelsea",
             "category": "employee",
-            "role": "KARYAWAN",
-            "photo": "",
+            "role": "Staff",
+            "photo": "assets/uploads/faces/Chelsea/face_20261126_150023_1691.jpg",
             "encoding": null,
-            "created_at": "2026-09-21 09:52:29"
+            "created_at": "2026-11-26 15:00:23"
+        },
+        {
+            "name": "HANS",
+            "category": "employee",
+            "role": "Staff",
+            "photo": "assets/uploads/faces/HANS/face_20261126_150111_8266.jpg",
+            "encoding": null,
+            "created_at": "2026-11-26 15:01:11"
+        },
+        {
+            "name": "Anto",
+            "category": "employee",
+            "role": "Staff",
+            "photo": "assets/uploads/faces/Anto/face_20261126_153725_7396.jpg",
+            "encoding": null,
+            "created_at": "2026-11-26 15:37:25"
+        },
+        {
+            "name": "Dhika",
+            "category": "employee",
+            "role": "Staff",
+            "photo": "assets/uploads/faces/Dhika/face_20261126_162833_8395.jpg",
+            "encoding": null,
+            "created_at": "2026-11-26 16:28:33"
+        },
+        {
+            "name": "Bapak Edi",
+            "category": "employee",
+            "role": "Staff",
+            "photo": "assets/uploads/faces/Bapak Edi/face_20261127_094611_3067.jpg",
+            "encoding": null,
+            "created_at": "2026-11-27 09:46:12"
+        },
+        {
+            "name": "Natali",
+            "category": "employee",
+            "role": "Staff",
+            "photo": "assets/uploads/faces/Natali/face_20261127_095756_8044.jpg",
+            "encoding": null,
+            "created_at": "2026-11-27 09:57:56"
+        },
+        {
+            "name": "Aul",
+            "category": "employee",
+            "role": "Staff",
+            "photo": "assets/uploads/faces/Aul/face_20261127_095852_4943.jpg",
+            "encoding": null,
+            "created_at": "2026-11-27 09:58:52"
+        },
+        {
+            "name": "Chika",
+            "category": "employee",
+            "role": "Staff",
+            "photo": "assets/uploads/faces/Chika/face_20261127_095956_4300.jpg",
+            "encoding": null,
+            "created_at": "2026-11-27 09:59:57"
+        },
+        {
+            "name": "YAdi",
+            "category": "employee",
+            "role": "Staff",
+            "photo": "assets/uploads/faces/YAdi/face_20261127_111923_4579.jpg",
+            "encoding": null,
+            "created_at": "2026-11-27 11:19:24"
+        },
+        {
+            "name": "Rina",
+            "category": "employee",
+            "role": "Staff",
+            "photo": "assets/uploads/faces/Rina/face_20261127_140159_9598.jpg",
+            "encoding": null,
+            "created_at": "2026-11-27 14:01:59"
+        },
+        {
+            "name": "Fikry",
+            "category": "employee",
+            "role": "Staff",
+            "photo": "assets/uploads/faces/Fikry/face_20261128_100608_4268.jpg",
+            "encoding": null,
+            "created_at": "2026-11-28 10:06:09"
+        },
+        {
+            "name": "Irwan",
+            "category": "employee",
+            "role": "Staff",
+            "photo": "assets/uploads/faces/Irwan/face_20261130_094338_3312.jpg",
+            "encoding": null,
+            "created_at": "2026-11-30 09:43:39"
+        },
+        {
+            "name": "christian",
+            "category": "employee",
+            "role": "Staff",
+            "photo": "assets/uploads/faces/christian/face_20261130_102645_9903.jpg",
+            "encoding": null,
+            "created_at": "2026-11-30 10:26:45"
         }
     ],
-    "updated_at": "2026-09-21 09:52:29"
+    "updated_at": "2026-11-30 10:26:45"
 }

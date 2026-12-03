@@ -188,12 +188,15 @@ class VectorDatabase:
 
 # Multi-Tenant Vector Database Registry
 _tenant_vector_dbs: Dict[str, VectorDatabase] = {}
+_tenant_facenet_dbs: Dict[str, VectorDatabase] = {}
+_tenant_sface_dbs: Dict[str, VectorDatabase] = {}
+FACENET_DIM = 128
+SFACE_DIM = 128
 
 
 def get_vector_db(tenant_id: str = "default") -> VectorDatabase:
     """
-    Retrieve or initialize an isolated VectorDatabase for a specific tenant or location.
-    e.g. 'showroom', 'kantor', 'bioskop', 'pabrik', 'default'
+    Retrieve or initialize an isolated ArcFace 512-D VectorDatabase for a specific tenant or location.
     """
     clean_tenant = "".join(c for c in (tenant_id or "default") if c.isalnum() or c in ("_", "-")).lower()
     if not clean_tenant:
@@ -205,11 +208,51 @@ def get_vector_db(tenant_id: str = "default") -> VectorDatabase:
         else:
             base_dir = Path(DEFAULT_INDEX_PATH).parent
             idx_path = str(base_dir / f"faiss_arcface_{clean_tenant}.index")
-        _tenant_vector_dbs[clean_tenant] = VectorDatabase(index_path=idx_path)
+        _tenant_vector_dbs[clean_tenant] = VectorDatabase(dim=EMBEDDING_DIM, index_path=idx_path)
 
     return _tenant_vector_dbs[clean_tenant]
 
 
-# Global singleton default instance for backwards compatibility
+def get_facenet_vector_db(tenant_id: str = "default") -> VectorDatabase:
+    """
+    Retrieve or initialize an isolated FaceNet 128-D VectorDatabase for multi-model consensus.
+    """
+    clean_tenant = "".join(c for c in (tenant_id or "default") if c.isalnum() or c in ("_", "-")).lower()
+    if not clean_tenant:
+        clean_tenant = "default"
+
+    if clean_tenant not in _tenant_facenet_dbs:
+        base_dir = Path(DEFAULT_INDEX_PATH).parent
+        if clean_tenant == "default":
+            idx_path = str(base_dir / "faiss_facenet.index")
+        else:
+            idx_path = str(base_dir / f"faiss_facenet_{clean_tenant}.index")
+        _tenant_facenet_dbs[clean_tenant] = VectorDatabase(dim=FACENET_DIM, index_path=idx_path)
+
+    return _tenant_facenet_dbs[clean_tenant]
+
+
+def get_sface_vector_db(tenant_id: str = "default") -> VectorDatabase:
+    """
+    Retrieve or initialize an isolated OpenCV SFace 128-D ONNX VectorDatabase (3ms fast biometric verifier).
+    """
+    clean_tenant = "".join(c for c in (tenant_id or "default") if c.isalnum() or c in ("_", "-")).lower()
+    if not clean_tenant:
+        clean_tenant = "default"
+
+    if clean_tenant not in _tenant_sface_dbs:
+        base_dir = Path(DEFAULT_INDEX_PATH).parent
+        if clean_tenant == "default":
+            idx_path = str(base_dir / "faiss_sface.index")
+        else:
+            idx_path = str(base_dir / f"faiss_sface_{clean_tenant}.index")
+        _tenant_sface_dbs[clean_tenant] = VectorDatabase(dim=SFACE_DIM, index_path=idx_path)
+
+    return _tenant_sface_dbs[clean_tenant]
+
+
+# Global singleton default instances
 vector_db = get_vector_db("default")
+facenet_vector_db = get_facenet_vector_db("default")
+sface_vector_db = get_sface_vector_db("default")
 

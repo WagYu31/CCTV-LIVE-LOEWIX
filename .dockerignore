@@ -1,0 +1,14 @@
+.git
+.gitignore
+.DS_Store
+.vscode
+venv_ai
+desktop/node_modules
+desktop/dist
+scratch
+*.tar.gz
+*.log
+*.pdf
+*.pt
+cookies.txt
+current_chunk.ts

@@ -7,6 +7,8 @@
 error_reporting(0);
 ini_set('display_errors', '0');
 header('Content-Type: application/json');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type');
@@ -252,6 +254,59 @@ if ($action === 'get_cameras') {
     exit;
 }
 
+// Helper to sync RTSP URL changes to mediamtx.yml & live MediaMTX API (port 9997)
+function sync_local_rtsp_to_mediamtx($streamPath, $rtspUrl) {
+    if (empty($streamPath) || empty($rtspUrl)) return false;
+
+    $cleanRtspUrl = str_replace('"', '', trim($rtspUrl));
+    $ffmpegCmd = "ffmpeg -nostdin -loglevel error -fflags nobuffer -max_delay 0 -probesize 500000 -analyzeduration 500000 -use_wallclock_as_timestamps 1 -rtsp_transport tcp -timeout 8000000 -i \"{$cleanRtspUrl}\" -map 0:v:0 -map 0:a:0? -vf \"scale='min(1280,iw)':-2\" -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -r 20 -g 20 -keyint_min 20 -sc_threshold 0 -b:v 1500k -maxrate 2000k -bufsize 3000k -c:a libopus -ar 48000 -ac 1 -b:a 48k -application lowdelay -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:\$RTSP_PORT/{$streamPath}";
+
+    $mediamtxFile = __DIR__ . '/../mediamtx.yml';
+    if (file_exists($mediamtxFile)) {
+        $content = @file_get_contents($mediamtxFile);
+        if ($content !== false) {
+            $pattern = '/(^  ' . preg_quote($streamPath, '/') . ':\r?\n)(?:    [^\r\n]+\r?\n)*/m';
+            $replacementBlock = "  {$streamPath}:\n    runOnDemand: {$ffmpegCmd}\n    runOnDemandRestart: yes\n";
+            if (preg_match($pattern, $content)) {
+                $updated = preg_replace($pattern, str_replace(['\\', '$'], ['\\\\', '\\$'], $replacementBlock), $content, 1);
+                if ($updated !== null) {
+                    @file_put_contents($mediamtxFile, $updated);
+                }
+            } else {
+                $anchor = "  # Allow all other dynamic camera streams";
+                if (strpos($content, $anchor) !== false) {
+                    $updated = str_replace($anchor, $replacementBlock . "\n" . $anchor, $content);
+                } else {
+                    $updated = rtrim($content) . "\n\n" . $replacementBlock;
+                }
+                @file_put_contents($mediamtxFile, $updated);
+            }
+        }
+    }
+
+    // Also update running MediaMTX live config via API if available
+    if (function_exists('curl_init')) {
+        $mediamtxApi = rtrim(getenv('LOEWIX_MEDIAMTX_API') ?: 'http://127.0.0.1:9997', '/');
+        $payload = json_encode([
+            'runOnDemand' => $ffmpegCmd,
+            'runOnDemandRestart' => true
+        ]);
+        foreach (['replace', 'add'] as $op) {
+            $ch = curl_init("{$mediamtxApi}/v3/config/paths/{$op}/" . urlencode($streamPath));
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_POST, true);
+            curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
+            curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 2);
+            @curl_exec($ch);
+            $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            @curl_close($ch);
+            if ($code >= 200 && $code < 300) break;
+        }
+    }
+    return true;
+}
+
 // 6. SAVE CAMERA (CREATE OR UPDATE)
 if ($action === 'save_camera') {
     $camId = (int)($_POST['id'] ?? 0);
@@ -316,6 +371,9 @@ if ($action === 'save_camera') {
 
         if ($found) {
             save_db_data($db);
+            if (!empty($rtspUrl)) {
+                sync_local_rtsp_to_mediamtx($streamPath, $rtspUrl);
+            }
             echo json_encode(['success' => true, 'message' => 'Kamera CCTV berhasil diperbarui!', 'camera_id' => $camId]);
         } else {
             echo json_encode(['success' => false, 'message' => 'Kamera dengan ID tersebut tidak ditemukan.']);
@@ -341,6 +399,9 @@ if ($action === 'save_camera') {
 
         $db['cameras'][] = $newCam;
         save_db_data($db);
+        if (!empty($rtspUrl)) {
+            sync_local_rtsp_to_mediamtx($streamPath, $rtspUrl);
+        }
 
         echo json_encode(['success' => true, 'message' => 'Kamera CCTV baru berhasil ditambahkan!', 'camera' => $newCam]);
         exit;

@@ -1,0 +1,20 @@
+FROM php:8.3-apache
+
+# Enable Apache rewrite & headers (curl, mbstring, json, openssl are pre-installed in php:8.3-apache)
+RUN a2enmod rewrite headers
+
+# PHP configuration for base64 face snapshots & smooth multi-worker API responses
+RUN { \
+      echo 'upload_max_filesize = 32M'; \
+      echo 'post_max_size = 32M'; \
+      echo 'memory_limit = 256M'; \
+      echo 'max_execution_time = 60'; \
+      echo 'date.timezone = Asia/Jakarta'; \
+    } > /usr/local/etc/php/conf.d/loewix.ini
+
+# Allow .htaccess overrides in DocumentRoot
+RUN sed -i 's/AllowOverride None/AllowOverride All/g' /etc/apache2/apache2.conf
+
+WORKDIR /var/www/html
+
+EXPOSE 80

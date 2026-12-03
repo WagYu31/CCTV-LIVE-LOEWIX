@@ -1,0 +1,58 @@
+FROM python:3.10-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    CUDA_VISIBLE_DEVICES=-1 \
+    TF_CPP_MIN_LOG_LEVEL=3 \
+    TF_ENABLE_ONEDNN_OPTS=0 \
+    KMP_DUPLICATE_LIB_OK=TRUE \
+    OMP_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    NUMEXPR_NUM_THREADS=1 \
+    LOEWIX_API_HOST=0.0.0.0 \
+    LOEWIX_API_PORT=5050 \
+    LOEWIX_MATCH_THRESHOLD=0.42
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libgl1 \
+        libglib2.0-0 \
+        libgomp1 \
+        libsm6 \
+        libxext6 \
+        libxrender1 \
+        curl \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Install Python AI dependencies (CPU-optimized for Docker)
+RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir \
+        fastapi>=0.109.0 \
+        "uvicorn[standard]>=0.27.0" \
+        websockets>=12.0 \
+        python-multipart>=0.0.9 \
+        opencv-python-headless>=4.8.0 \
+        numpy>=1.23.0,<2.0.0 \
+        pillow>=10.0.0 \
+        pydantic>=2.5.0 \
+        requests>=2.31.0 \
+        deepface>=0.0.93 \
+        retina-face>=0.0.17 \
+        faiss-cpu>=1.7.4 \
+        tensorflow>=2.16.0 \
+        tf-keras>=2.16.0
+
+COPY app_fastapi_server.py ./
+COPY yolov8n.onnx ./
+COPY ai_engine ./ai_engine
+
+# Bake OpenCV SFace 128-D ONNX model into image so 21ms Express Fast-Path works on first boot
+RUN curl -fsSL --retry 3 -o /app/ai_engine/face_recognition_sface_2021dec.onnx \
+    "https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx" \
+    && mkdir -p /app/data /app/assets/uploads/faces /app/assets/uploads/snapshots
+
+EXPOSE 5050
+
+CMD ["python3", "-m", "uvicorn", "app_fastapi_server:app", "--host", "0.0.0.0", "--port", "5050", "--workers", "1", "--log-level", "info"]

@@ -9,6 +9,8 @@ error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE & ~E_WARNING);
 ini_set('display_errors', '0');
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
@@ -427,12 +429,13 @@ function syncFaceToDeepFaceDB($name, &$photoPath, $category = 'employee', $notes
     }
 
     if ($b64Payload) {
-        $ch = curl_init('http://127.0.0.1:5050/api/v1/faces/register');
+        $aiBaseUrl = rtrim(getenv('LOEWIX_AI_URL') ?: 'http://127.0.0.1:5050', '/');
+        $ch = curl_init("{$aiBaseUrl}/api/v1/faces/register");
         curl_setopt_array($ch, [
             CURLOPT_POST => true,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 12,
-            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_TIMEOUT => 5,
+            CURLOPT_CONNECTTIMEOUT => 2,
             CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
             CURLOPT_POSTFIELDS => json_encode([
                 'name' => $name,
@@ -536,7 +539,8 @@ if ($action === 'sync_descriptors_batch') {
 
 // DEEPFACE: Health check proxy
 if ($action === 'deepface_status') {
-    $ch = curl_init('http://localhost:5050/api/deepface/health');
+    $aiBaseUrl = rtrim(getenv('LOEWIX_AI_URL') ?: 'http://127.0.0.1:5050', '/');
+    $ch = curl_init("{$aiBaseUrl}/api/deepface/health");
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => 3,
@@ -565,7 +569,8 @@ if ($action === 'deepface_status') {
 // DEEPFACE: Sync all registered face photos to DeepFace FAISS DB
 if ($action === 'sync_face_db') {
     // 1. Tell Python server to import all faces from data/loewix_db.json directly
-    $pyCh = curl_init('http://127.0.0.1:5050/api/v1/system/sync-web-faces');
+    $aiBaseUrl = rtrim(getenv('LOEWIX_AI_URL') ?: 'http://127.0.0.1:5050', '/');
+    $pyCh = curl_init("{$aiBaseUrl}/api/v1/system/sync-web-faces");
     curl_setopt_array($pyCh, [
         CURLOPT_POST => true,
         CURLOPT_RETURNTRANSFER => true,
@@ -677,6 +682,22 @@ if ($action === 'register_face' || $action === 'update_face') {
         }
     }
 
+    $descriptors = [];
+    if (!empty($_POST['descriptors'])) {
+        $rawDescs = is_array($_POST['descriptors']) ? $_POST['descriptors'] : json_decode($_POST['descriptors'], true);
+        if (is_array($rawDescs)) {
+            foreach ($rawDescs as $dItem) {
+                if (is_array($dItem) && count($dItem) === 128 && is_authentic_face_descriptor($dItem)) {
+                    $descriptors[] = array_map('floatval', $dItem);
+                    if (count($descriptors) >= 6) break;
+                }
+            }
+        }
+    }
+    if ($descriptor === null && !empty($descriptors)) {
+        $descriptor = $descriptors[0];
+    }
+
     if ($editId > 0) {
         $found = false;
         foreach ($db['ai_faces'] as &$f) {
@@ -692,6 +713,9 @@ if ($action === 'register_face' || $action === 'update_face') {
                 }
                 if ($descriptor !== null) {
                     $f['descriptor'] = $descriptor;
+                }
+                if (!empty($descriptors)) {
+                    $f['descriptors'] = $descriptors;
                 }
                 $effectiveDesc = $descriptor ?: ($f['descriptor'] ?? null);
                 syncEncodingJSON($name, $effectiveDesc, $category, $f['role_title'] ?? 'Staff', $f['photo'] ?? '', $oldName);
@@ -709,12 +733,79 @@ if ($action === 'register_face' || $action === 'update_face') {
         }
     }
 
+    $extraPhotosPayload = [];
+    if (!empty($_POST['extra_photos'])) {
+        $rawExtras = is_array($_POST['extra_photos']) ? $_POST['extra_photos'] : json_decode($_POST['extra_photos'], true);
+        if (is_array($rawExtras)) {
+            foreach ($rawExtras as $ep) {
+                if (is_string($ep) && str_starts_with($ep, 'data:image')) {
+                    $extraPhotosPayload[] = $ep;
+                    if (count($extraPhotosPayload) >= 4) break;
+                }
+            }
+        }
+    }
+
+    // If a face with the exact same name already exists (e.g. Quick Tag multi-angle from CCTV or 3-Pose Re-Enroll),
+    // add new angle photos into assets/uploads/faces/<name>/ + Dual FAISS WITHOUT creating a duplicate card
+    // and WITHOUT overwriting the clean primary enrollment portrait.
+    foreach ($db['ai_faces'] as &$existingFace) {
+        if (strtolower(trim($existingFace['name'] ?? '')) === strtolower($name)) {
+            $existingFace['category'] = $category;
+            if (!empty($roleTitle) && $roleTitle !== 'Tamu Terdaftar') {
+                $existingFace['role_title'] = $roleTitle;
+            }
+            $extraPhotoPath = $photo;
+            $aiSynced = false;
+            if (!empty($extraPhotoPath) && $extraPhotoPath !== 'assets/image/avatar-default.png') {
+                $aiSynced = syncFaceToDeepFaceDB($existingFace['name'], $extraPhotoPath, $category, $notes);
+                if (empty($existingFace['photo']) || $existingFace['photo'] === 'assets/image/avatar-default.png') {
+                    $existingFace['photo'] = $extraPhotoPath;
+                }
+            }
+            foreach ($extraPhotosPayload as $epB64) {
+                $epCopy = $epB64;
+                if (syncFaceToDeepFaceDB($existingFace['name'], $epCopy, $category, $notes)) {
+                    $aiSynced = true;
+                }
+            }
+            if ($descriptor !== null) {
+                if (!isset($existingFace['descriptors']) || !is_array($existingFace['descriptors'])) {
+                    $existingFace['descriptors'] = !empty($existingFace['descriptor']) ? [$existingFace['descriptor']] : [];
+                }
+                if (count($existingFace['descriptors']) < 6) {
+                    $existingFace['descriptors'][] = $descriptor;
+                }
+                if (empty($existingFace['descriptor'])) {
+                    $existingFace['descriptor'] = $descriptor;
+                }
+            }
+            $existingFace['updated_at'] = date('Y-m-d H:i:s');
+            $savedExisting = $existingFace;
+            unset($existingFace);
+            save_db_data($db);
+            echo json_encode([
+                'success' => true,
+                'multi_angle_added' => true,
+                'ai_synced' => $aiSynced,
+                'message' => "Sampel multi-sudut berhasil ditambahkan ke profil {$savedExisting['name']} (tanpa duplikat).",
+                'face' => $savedExisting
+            ]);
+            exit;
+        }
+    }
+    unset($existingFace);
+
     $existingIds = array_column($db['ai_faces'], 'id');
     $newId = count($existingIds) > 0 ? max($existingIds) + 1 : 1;
 
-    // Auto-sync new face photo to DeepFace ArcFace FAISS DB before saving
+    // Auto-sync new face photo (+ any extra side-pose photos) to DeepFace Dual FAISS DB before saving
     if (!empty($photo) && $photo !== 'assets/image/avatar-default.png') {
         syncFaceToDeepFaceDB($name, $photo, $category, $notes);
+    }
+    foreach ($extraPhotosPayload as $epB64) {
+        $epCopy = $epB64;
+        syncFaceToDeepFaceDB($name, $epCopy, $category, $notes);
     }
 
     // Always sync registered face to encoding.json so face is never lost across server sync cycles
@@ -728,6 +819,7 @@ if ($action === 'register_face' || $action === 'update_face') {
         'role_title' => $roleTitle,
         'photo' => !empty($photo) ? $photo : 'assets/image/avatar-default.png',
         'descriptor' => $descriptor,
+        'descriptors' => !empty($descriptors) ? $descriptors : ($descriptor ? [$descriptor] : []),
         'notes' => $notes,
         'created_at' => date('Y-m-d H:i:s')
     ];
@@ -854,15 +946,28 @@ if ($action === 'log_detection') {
 
 // 5. DELETE ENTITY
 if ($action === 'delete_face') {
-    $faceId = (int)($_POST['id'] ?? 0);
-    $deletedName = '';
-    foreach ($db['ai_faces'] as $f) {
-        if ((int)$f['id'] === $faceId) {
-            $deletedName = $f['name'] ?? '';
+    $faceId = (int)($_POST['id'] ?? $_GET['id'] ?? 0);
+    $reqName = trim($_POST['name'] ?? $_GET['name'] ?? '');
+    $deletedName = $reqName;
+
+    $initialCount = count($db['ai_faces'] ?? []);
+    foreach (($db['ai_faces'] ?? []) as $f) {
+        if (($faceId > 0 && (int)($f['id'] ?? 0) === $faceId) || ($faceId <= 0 && $reqName !== '' && strtolower(trim($f['name'] ?? '')) === strtolower($reqName))) {
+            $deletedName = $f['name'] ?? $deletedName;
             break;
         }
     }
-    $db['ai_faces'] = array_values(array_filter($db['ai_faces'], fn($f) => (int)$f['id'] !== $faceId));
+
+    $db['ai_faces'] = array_values(array_filter($db['ai_faces'] ?? [], function($f) use ($faceId, $reqName) {
+        if ($faceId > 0) {
+            return (int)($f['id'] ?? 0) !== $faceId;
+        }
+        if ($reqName !== '') {
+            return strtolower(trim($f['name'] ?? '')) !== strtolower($reqName);
+        }
+        return true;
+    }));
+    $removedCount = $initialCount - count($db['ai_faces']);
     save_db_data($db);
 
     if (!empty($deletedName)) {
@@ -870,12 +975,29 @@ if ($action === 'delete_face') {
         if (file_exists($encFile)) {
             $encData = json_decode(file_get_contents($encFile), true);
             if (isset($encData['faces']) && is_array($encData['faces'])) {
-                $encData['faces'] = array_values(array_filter($encData['faces'], fn($ef) => strtolower($ef['name'] ?? '') !== strtolower($deletedName)));
+                $encData['faces'] = array_values(array_filter($encData['faces'], fn($ef) => strtolower(trim($ef['name'] ?? '')) !== strtolower(trim($deletedName))));
+                $encData['updated_at'] = date('Y-m-d H:i:s');
                 @file_put_contents($encFile, json_encode($encData, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
             }
         }
+        // Also remove uploaded photo folder for this person so deleted faces do not resurrect on sync
+        $safeDel = preg_replace('/[^a-zA-Z0-9 _\-]/', '', trim($deletedName));
+        if ($safeDel !== '' && $safeDel !== '.' && $safeDel !== '..') {
+            $delDir = __DIR__ . '/../assets/uploads/faces/' . $safeDel;
+            if (is_dir($delDir)) {
+                foreach (glob($delDir . '/*') ?: [] as $fPath) {
+                    if (is_file($fPath)) @unlink($fPath);
+                }
+                @rmdir($delDir);
+            }
+        }
     }
-    echo json_encode(['success' => true, 'message' => 'Wajah terdaftar berhasil dihapus.']);
+    echo json_encode([
+        'success' => ($removedCount > 0 || !empty($deletedName)),
+        'deleted' => $removedCount,
+        'deleted_name' => $deletedName,
+        'message' => $removedCount > 0 ? 'Wajah terdaftar berhasil dihapus.' : 'Data wajah tidak ditemukan.'
+    ]);
     exit;
 }
 
@@ -893,8 +1015,8 @@ if ($action === 'reset_all_faces') {
 }
 
 if ($action === 'delete_plate') {
-    $plateId = (int)($_POST['id'] ?? 0);
-    $db['ai_plates'] = array_values(array_filter($db['ai_plates'], fn($p) => (int)$p['id'] !== $plateId));
+    $plateId = (int)($_POST['id'] ?? $_GET['id'] ?? 0);
+    $db['ai_plates'] = array_values(array_filter($db['ai_plates'] ?? [], fn($p) => (int)($p['id'] ?? 0) !== $plateId));
     save_db_data($db);
     echo json_encode(['success' => true, 'message' => 'Nomor plat terdaftar berhasil dihapus.']);
     exit;

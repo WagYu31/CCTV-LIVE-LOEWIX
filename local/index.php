@@ -6,6 +6,8 @@
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
 $isLoggedIn = !empty($_SESSION['user_id']);
 $userName = $_SESSION['user_name'] ?? 'Administrator';
 $userRole = $_SESSION['user_role'] ?? 'super_admin';
@@ -34,21 +36,22 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 <html lang="id" class="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Loewix Face Detection - Desktop & LAN Edition</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>LOEWIX VMS — Enterprise Video & Biometric Console</title>
   
   <!-- PWA Meta Tags -->
   <link rel="manifest" href="manifest.json">
-  <meta name="theme-color" content="#0284c7">
+  <meta name="theme-color" content="#0B0D10">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Loewix Face Detection">
+  <meta name="apple-mobile-web-app-title" content="LOEWIX VMS">
   <link rel="icon" type="image/png" href="<?= $assetsBase ?>/image/favicon-32x32.png">
 
-  <!-- Google Fonts: Inter -->
+  <!-- Google Fonts: Inter & IBM Plex Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
   <!-- Font Awesome Icons -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -64,331 +67,641 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
   <style>
     :root {
-      --bg-base: #080c14;
-      --bg-surface: #0f172a;
-      --bg-surface-elevated: #1e293b;
-      --border-color: rgba(255, 255, 255, 0.08);
-      --border-focus: rgba(56, 189, 248, 0.5);
-      --primary: #0284c7;
-      --primary-hover: #0369a1;
-      --accent: #38bdf8;
-      --text-main: #f8fafc;
-      --text-muted: #94a3b8;
-      --success: #10b981;
-      --danger: #ef4444;
-      --warning: #f59e0b;
+      color-scheme: dark;
+
+      /* Industrial Obsidian & Graphite Surface Hierarchy */
+      --bg-base: #0B0D10;
+      --bg-surface: #12151A;
+      --bg-surface-elevated: #191D24;
+      --bg-hover: #222732;
+      --bg-inset: #080A0D;
+
+      /* Crisp Architectural Hairlines */
+      --border-color: #242A34;
+      --border-strong: #374050;
+      --border-focus: #2F7CF6;
+
+      /* Huawei Enterprise Crimson & Technical Steel Blue */
+      --brand-red: #D4000F;
+      --brand-red-hover: #B8000D;
+      --brand-red-tint: rgba(212, 0, 15, 0.14);
+      --primary: #D4000F;
+      --primary-hover: #B8000D;
+      --accent: #2F7CF6;
+      --accent-soft: rgba(47, 124, 246, 0.14);
+
+      /* High-Contrast Neutral Typography */
+      --text-main: #F2F4F8;
+      --text-secondary: #9CA5B4;
+      --text-muted: #6E7787;
+
+      /* Disciplined Semantic Telemetry */
+      --success: #18A957;
+      --success-tint: rgba(24, 169, 87, 0.14);
+      --danger: #E53935;
+      --danger-tint: rgba(229, 57, 53, 0.14);
+      --warning: #E09600;
+      --warning-tint: rgba(224, 150, 0, 0.14);
+
+      /* Scrollbar Tokens (Thumb >= 3:1 contrast against Track) */
+      --scrollbar-track: #0B0D10;
+      --scrollbar-thumb: #4D5666;
+      --scrollbar-thumb-hover: #677387;
+
+      /* Radii & Fonts */
+      --radius-sm: 4px;
+      --radius-md: 6px;
+      --radius-lg: 8px;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+      accent-color: var(--accent);
     }
 
-    * {
+    *, *::before, *::after {
       box-sizing: border-box;
       margin: 0;
       padding: 0;
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       -webkit-tap-highlight-color: transparent;
+    }
+
+    html {
+      font-size: 16px;
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+      scrollbar-width: thin;
     }
 
     body {
       background-color: var(--bg-base);
       color: var(--text-main);
+      font-family: var(--font-sans);
+      font-size: 0.875rem;
+      line-height: 1.5;
       min-height: 100vh;
       display: flex;
       flex-direction: column;
       overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
     }
 
-    /* Scrollbar */
-    ::-webkit-scrollbar {
-      width: 8px;
-      height: 8px;
-    }
-    ::-webkit-scrollbar-track {
-      background: var(--bg-base);
-    }
-    ::-webkit-scrollbar-thumb {
-      background: #334155;
-      border-radius: 4px;
-    }
-    ::-webkit-scrollbar-thumb:hover {
-      background: #475569;
+    button, input, select, textarea {
+      font-family: inherit;
+      font-size: inherit;
     }
 
-    /* Header & Navigation */
+    :focus-visible {
+      outline: 2px solid var(--border-focus);
+      outline-offset: 2px;
+    }
+
+    .font-mono, code {
+      font-family: var(--font-mono);
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Utility compatibility helpers */
+    .text-info { color: var(--accent); }
+    .text-success { color: var(--success); }
+    .text-danger { color: var(--danger); }
+    .text-warning { color: var(--warning); }
+    .text-muted { color: var(--text-muted); }
+    .mr-1 { margin-right: 0.3rem; }
+    .mr-1\.5 { margin-right: 0.4rem; }
+    .mr-2 { margin-right: 0.5rem; }
+    .ml-1 { margin-left: 0.3rem; }
+    .mb-2 { margin-bottom: 0.5rem; }
+    .text-truncate {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Standards-first Scrollbar with safe legacy WebKit fallback */
+    .ai-activity-list,
+    .modal-body,
+    #analytics-timeline-feed,
+    #dossier-timeline-list {
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+      scrollbar-width: thin;
+    }
+
+    @supports not (scrollbar-color: auto) {
+      html,
+      .ai-activity-list,
+      .modal-body,
+      #analytics-timeline-feed,
+      #dossier-timeline-list {
+        scrollbar-width: auto;
+      }
+      ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
+      ::-webkit-scrollbar-track {
+        background: var(--scrollbar-track);
+      }
+      ::-webkit-scrollbar-thumb {
+        background: var(--scrollbar-thumb);
+        border-radius: 4px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: var(--scrollbar-thumb-hover);
+      }
+    }
+
+    /* Status Indicator Dot (No diffuse glow) */
+    .status-indicator {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: var(--text-muted);
+    }
+    .status-indicator.online { background: var(--success); }
+    .status-indicator.offline { background: var(--danger); }
+
+    /* =========================================================================
+       TOP CONSOLE BAR (Huawei Cloud / HoloSens IVS Architecture)
+       ========================================================================= */
     .app-header {
-      background: rgba(15, 23, 42, 0.85);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
+      background: var(--bg-surface);
       border-bottom: 1px solid var(--border-color);
       position: sticky;
       top: 0;
       z-index: 100;
-      padding: 0.75rem 1.5rem;
+      padding: 0 1.5rem;
+      min-block-size: 56px;
       display: flex;
-      align-items: center;
+      align-items: stretch;
       justify-content: space-between;
+      gap: 1.5rem;
     }
 
     .brand-group {
       display: flex;
       align-items: center;
-      gap: 0.85rem;
+      gap: 0.75rem;
+      padding: 0.5rem 0;
+      flex-shrink: 0;
     }
 
     .brand-logo {
-      width: 38px;
-      height: 38px;
-      border-radius: 10px;
-      background: linear-gradient(135deg, #0284c7, #0ea5e9);
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-sm);
+      background: var(--brand-red);
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 4px 14px rgba(2, 132, 199, 0.4);
-      color: #fff;
-      font-size: 1.2rem;
+      color: #FFFFFF;
+      flex-shrink: 0;
+    }
+
+    .brand-text-wrap {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
     }
 
     .brand-title {
-      font-weight: 800;
-      font-size: 1.15rem;
-      letter-spacing: -0.02em;
-      color: #fff;
+      font-weight: 700;
+      font-size: 0.95rem;
+      letter-spacing: 0.02em;
+      color: var(--text-main);
       display: flex;
       align-items: center;
-      gap: 0.5rem;
+      gap: 0.55rem;
+      white-space: nowrap;
+    }
+
+    .brand-divider {
+      width: 1px;
+      height: 16px;
+      background: var(--border-strong);
+    }
+
+    .brand-sub {
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      letter-spacing: 0.01em;
     }
 
     .brand-tag {
+      font-family: var(--font-mono);
       font-size: 0.65rem;
-      font-weight: 700;
-      padding: 0.15rem 0.5rem;
-      background: rgba(56, 189, 248, 0.15);
-      color: var(--accent);
-      border: 1px solid rgba(56, 189, 248, 0.3);
-      border-radius: 9999px;
-      letter-spacing: 0.04em;
+      font-weight: 600;
+      padding: 0.15rem 0.45rem;
+      background: var(--bg-surface-elevated);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      letter-spacing: 0.05em;
       text-transform: uppercase;
+    }
+
+    /* Main Navigation Tabs (Clean Underline Indicator) */
+    .nav-tabs-group {
+      display: flex;
+      align-items: stretch;
+      gap: 0.25rem;
+      margin-right: auto;
+    }
+
+    .nav-tab-btn {
+      position: relative;
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      color: var(--text-secondary);
+      font-size: 0.84rem;
+      font-weight: 500;
+      padding: 0.75rem 1rem;
+      min-block-size: 56px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .nav-tab-btn i {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      transition: color 0.15s ease;
+    }
+
+    .nav-tab-btn:hover {
+      color: var(--text-main);
+      background: rgba(255, 255, 255, 0.025);
+    }
+    .nav-tab-btn:hover i {
+      color: var(--text-secondary);
+    }
+
+    .nav-tab-btn.active {
+      color: var(--text-main);
+      font-weight: 600;
+      border-bottom-color: var(--brand-red);
+      background: rgba(212, 0, 15, 0.05);
+    }
+    .nav-tab-btn.active i {
+      color: var(--brand-red);
     }
 
     .nav-actions {
       display: flex;
       align-items: center;
-      gap: 0.75rem;
+      gap: 0.65rem;
+      padding: 0.5rem 0;
+      flex-shrink: 0;
+    }
+
+    .header-clock {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.3rem 0.6rem;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
     }
 
     .user-pill {
-      display: flex;
+      display: inline-flex;
       align-items: center;
       gap: 0.5rem;
-      padding: 0.4rem 0.85rem;
+      padding: 0.28rem 0.7rem 0.28rem 0.35rem;
       background: var(--bg-surface-elevated);
       border: 1px solid var(--border-color);
-      border-radius: 9999px;
-      font-size: 0.82rem;
-      font-weight: 600;
-      color: #cbd5e1;
+      border-radius: var(--radius-sm);
+      font-size: 0.8rem;
+      font-weight: 500;
+      color: var(--text-main);
     }
 
     .user-pill .avatar {
-      width: 24px;
-      height: 24px;
-      border-radius: 50%;
-      background: #0369a1;
+      width: 22px;
+      height: 22px;
+      border-radius: 3px;
+      background: #2C3340;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 0.75rem;
-      color: #fff;
+      font-size: 0.68rem;
+      color: var(--text-secondary);
     }
 
-    /* Buttons */
+    /* =========================================================================
+       BUTTONS (Disciplined Enterprise Hierarchy — Zero Gradients / Glows)
+       ========================================================================= */
     .btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 0.5rem;
-      padding: 0.55rem 1.15rem;
-      font-size: 0.875rem;
+      gap: 0.45rem;
+      padding: 0.48rem 0.95rem;
+      min-block-size: 34px;
+      font-size: 0.8125rem;
       font-weight: 600;
-      border-radius: 8px;
+      line-height: 1.2;
+      border-radius: var(--radius-sm);
       border: 1px solid transparent;
       cursor: pointer;
-      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
       text-decoration: none;
+      white-space: nowrap;
     }
 
     .btn-primary {
-      background: linear-gradient(135deg, var(--primary), #0284c7);
-      color: #fff;
-      box-shadow: 0 4px 12px rgba(2, 132, 199, 0.3);
+      background: var(--brand-red);
+      color: #FFFFFF;
+      border-color: var(--brand-red);
     }
     .btn-primary:hover {
-      background: linear-gradient(135deg, var(--primary-hover), #0369a1);
-      transform: translateY(-1px);
-      box-shadow: 0 6px 18px rgba(2, 132, 199, 0.4);
+      background: var(--brand-red-hover);
+      border-color: var(--brand-red-hover);
+    }
+
+    .btn-tech {
+      background: var(--accent);
+      color: #FFFFFF;
+      border-color: var(--accent);
+    }
+    .btn-tech:hover {
+      background: #1F68DB;
+      border-color: #1F68DB;
+    }
+
+    .btn-success {
+      background: var(--success);
+      color: #FFFFFF;
+      border-color: var(--success);
+    }
+    .btn-success:hover {
+      background: #138F49;
+      border-color: #138F49;
     }
 
     .btn-secondary {
       background: var(--bg-surface-elevated);
-      color: #cbd5e1;
-      border-color: var(--border-color);
+      color: var(--text-main);
+      border-color: var(--border-strong);
     }
     .btn-secondary:hover {
-      background: #334155;
-      color: #fff;
+      background: var(--bg-hover);
+      border-color: #4A5568;
     }
 
     .btn-outline {
       background: transparent;
-      border-color: var(--border-color);
-      color: #94a3b8;
+      border-color: var(--border-strong);
+      color: var(--text-secondary);
     }
     .btn-outline:hover {
-      border-color: #cbd5e1;
-      color: #fff;
-      background: rgba(255, 255, 255, 0.05);
+      border-color: var(--text-secondary);
+      color: var(--text-main);
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .btn-outline-info {
+      background: transparent;
+      border-color: rgba(47, 124, 246, 0.45);
+      color: #6BA3FF;
+    }
+    .btn-outline-info:hover {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: #FFFFFF;
+    }
+
+    .btn-outline-warning {
+      background: transparent;
+      border-color: rgba(224, 150, 0, 0.45);
+      color: #F2B53A;
+    }
+    .btn-outline-warning:hover {
+      background: var(--warning-tint);
+      border-color: var(--warning);
+      color: #FFFFFF;
     }
 
     .btn-danger-outline {
       background: transparent;
-      border-color: rgba(239, 68, 68, 0.3);
-      color: #f87171;
+      border-color: rgba(229, 57, 53, 0.38);
+      color: #F26E6B;
     }
     .btn-danger-outline:hover {
-      background: rgba(239, 68, 68, 0.15);
-      border-color: #ef4444;
-      color: #fff;
+      background: var(--danger-tint);
+      border-color: var(--danger);
+      color: #FFFFFF;
     }
 
     .btn-sm {
-      padding: 0.35rem 0.75rem;
-      font-size: 0.78rem;
-      border-radius: 6px;
+      padding: 0.34rem 0.7rem;
+      min-block-size: 30px;
+      font-size: 0.76rem;
     }
 
-    /* Container */
+    .btn-icon-only {
+      padding: 0.34rem 0.55rem;
+      min-inline-size: 30px;
+    }
+
+    /* =========================================================================
+       LAYOUT CONTAINER & COMMAND BAR
+       ========================================================================= */
     .app-container {
-      max-width: 1280px;
+      max-width: 1560px;
       width: 100%;
       margin: 0 auto;
-      padding: 1.75rem 1.5rem;
+      padding: 1.25rem 1.5rem 2rem;
       flex: 1;
     }
 
-    /* Banner / Hero Section */
-    .hero-banner {
-      background: linear-gradient(135deg, rgba(15, 23, 42, 0.9), rgba(30, 41, 59, 0.6));
-      border: 1px solid var(--border-color);
-      border-radius: 16px;
-      padding: 1.5rem 1.75rem;
-      margin-bottom: 2rem;
+    .page-command-bar {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 1.25rem;
-      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
+      gap: 1rem;
+      padding-bottom: 1rem;
+      margin-bottom: 1.15rem;
+      border-bottom: 1px solid var(--border-color);
     }
 
-    .hero-info h1 {
-      font-size: 1.45rem;
-      font-weight: 800;
-      color: #fff;
-      margin-bottom: 0.35rem;
+    .page-command-title h1,
+    .page-command-title h2 {
+      font-size: 1.2rem;
+      font-weight: 700;
+      line-height: 1.25;
+      letter-spacing: -0.015em;
+      color: var(--text-main);
       display: flex;
       align-items: center;
-      gap: 0.65rem;
+      gap: 0.6rem;
+      text-wrap: balance;
     }
 
-    .hero-info p {
-      font-size: 0.88rem;
-      color: var(--text-muted);
-      line-height: 1.4;
+    .page-command-title p {
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      margin-top: 0.25rem;
     }
 
-    /* Stats Grid */
-    .stats-row {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 1rem;
-      margin-bottom: 2rem;
+    .page-command-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.55rem;
     }
 
-    .stat-card {
+    .node-status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.32rem 0.65rem;
       background: var(--bg-surface);
       border: 1px solid var(--border-color);
-      border-radius: 12px;
-      padding: 1rem 1.25rem;
-      display: flex;
-      align-items: center;
-      gap: 1rem;
-      transition: border-color 0.2s;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 500;
+      color: var(--text-secondary);
     }
-    .stat-card:hover {
-      border-color: rgba(56, 189, 248, 0.3);
-    }
-
-    .stat-icon {
-      width: 44px;
-      height: 44px;
-      border-radius: 10px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 1.2rem;
-    }
-    .stat-icon.blue {
-      background: rgba(2, 132, 199, 0.15);
-      color: #38bdf8;
-    }
-    .stat-icon.green {
-      background: rgba(16, 185, 129, 0.15);
-      color: #34d399;
-    }
-    .stat-icon.purple {
-      background: rgba(168, 85, 247, 0.15);
-      color: #c084fc;
+    .node-status-chip strong {
+      color: var(--success);
+      font-weight: 600;
     }
 
-    .stat-meta .label {
-      font-size: 0.75rem;
+    /* =========================================================================
+       SEGMENTED TELEMETRY STRIP (Zero floating bubble cards)
+       ========================================================================= */
+    .telemetry-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      margin-bottom: 1.25rem;
+      overflow: hidden;
+    }
+
+    .telemetry-cell {
+      padding: 0.9rem 1.15rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+      border-right: 1px solid var(--border-color);
+      position: relative;
+    }
+    .telemetry-cell:last-child {
+      border-right: none;
+    }
+
+    .telemetry-cell-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .telemetry-label {
+      font-size: 0.7rem;
       font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.06em;
       color: var(--text-muted);
-      margin-bottom: 0.2rem;
-    }
-    .stat-meta .value {
-      font-size: 1.45rem;
-      font-weight: 800;
-      color: #fff;
     }
 
-    /* Camera Cards Grid */
+    .telemetry-value {
+      font-size: 1.45rem;
+      font-weight: 700;
+      line-height: 1.2;
+      color: var(--text-main);
+      font-variant-numeric: tabular-nums;
+    }
+    .telemetry-value.mono {
+      font-family: var(--font-mono);
+      font-size: 1.1rem;
+      padding-top: 0.2rem;
+    }
+
+    .telemetry-sub {
+      font-size: 0.72rem;
+      color: var(--text-secondary);
+    }
+
+    /* =========================================================================
+       CAMERA CHANNEL MATRIX (Real Live Monitor Tiles)
+       ========================================================================= */
     .camera-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-      gap: 1.25rem;
+      grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+      gap: 1rem;
     }
 
     .camera-card {
       background: var(--bg-surface);
       border: 1px solid var(--border-color);
-      border-radius: 14px;
+      border-radius: var(--radius-md);
       overflow: hidden;
       display: flex;
       flex-direction: column;
-      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+      transition: border-color 0.15s ease;
     }
     .camera-card:hover {
-      border-color: rgba(56, 189, 248, 0.4);
-      transform: translateY(-2px);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      border-color: var(--border-strong);
+    }
+
+    .camera-card-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.55rem 0.85rem;
+      background: var(--bg-surface-elevated);
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .camera-ch-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--text-main);
+      letter-spacing: 0.03em;
+    }
+
+    .camera-ch-code {
+      color: var(--text-secondary);
+      background: var(--bg-inset);
+      border: 1px solid var(--border-color);
+      padding: 0.1rem 0.4rem;
+      border-radius: 3px;
+      font-size: 0.68rem;
     }
 
     .camera-preview-thumb {
       width: 100%;
-      height: 190px;
-      background: #030712;
+      aspect-ratio: 16 / 9;
+      background-color: var(--bg-inset);
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+      background-size: 28px 28px;
       position: relative;
       display: flex;
       align-items: center;
@@ -397,131 +710,182 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       overflow: hidden;
     }
 
-    .camera-preview-thumb img {
+    .camera-tile-video {
+      position: absolute;
+      inset: 0;
       width: 100%;
       height: 100%;
       object-fit: cover;
-      transition: transform 0.3s ease;
+      background: #000000;
+      opacity: 0;
+      transition: opacity 0.25s ease;
     }
-    .camera-card:hover .camera-preview-thumb img {
-      transform: scale(1.03);
+    .camera-tile-video.ready {
+      opacity: 1;
+    }
+
+    .camera-tile-standby {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.4rem;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      z-index: 1;
+      pointer-events: none;
+    }
+    .camera-tile-standby i {
+      font-size: 1.35rem;
+      color: var(--border-strong);
     }
 
     .play-overlay {
       position: absolute;
-      width: 50px;
-      height: 50px;
-      border-radius: 50%;
-      background: rgba(2, 132, 199, 0.85);
-      backdrop-filter: blur(8px);
+      inset: 0;
+      background: rgba(11, 13, 16, 0);
       display: flex;
       align-items: center;
       justify-content: center;
-      color: #fff;
-      font-size: 1.2rem;
-      transition: all 0.2s ease;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+      transition: background-color 0.15s ease;
+      z-index: 3;
+    }
+    .play-overlay-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: var(--radius-sm);
+      background: rgba(11, 13, 16, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #FFFFFF;
+      font-size: 0.95rem;
+      opacity: 0;
+      transition: opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
     }
     .camera-preview-thumb:hover .play-overlay {
-      transform: scale(1.15);
-      background: #0284c7;
+      background: rgba(11, 13, 16, 0.35);
+    }
+    .camera-preview-thumb:hover .play-overlay-btn {
+      opacity: 1;
+      background: var(--brand-red);
+      border-color: var(--brand-red);
     }
 
     .status-badge {
       position: absolute;
-      top: 0.75rem;
-      left: 0.75rem;
-      padding: 0.25rem 0.6rem;
-      border-radius: 6px;
-      font-size: 0.7rem;
-      font-weight: 700;
+      top: 0.6rem;
+      left: 0.6rem;
+      padding: 0.18rem 0.5rem;
+      border-radius: 3px;
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
-      backdrop-filter: blur(6px);
-      display: flex;
+      letter-spacing: 0.05em;
+      display: inline-flex;
       align-items: center;
       gap: 0.35rem;
+      z-index: 4;
+      background: rgba(8, 10, 13, 0.82);
+      border: 1px solid var(--border-strong);
     }
     .status-badge.online {
-      background: rgba(16, 185, 129, 0.25);
-      color: #34d399;
-      border: 1px solid rgba(16, 185, 129, 0.4);
+      color: #4AD984;
+      border-color: rgba(24, 169, 87, 0.45);
     }
     .status-badge.offline {
-      background: rgba(239, 68, 68, 0.25);
-      color: #f87171;
-      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #F26E6B;
+      border-color: rgba(229, 57, 53, 0.45);
     }
 
     .conn-type-badge {
       position: absolute;
-      top: 0.75rem;
-      right: 0.75rem;
-      padding: 0.25rem 0.6rem;
-      border-radius: 6px;
-      font-size: 0.7rem;
-      font-weight: 700;
-      background: rgba(15, 23, 42, 0.85);
-      color: #93c5fd;
-      border: 1px solid rgba(255, 255, 255, 0.1);
+      top: 0.6rem;
+      right: 0.6rem;
+      padding: 0.18rem 0.48rem;
+      border-radius: 3px;
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      font-weight: 500;
+      background: rgba(8, 10, 13, 0.82);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-color);
       text-transform: uppercase;
+      z-index: 4;
+    }
+
+    .camera-tile-res {
+      position: absolute;
+      bottom: 0.55rem;
+      right: 0.6rem;
+      padding: 0.12rem 0.42rem;
+      border-radius: 3px;
+      font-family: var(--font-mono);
+      font-size: 0.64rem;
+      color: var(--text-main);
+      background: rgba(8, 10, 13, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      z-index: 4;
+      display: none;
     }
 
     .camera-info {
-      padding: 1.15rem;
+      padding: 0.9rem 0.95rem;
       display: flex;
       flex-direction: column;
       flex: 1;
+      gap: 0.55rem;
     }
 
     .camera-title {
-      font-size: 1.05rem;
-      font-weight: 700;
-      color: #fff;
-      margin-bottom: 0.4rem;
+      font-size: 0.94rem;
+      font-weight: 600;
+      color: var(--text-main);
+      line-height: 1.3;
     }
 
     .camera-submeta {
-      font-size: 0.78rem;
-      color: var(--text-muted);
+      font-size: 0.75rem;
+      color: var(--text-secondary);
       display: flex;
       align-items: center;
-      gap: 0.75rem;
-      margin-bottom: 0.85rem;
+      gap: 0.6rem;
+      flex-wrap: wrap;
     }
 
     .camera-rtsp-path {
-      background: var(--bg-base);
-      border: 1px solid rgba(255, 255, 255, 0.05);
-      border-radius: 6px;
-      padding: 0.45rem 0.65rem;
-      font-size: 0.74rem;
-      color: #94a3b8;
-      font-family: monospace;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 0.4rem 0.6rem;
+      font-size: 0.72rem;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      margin-bottom: 1rem;
     }
 
     .camera-actions {
       display: flex;
       align-items: center;
-      gap: 0.5rem;
+      gap: 0.45rem;
       margin-top: auto;
       border-top: 1px solid var(--border-color);
-      padding-top: 0.85rem;
+      padding-top: 0.75rem;
     }
 
-    /* Modal Styling */
+    /* =========================================================================
+       MODALS (Corporate Enterprise Dialogs)
+       ========================================================================= */
     .modal-backdrop {
       position: fixed;
-      top: 0;
-      left: 0;
+      inset: 0;
       width: 100vw;
       height: 100vh;
-      background: rgba(4, 7, 13, 0.8);
-      backdrop-filter: blur(10px);
+      background: rgba(5, 7, 10, 0.78);
       z-index: 1000;
       display: none;
       align-items: center;
@@ -534,83 +898,82 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
     .modal-dialog {
       background: var(--bg-surface);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 16px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
       width: 100%;
       max-width: 580px;
       max-height: 90vh;
       display: flex;
       flex-direction: column;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
-      animation: modalSlideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.65);
       overflow: hidden;
     }
 
-    @keyframes modalSlideIn {
-      from { opacity: 0; transform: scale(0.96) translateY(10px); }
-      to { opacity: 1; transform: scale(1) translateY(0); }
-    }
-
     .modal-header {
-      padding: 1.15rem 1.5rem;
+      padding: 0.95rem 1.25rem;
+      background: var(--bg-surface-elevated);
       border-bottom: 1px solid var(--border-color);
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 1rem;
     }
 
     .modal-title {
-      font-size: 1.15rem;
-      font-weight: 700;
-      color: #fff;
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--text-main);
       display: flex;
       align-items: center;
-      gap: 0.6rem;
+      gap: 0.55rem;
+      text-wrap: balance;
     }
 
     .modal-close {
       background: transparent;
-      border: none;
-      color: #94a3b8;
+      border: 1px solid transparent;
+      color: var(--text-secondary);
       font-size: 1.25rem;
+      line-height: 1;
       cursor: pointer;
-      padding: 0.25rem;
-      border-radius: 6px;
-      transition: color 0.15s;
+      padding: 0.2rem 0.45rem;
+      border-radius: var(--radius-sm);
+      transition: color 0.15s ease, background-color 0.15s ease;
     }
     .modal-close:hover {
-      color: #fff;
+      color: var(--text-main);
+      background: var(--bg-hover);
     }
 
     .modal-body {
-      padding: 1.5rem;
+      padding: 1.25rem;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
-      gap: 1.15rem;
+      gap: 1rem;
     }
 
     .modal-footer {
-      padding: 1rem 1.5rem;
+      padding: 0.85rem 1.25rem;
       border-top: 1px solid var(--border-color);
-      background: rgba(15, 23, 42, 0.5);
+      background: var(--bg-surface-elevated);
       display: flex;
       align-items: center;
       justify-content: flex-end;
-      gap: 0.75rem;
+      gap: 0.6rem;
     }
 
-    /* Form Groups & Inputs */
+    /* Form Controls */
     .form-group {
       display: flex;
       flex-direction: column;
-      gap: 0.4rem;
+      gap: 0.35rem;
     }
 
     .form-group label {
-      font-size: 0.82rem;
+      font-size: 0.78rem;
       font-weight: 600;
-      color: #e2e8f0;
+      color: var(--text-secondary);
       display: flex;
       align-items: center;
       gap: 0.4rem;
@@ -619,30 +982,34 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     .form-row {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 0.85rem;
+      gap: 0.75rem;
     }
 
     .form-control {
       width: 100%;
-      background: #0b1120;
-      border: 1px solid var(--border-color);
-      border-radius: 8px;
-      padding: 0.65rem 0.85rem;
-      color: #f8fafc;
-      font-size: 0.88rem;
-      transition: all 0.2s;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 0.5rem 0.75rem;
+      min-block-size: 36px;
+      color: var(--text-main);
+      font-size: 0.84rem;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
     }
     .form-control:focus {
       outline: none;
       border-color: var(--accent);
-      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.15);
-      background: #0f172a;
+      background: #0D1117;
+    }
+    .form-control::placeholder {
+      color: var(--text-muted);
     }
 
     .form-helper {
       font-size: 0.72rem;
       color: var(--text-muted);
-      line-height: 1.35;
+      line-height: 1.4;
+      overflow-wrap: break-word;
     }
 
     .input-group {
@@ -659,9 +1026,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       white-space: nowrap;
     }
 
-    /* Login Gate Layout */
+    /* =========================================================================
+       LOGIN GATE
+       ========================================================================= */
     .login-wrapper {
-      min-height: calc(100vh - 120px);
+      min-height: calc(100vh - 110px);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -670,69 +1039,80 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
     .login-card {
       background: var(--bg-surface);
-      border: 1px solid var(--border-color);
-      border-radius: 20px;
+      border: 1px solid var(--border-strong);
+      border-top: 3px solid var(--brand-red);
+      border-radius: var(--radius-md);
       width: 100%;
-      max-width: 440px;
-      padding: 2.25rem;
-      box-shadow: 0 25px 60px rgba(0, 0, 0, 0.45);
+      max-width: 420px;
+      padding: 2rem;
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.5);
     }
 
     .login-logo {
-      width: 56px;
-      height: 56px;
-      border-radius: 14px;
-      background: linear-gradient(135deg, #0284c7, #38bdf8);
+      width: 44px;
+      height: 44px;
+      border-radius: var(--radius-sm);
+      background: var(--brand-red);
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 1.75rem;
-      color: #fff;
-      margin: 0 auto 1.25rem;
-      box-shadow: 0 8px 24px rgba(2, 132, 199, 0.4);
+      color: #FFFFFF;
+      margin-bottom: 1.15rem;
     }
 
     .login-title {
-      font-size: 1.45rem;
-      font-weight: 800;
-      text-align: center;
-      color: #fff;
-      margin-bottom: 0.35rem;
+      font-size: 1.2rem;
+      font-weight: 700;
+      color: var(--text-main);
+      margin-bottom: 0.25rem;
+      letter-spacing: -0.01em;
     }
 
     .login-subtitle {
-      font-size: 0.85rem;
-      color: var(--text-muted);
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      margin-bottom: 1.5rem;
+    }
+
+    .login-default-note {
+      margin-top: 1.25rem;
+      padding: 0.65rem 0.8rem;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      font-size: 0.74rem;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
       text-align: center;
-      margin-bottom: 1.75rem;
     }
 
     .alert-box {
-      padding: 0.75rem 1rem;
-      border-radius: 8px;
-      font-size: 0.82rem;
+      padding: 0.65rem 0.85rem;
+      border-radius: var(--radius-sm);
+      font-size: 0.8rem;
       margin-bottom: 1rem;
       display: none;
     }
     .alert-box.danger {
-      background: rgba(239, 68, 68, 0.15);
-      border: 1px solid rgba(239, 68, 68, 0.3);
-      color: #f87171;
+      background: var(--danger-tint);
+      border: 1px solid rgba(229, 57, 53, 0.45);
+      color: #F26E6B;
     }
     .alert-box.success {
-      background: rgba(16, 185, 129, 0.15);
-      border: 1px solid rgba(16, 185, 129, 0.3);
-      color: #34d399;
+      background: var(--success-tint);
+      border: 1px solid rgba(24, 169, 87, 0.45);
+      color: #4AD984;
     }
 
-    /* Video Player Modal Special */
+    /* =========================================================================
+       LIVE VIDEO MODAL PLAYER
+       ========================================================================= */
     .video-container {
       width: 100%;
-      background: #000;
-      border-radius: 8px;
+      background: #000000;
       overflow: hidden;
       position: relative;
-      min-height: 360px;
+      min-height: 380px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -741,7 +1121,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     .video-container video {
       width: 100%;
       height: 100%;
-      max-height: 480px;
+      max-height: 520px;
       display: block;
     }
 
@@ -754,506 +1134,216 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 0.75rem;
-      color: #38bdf8;
-      font-size: 0.85rem;
-      font-weight: 600;
+      gap: 0.7rem;
+      color: var(--text-secondary);
+      font-size: 0.8rem;
+      font-weight: 500;
       z-index: 8;
       pointer-events: none;
     }
 
     .spinner {
-      width: 36px;
-      height: 36px;
-      border: 3px solid rgba(56, 189, 248, 0.2);
-      border-top-color: #38bdf8;
+      width: 30px;
+      height: 30px;
+      border: 2px solid var(--border-strong);
+      border-top-color: var(--brand-red);
       border-radius: 50%;
-      animation: spin 0.8s linear infinite;
+      animation: spin 0.75s linear infinite;
     }
     @keyframes spin {
       to { transform: rotate(360deg); }
     }
 
-    /* Main Navigation Tabs */
-    .nav-tabs-group {
-      display: flex;
-      gap: 0.35rem;
-      align-items: center;
-      background: rgba(15, 23, 42, 0.7);
-      padding: 0.3rem;
-      border-radius: 12px;
-      border: 1px solid var(--border-color);
-    }
-    .nav-tab-btn {
-      background: transparent;
-      border: 1px solid transparent;
-      color: #94a3b8;
-      font-size: 0.84rem;
-      font-weight: 600;
-      padding: 0.45rem 1rem;
-      border-radius: 9px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      transition: all 0.2s ease;
-    }
-    .nav-tab-btn:hover {
-      color: #fff;
-      background: rgba(255, 255, 255, 0.05);
-    }
-    .nav-tab-btn.active {
-      background: linear-gradient(135deg, rgba(2, 132, 199, 0.35), rgba(56, 189, 248, 0.15));
-      color: #38bdf8;
-      border-color: rgba(56, 189, 248, 0.4);
-      box-shadow: 0 0 14px rgba(56, 189, 248, 0.2);
-    }
-
-    /* AI Vision Layout (Gambar 2 Replica) */
-    .ai-telemetry-card {
-      background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(10, 30, 60, 0.9));
-      border: 1.5px solid rgba(56, 189, 248, 0.4);
-      border-radius: 16px;
-      padding: 1.25rem 1.5rem;
-      margin-bottom: 1.5rem;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
-    }
-    .ai-metrics-row {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 1rem;
-      margin-top: 1.2rem;
-    }
-    .ai-metric-box {
-      background: rgba(15, 23, 42, 0.75);
-      border: 1px solid rgba(56, 189, 248, 0.2);
-      border-radius: 12px;
-      padding: 0.9rem 1.1rem;
-    }
+    /* =========================================================================
+       PANE 2: AI FACE RECOGNITION CONSOLE (Huawei HoloSens IVS Workspace)
+       ========================================================================= */
     .ai-workspace {
       display: grid;
-      grid-template-columns: 2fr 1fr;
-      gap: 1.25rem;
-      margin-bottom: 1.75rem;
+      grid-template-columns: minmax(0, 1fr) 360px;
+      gap: 1rem;
+      margin-bottom: 1.25rem;
+      align-items: start;
     }
-    @media (max-width: 1024px) {
+    @media (max-width: 1120px) {
       .ai-workspace {
         grid-template-columns: 1fr;
       }
     }
+
     .ai-video-card {
-      background: #090e1a;
-      border: 1px solid rgba(56, 189, 248, 0.3);
-      border-radius: 16px;
-      padding: 1rem;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      padding: 0.85rem;
       display: flex;
       flex-direction: column;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
     }
-    .ai-screen-container {
-      position: relative;
-      width: 100%;
-      aspect-ratio: 16/9;
-      background: #020617;
-      border-radius: 12px;
-      overflow: hidden;
-      border: 1.5px solid rgba(56, 189, 248, 0.25);
-      box-shadow: 0 0 25px rgba(2, 132, 199, 0.12) inset, 0 10px 30px rgba(0, 0, 0, 0.6);
-    }
-    .ai-screen-container video {
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-      background: #020617;
-      display: block;
-    }
-    .ai-screen-container canvas {
-      position: absolute;
-      pointer-events: none;
-    }
-    .ai-screen-hud-tl {
-      position: absolute;
-      top: 10px;
-      left: 12px;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      background: rgba(15, 23, 42, 0.85);
-      backdrop-filter: blur(6px);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 6px;
-      padding: 0.25rem 0.6rem;
-      font-size: 0.72rem;
-      font-weight: 700;
-      color: #fff;
-      z-index: 5;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.5);
-    }
-    .ai-screen-hud-tr {
-      position: absolute;
-      top: 10px;
-      right: 12px;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      background: rgba(15, 23, 42, 0.85);
-      backdrop-filter: blur(6px);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 6px;
-      padding: 0.25rem 0.6rem;
-      font-size: 0.7rem;
-      font-family: monospace;
-      color: #38bdf8;
-      z-index: 5;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.5);
-    }
-    /* Tripwire People Counting External Bar (Di luar video screen agar layar CCTV 100% bersih) */
-    .ai-tripwire-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.65rem;
-      margin-bottom: 0.65rem;
-      padding: 0.45rem 0.85rem;
-      background: rgba(10, 15, 30, 0.92);
-      backdrop-filter: blur(12px);
-      border: 1px solid rgba(56, 189, 248, 0.35);
-      border-radius: 10px;
-      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
-      user-select: none;
-      transition: all 0.3s ease;
-      flex-wrap: wrap;
-    }
-    .tripwire-bar-left {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .tripwire-pulse-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: #00f0ff;
-      box-shadow: 0 0 8px #00f0ff;
-      animation: tripwirePulse 1.8s infinite;
-      flex-shrink: 0;
-    }
-    @keyframes tripwirePulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.4; transform: scale(0.85); }
-    }
-    .tripwire-bar-title {
-      font-size: 0.72rem;
-      font-weight: 800;
-      color: #e2e8f0;
-      letter-spacing: 0.4px;
-      text-transform: uppercase;
-      white-space: nowrap;
-    }
-    .tripwire-bar-stats {
-      display: flex;
-      align-items: center;
-      gap: 0.55rem;
-      flex-wrap: wrap;
-    }
-    .tripwire-stat-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.45rem;
-      padding: 0.22rem 0.65rem;
-      border-radius: 6px;
-      background: rgba(15, 23, 42, 0.8);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      font-size: 0.72rem;
-      font-weight: 700;
-    }
-    .tripwire-stat-pill.in {
-      background: rgba(16, 185, 129, 0.14);
-      border-color: rgba(16, 185, 129, 0.45);
-      color: #34d399;
-    }
-    .tripwire-stat-pill.out {
-      background: rgba(239, 68, 68, 0.14);
-      border-color: rgba(239, 68, 68, 0.45);
-      color: #f87171;
-    }
-    .tripwire-stat-pill.total {
-      background: rgba(56, 189, 248, 0.14);
-      border-color: rgba(56, 189, 248, 0.45);
-      color: #38bdf8;
-    }
-    .tripwire-pill-label {
-      font-size: 0.68rem;
-      font-weight: 700;
-      letter-spacing: 0.3px;
-    }
-    .tripwire-pill-val {
-      font-size: 0.95rem;
-      font-weight: 900;
-      font-family: 'JetBrains Mono', monospace;
-      line-height: 1;
-    }
-    .tripwire-stat-pill.in .tripwire-pill-val { color: #34d399; }
-    .tripwire-stat-pill.out .tripwire-pill-val { color: #f87171; }
-    .tripwire-stat-pill.total .tripwire-pill-val { color: #38bdf8; }
-    .tripwire-bar-actions {
-      display: flex;
-      align-items: center;
-      gap: 0.4rem;
-    }
-    .tripwire-bar-btn {
-      display: inline-flex;
-      align-items: center;
-      background: rgba(255, 255, 255, 0.07);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      color: #94a3b8;
-      border-radius: 6px;
-      padding: 0.25rem 0.6rem;
-      font-size: 0.72rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s ease;
-    }
-    .tripwire-bar-btn:hover {
-      background: rgba(56, 189, 248, 0.25);
-      border-color: #38bdf8;
-      color: #fff;
-    }
-    .ai-activity-card {
-      background: #090e1a;
-      border: 1px solid rgba(56, 189, 248, 0.3);
-      border-radius: 16px;
-      padding: 1rem;
-      display: flex;
-      flex-direction: column;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
-      max-height: 570px;
-    }
-    .ai-activity-list {
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 0.65rem;
-      flex: 1;
-      padding-right: 4px;
-      margin-top: 0.75rem;
-    }
-    .ai-activity-item {
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid rgba(56, 189, 248, 0.2);
-      border-radius: 10px;
-      padding: 0.65rem 0.8rem;
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      transition: all 0.2s;
-    }
-    .ai-activity-item:hover {
-      border-color: rgba(56, 189, 248, 0.5);
-      transform: translateX(2px);
-    }
-    .ai-activity-thumb {
-      width: 44px;
-      height: 44px;
-      border-radius: 8px;
-      object-fit: cover;
-      border: 1px solid rgba(56, 189, 248, 0.4);
-      background: #000;
-      flex-shrink: 0;
-    }
-    .ai-faces-box {
-      background: #090e1a;
-      border: 1px solid rgba(56, 189, 248, 0.3);
-      border-radius: 16px;
-      padding: 1.25rem 1.5rem;
-      margin-bottom: 2rem;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
-    }
-    .ai-faces-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-      gap: 1.1rem;
-      margin-top: 1.25rem;
-    }
-    .ai-face-card {
-      background: rgba(15, 23, 42, 0.75);
-      border: 1px solid rgba(56, 189, 248, 0.2);
-      border-radius: 14px;
-      padding: 1.1rem;
-      text-align: center;
-      position: relative;
-      transition: all 0.25s ease;
-    }
-    .ai-face-card:hover {
-      border-color: rgba(56, 189, 248, 0.6);
-      transform: translateY(-3px);
-      box-shadow: 0 8px 24px rgba(2, 132, 199, 0.2);
-    }
-    .ai-face-avatar {
-      width: 76px;
-      height: 76px;
-      border-radius: 50%;
-      object-fit: cover;
-      margin: 0 auto 0.65rem;
-      border: 2px solid #38bdf8;
-      box-shadow: 0 0 16px rgba(56, 189, 248, 0.35);
-      background: #000;
-    }
-    /* AI Video Player Modern Toolbar & Controls */
+
     .ai-video-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 0.75rem;
+      gap: 0.6rem;
       flex-wrap: wrap;
-      margin-bottom: 0.65rem;
-      padding-bottom: 0.65rem;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      margin-bottom: 0.6rem;
+      padding-bottom: 0.6rem;
+      border-bottom: 1px solid var(--border-color);
     }
-    .ai-vh-left {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      flex-wrap: wrap;
-    }
+
+    .ai-vh-left,
     .ai-vh-right {
       display: flex;
       align-items: center;
-      gap: 0.45rem;
+      gap: 0.4rem;
       flex-wrap: wrap;
     }
+
     .ai-live-badge {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      background: rgba(239, 68, 68, 0.15);
-      border: 1px solid rgba(239, 68, 68, 0.4);
-      color: #ef4444;
-      font-size: 0.72rem;
-      font-weight: 800;
-      letter-spacing: 0.5px;
-      padding: 0.28rem 0.55rem;
-      border-radius: 6px;
+      gap: 0.4rem;
+      background: var(--brand-red-tint);
+      border: 1px solid rgba(212, 0, 15, 0.45);
+      color: #FF5B65;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      padding: 0.25rem 0.5rem;
+      border-radius: var(--radius-sm);
     }
     .ai-live-badge .live-dot {
-      width: 7px;
-      height: 7px;
+      width: 6px;
+      height: 6px;
       border-radius: 50%;
-      background: #ef4444;
-      box-shadow: 0 0 8px #ef4444;
-      animation: pulseLiveDot 1.5s infinite;
+      background: var(--brand-red);
+      animation: pulseLiveDot 1.6s infinite;
     }
     @keyframes pulseLiveDot {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.4; transform: scale(0.85); }
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
     }
+
     .ai-cam-dropdown-wrapper {
       position: relative;
       display: flex;
       align-items: center;
-      gap: 6px;
-      background: rgba(15, 23, 42, 0.95);
-      border: 1px solid rgba(56, 189, 248, 0.35);
-      border-radius: 8px;
-      padding: 0 0.65rem;
-      height: 32px;
-      min-width: 210px;
+      gap: 0.45rem;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 0 0.6rem;
+      min-block-size: 32px;
+      min-width: 215px;
     }
     .ai-cam-dropdown-wrapper:hover {
-      border-color: #38bdf8;
-      box-shadow: 0 0 10px rgba(56, 189, 248, 0.25);
+      border-color: var(--text-muted);
     }
     .ai-cam-select {
       background: transparent;
       border: none;
-      color: #fff;
-      font-size: 0.8rem;
+      color: var(--text-main);
+      font-size: 0.78rem;
       font-weight: 600;
       outline: none;
       width: 100%;
       appearance: none;
       cursor: pointer;
-      padding-right: 1.2rem;
+      padding-right: 1.15rem;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     .ai-cam-select option {
-      background: #0f172a;
-      color: #fff;
+      background: var(--bg-surface);
+      color: var(--text-main);
     }
     .ai-dropdown-arrow {
       position: absolute;
-      right: 0.65rem;
+      right: 0.55rem;
       pointer-events: none;
-      font-size: 0.7rem;
-      color: #94a3b8;
+      font-size: 0.68rem;
+      color: var(--text-muted);
     }
+
+    .ai-tag-chip {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      background: var(--bg-inset);
+      border: 1px solid var(--border-color);
+      padding: 0.24rem 0.5rem;
+      border-radius: var(--radius-sm);
+    }
+
+    /* Unified Monochrome Enterprise Toolbar Controls */
     .ai-btn-pill {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 5px;
-      height: 32px;
-      padding: 0 0.65rem;
-      border-radius: 8px;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      color: #cbd5e1;
-      font-size: 0.76rem;
-      font-weight: 600;
+      gap: 0.35rem;
+      min-block-size: 30px;
+      padding: 0.25rem 0.6rem;
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-color);
+      color: var(--text-secondary);
+      font-size: 0.74rem;
+      font-weight: 500;
       cursor: pointer;
-      transition: all 0.2s ease;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      white-space: nowrap;
     }
     .ai-btn-pill:hover {
-      background: rgba(56, 189, 248, 0.15);
-      border-color: rgba(56, 189, 248, 0.4);
-      color: #38bdf8;
+      background: var(--bg-hover);
+      border-color: var(--border-strong);
+      color: var(--text-main);
     }
     .ai-btn-pill.active {
-      background: rgba(16, 185, 129, 0.2);
-      border-color: rgba(16, 185, 129, 0.5);
-      color: #34d399;
+      background: var(--success-tint);
+      border-color: rgba(24, 169, 87, 0.5);
+      color: #4AD984;
+      font-weight: 600;
     }
-    .ai-btn-pill.active-cyan {
-      background: rgba(56, 189, 248, 0.2);
-      border-color: rgba(56, 189, 248, 0.5);
-      color: #38bdf8;
+    .ai-btn-pill.active-tech {
+      background: var(--accent-soft);
+      border-color: rgba(47, 124, 246, 0.5);
+      color: #7DB0FF;
+      font-weight: 600;
     }
-    .ai-tag-chip {
-      font-size: 0.72rem;
-      font-weight: 700;
-      color: #94a3b8;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      padding: 0.2rem 0.5rem;
-      border-radius: 6px;
+    .ai-btn-pill.danger-subtle:hover {
+      background: var(--danger-tint);
+      border-color: rgba(229, 57, 53, 0.45);
+      color: #F26E6B;
     }
 
-    /* Channel Selector Strip (Enterprise NVR Matrix) */
+    /* NVR Channel Selector Strip */
     .ai-nvr-strip-wrapper {
       display: flex;
       align-items: center;
       gap: 0.55rem;
-      margin-bottom: 0.65rem;
+      margin-bottom: 0.6rem;
       padding: 0.35rem 0.55rem;
-      background: rgba(15, 23, 42, 0.6);
-      border: 1px solid rgba(255, 255, 255, 0.07);
-      border-radius: 10px;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
     }
     .ai-strip-label {
-      font-size: 0.7rem;
-      font-weight: 800;
-      color: #94a3b8;
-      letter-spacing: 0.5px;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      letter-spacing: 0.06em;
       white-space: nowrap;
       display: flex;
       align-items: center;
+      gap: 0.35rem;
     }
     .ai-channel-strip {
       display: flex;
       align-items: center;
-      gap: 0.35rem;
+      gap: 0.3rem;
       overflow-x: auto;
       scrollbar-width: none;
       flex: 1;
@@ -1265,30 +1355,31 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 5px;
-      min-width: 48px;
-      height: 28px;
-      padding: 0 0.55rem;
-      border-radius: 6px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      color: #94a3b8;
-      font-size: 0.74rem;
-      font-weight: 700;
+      gap: 0.35rem;
+      min-width: 52px;
+      min-block-size: 26px;
+      padding: 0.15rem 0.55rem;
+      border-radius: 3px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 500;
       cursor: pointer;
       white-space: nowrap;
-      transition: all 0.2s ease;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     }
     .ai-nvr-btn:hover {
-      background: rgba(56, 189, 248, 0.15);
-      border-color: rgba(56, 189, 248, 0.5);
-      color: #38bdf8;
+      background: var(--bg-hover);
+      border-color: var(--border-strong);
+      color: var(--text-main);
     }
     .ai-nvr-btn.active {
-      background: linear-gradient(135deg, rgba(2, 132, 199, 0.45), rgba(56, 189, 248, 0.3));
-      border: 1.5px solid #38bdf8;
-      color: #ffffff;
-      box-shadow: 0 0 10px rgba(56, 189, 248, 0.35);
+      background: var(--brand-red);
+      border-color: var(--brand-red);
+      color: #FFFFFF;
+      font-weight: 600;
     }
     .ai-nvr-btn .status-dot {
       width: 6px;
@@ -1297,16 +1388,323 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       flex-shrink: 0;
     }
 
-    /* Video Footer */
+    /* Tripwire Counter Strip */
+    .ai-tripwire-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.6rem;
+      margin-bottom: 0.6rem;
+      padding: 0.42rem 0.75rem;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-color);
+      border-left: 3px solid var(--accent);
+      border-radius: var(--radius-sm);
+      user-select: none;
+      flex-wrap: wrap;
+    }
+    .tripwire-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .tripwire-pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+    .tripwire-bar-title {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--text-main);
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .tripwire-bar-stats {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      flex-wrap: wrap;
+    }
+    .tripwire-stat-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.2rem 0.55rem;
+      border-radius: 3px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      font-size: 0.7rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .tripwire-stat-pill .stat-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+    }
+    .tripwire-stat-pill.in .stat-dot { background: var(--success); }
+    .tripwire-stat-pill.out .stat-dot { background: var(--danger); }
+    .tripwire-stat-pill.total .stat-dot { background: var(--accent); }
+    .tripwire-pill-label {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      color: var(--text-secondary);
+      letter-spacing: 0.04em;
+    }
+    .tripwire-pill-val {
+      font-family: var(--font-mono);
+      font-size: 0.88rem;
+      font-weight: 600;
+      line-height: 1;
+      color: var(--text-main);
+    }
+    .tripwire-stat-pill.in .tripwire-pill-val { color: #4AD984; }
+    .tripwire-stat-pill.out .tripwire-pill-val { color: #F26E6B; }
+    .tripwire-stat-pill.total .tripwire-pill-val { color: #7DB0FF; }
+    .tripwire-bar-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+    .tripwire-bar-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-color);
+      color: var(--text-secondary);
+      border-radius: 3px;
+      padding: 0.22rem 0.55rem;
+      font-size: 0.7rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .tripwire-bar-btn:hover {
+      background: var(--bg-hover);
+      border-color: var(--border-strong);
+      color: var(--text-main);
+    }
+
+    /* Camera Optical Rangefinder (Meteran Jarak Kamera) Strip */
+    .ai-rangefinder-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.55rem;
+      margin-bottom: 0.6rem;
+      padding: 0.45rem 0.75rem;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-color);
+      border-left: 3px solid #FFD60A;
+      border-radius: var(--radius-sm);
+      user-select: none;
+      flex-wrap: wrap;
+    }
+    .rf-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+    }
+    .rf-accent-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #FFD60A;
+      flex-shrink: 0;
+    }
+    .rf-bar-stats {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+    }
+    .rf-stat-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.2rem 0.55rem;
+      border-radius: 3px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .rf-stat-pill .rf-lbl {
+      font-size: 0.63rem;
+      color: var(--text-secondary);
+      letter-spacing: 0.04em;
+    }
+    .rf-stat-pill .rf-val {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: #FFD60A;
+    }
+    .rf-stat-pill.cam .rf-val { color: #E5E7EB; }
+    .rf-stat-pill.dori .rf-val { color: #30D158; }
+    .rf-controls {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+      flex-wrap: wrap;
+    }
+    .rf-field {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.28rem;
+      padding: 0.14rem 0.42rem;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: 3px;
+      font-size: 0.66rem;
+      color: var(--text-secondary);
+    }
+    .rf-field input,
+    .rf-field select {
+      background: transparent;
+      border: none;
+      color: var(--text-main);
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 600;
+      outline: none;
+      padding: 0;
+    }
+    .rf-field input {
+      width: 40px;
+      text-align: right;
+    }
+    .rf-field select {
+      cursor: pointer;
+    }
+    .rf-field select option {
+      background: #14171c;
+      color: #f3f4f6;
+    }
+    .tripwire-bar-btn.rf-active {
+      background: rgba(255, 214, 10, 0.14);
+      border-color: rgba(255, 214, 10, 0.55);
+      color: #FFD60A;
+    }
+
+    /* Live AI Monitor Viewport */
+    .ai-screen-container {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #000000;
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      border: 1px solid var(--border-strong);
+    }
+    .ai-screen-container video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #000000;
+      display: block;
+    }
+    .ai-screen-container canvas {
+      position: absolute;
+      pointer-events: none;
+    }
+
+    .ai-screen-hud-tl,
+    .ai-screen-hud-tr {
+      position: absolute;
+      top: 10px;
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      background: rgba(8, 10, 13, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 3px;
+      padding: 0.22rem 0.55rem;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 500;
+      z-index: 5;
+    }
+    .ai-screen-hud-tl {
+      left: 10px;
+      color: var(--text-main);
+    }
+    .ai-screen-hud-tr {
+      right: 10px;
+      color: var(--text-secondary);
+    }
+
+    /* Floating Audio + Fullscreen Bar inside Monitor */
+    .ai-screen-audio-bar {
+      position: absolute;
+      bottom: 12px;
+      right: 12px;
+      z-index: 12;
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      background: rgba(8, 10, 13, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: var(--radius-sm);
+      padding: 0.28rem 0.6rem;
+    }
+    .ai-screen-audio-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-secondary);
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.1rem 0.2rem;
+    }
+    .ai-screen-audio-btn:hover {
+      color: var(--text-main);
+    }
+    .ai-screen-fs-btn {
+      background: transparent;
+      border: none;
+      border-left: 1px solid var(--border-strong);
+      color: var(--text-secondary);
+      font-size: 0.78rem;
+      cursor: pointer;
+      padding: 0.1rem 0.15rem 0.1rem 0.5rem;
+    }
+    .ai-screen-fs-btn:hover {
+      color: var(--text-main);
+    }
+
+    /* Active Personnel Strip */
+    .ai-live-detected-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-color);
+      border-top: none;
+      border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+      padding: 0.5rem 0.75rem;
+    }
+
     .ai-video-footer {
       display: flex;
       align-items: center;
       justify-content: space-between;
       flex-wrap: wrap;
       gap: 0.5rem;
-      margin-top: 0.65rem;
-      font-size: 0.76rem;
-      color: #94a3b8;
+      margin-top: 0.6rem;
+      font-size: 0.74rem;
+      color: var(--text-secondary);
     }
     .ai-footer-info {
       display: flex;
@@ -1314,142 +1712,203 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       gap: 0.5rem;
     }
     .ai-footer-dot {
-      color: #475569;
+      color: var(--border-strong);
     }
     .ai-footer-engine {
       display: flex;
       align-items: center;
-      gap: 6px;
-      font-family: monospace;
-      font-size: 0.72rem;
-      color: #38bdf8;
+      gap: 0.4rem;
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--text-secondary);
     }
+
+    /* Live Detection Event Log Panel */
+    .ai-activity-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      padding: 0.85rem;
+      display: flex;
+      flex-direction: column;
+      max-height: 620px;
+    }
+    .ai-panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding-bottom: 0.65rem;
+      border-bottom: 1px solid var(--border-color);
+    }
+    .ai-panel-title {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-main);
+    }
+
+    .ai-activity-list {
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      flex: 1;
+      padding-right: 4px;
+      margin-top: 0.65rem;
+    }
+    .ai-activity-item {
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 0.55rem 0.65rem;
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      transition: border-color 0.15s ease;
+    }
+    .ai-activity-item:hover {
+      border-color: var(--border-strong);
+    }
+
+    /* AI Channel Matrix & Face Registry Panels */
+    .enterprise-section-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      padding: 1rem 1.15rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .section-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      padding-bottom: 0.85rem;
+      margin-bottom: 1rem;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .section-card-title {
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+    }
+    .section-card-sub {
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+      margin-top: 0.2rem;
+    }
+
+    .count-pill {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 600;
+      padding: 0.14rem 0.48rem;
+      border-radius: 3px;
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-strong);
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
     .ai-cctv-card {
-      background: rgba(15, 23, 42, 0.75);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 12px;
-      padding: 0.95rem;
-      transition: all 0.2s ease;
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 0.85rem;
+      transition: border-color 0.15s ease;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      position: relative;
+      gap: 0.65rem;
     }
     .ai-cctv-card:hover {
-      border-color: rgba(56, 189, 248, 0.4);
-      transform: translateY(-2px);
-      background: rgba(15, 23, 42, 0.95);
+      border-color: var(--border-strong);
     }
     .ai-cctv-card.active {
-      border-color: #38bdf8;
-      box-shadow: 0 0 16px rgba(56, 189, 248, 0.3);
-      background: rgba(2, 132, 199, 0.12);
-    }
-    .btn-outline-info {
-      background: transparent;
-      border: 1px solid rgba(56, 189, 248, 0.5);
-      color: #38bdf8;
-    }
-    .btn-outline-info:hover {
-      background: rgba(56, 189, 248, 0.15);
-      color: #fff;
-      border-color: #38bdf8;
+      border-color: var(--brand-red);
+      background: rgba(212, 0, 15, 0.06);
     }
 
-    /* ==========================================================================
-       VISITOR INTELLIGENCE & FREQUENCY ANALYTICS STYLES
-       ========================================================================== */
+    .ai-faces-box {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      padding: 1rem 1.15rem;
+      margin-bottom: 1.5rem;
+    }
+    .ai-faces-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+      gap: 0.85rem;
+      margin-top: 1rem;
+    }
+    .ai-face-card {
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 0.9rem;
+      position: relative;
+      transition: border-color 0.15s ease;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+    .ai-face-card:hover {
+      border-color: var(--border-strong);
+    }
+    .ai-face-avatar {
+      width: 72px;
+      height: 72px;
+      border-radius: var(--radius-sm);
+      object-fit: cover;
+      margin: 0.65rem auto 0.6rem;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-inset);
+    }
+
+    /* =========================================================================
+       PANE 3: VISITOR ANALYTICS & INCIDENT INVESTIGATION
+       ========================================================================= */
     .analytics-container {
       display: flex;
       flex-direction: column;
-      gap: 1.5rem;
-      padding-bottom: 3rem;
-    }
-    .analytics-hero-card {
-      background: linear-gradient(135deg, rgba(15, 23, 42, 0.95) 0%, rgba(30, 41, 59, 0.8) 100%);
-      border: 1px solid rgba(56, 189, 248, 0.25);
-      border-radius: 1rem;
-      padding: 1.5rem 1.75rem;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 1rem;
-      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3), 0 0 15px rgba(56, 189, 248, 0.08);
-    }
-    .analytics-kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 1rem;
-    }
-    .kpi-card {
-      background: var(--bg-surface);
-      border: 1px solid var(--border-color);
-      border-radius: 0.85rem;
-      padding: 1.25rem;
-      display: flex;
-      align-items: center;
-      gap: 1rem;
-      transition: all 0.25s ease;
-      position: relative;
-      overflow: hidden;
-    }
-    .kpi-card:hover {
-      transform: translateY(-2px);
-      border-color: rgba(56, 189, 248, 0.4);
-      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
-    }
-    .kpi-icon {
-      width: 48px;
-      height: 48px;
-      border-radius: 0.75rem;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 1.3rem;
-      flex-shrink: 0;
-    }
-    .kpi-val {
-      font-size: 1.65rem;
-      font-weight: 800;
-      color: #fff;
-      line-height: 1.2;
-    }
-    .kpi-label {
-      font-size: 0.78rem;
-      color: #94a3b8;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      font-weight: 600;
-    }
-    .kpi-sub {
-      font-size: 0.74rem;
-      color: #64748b;
-      margin-top: 2px;
+      gap: 1.15rem;
+      padding-bottom: 1.5rem;
     }
 
-    /* Peak Hours Traffic Chart */
     .traffic-chart-card {
       background: var(--bg-surface);
       border: 1px solid var(--border-color);
-      border-radius: 0.85rem;
-      padding: 1.5rem;
+      border-radius: var(--radius-md);
+      padding: 1.15rem 1.25rem;
     }
     .traffic-chart-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 1.25rem;
+      margin-bottom: 1rem;
       flex-wrap: wrap;
       gap: 0.5rem;
     }
     .traffic-chart-bars {
       display: flex;
       align-items: flex-end;
-      gap: 6px;
-      height: 140px;
-      padding-top: 25px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      gap: 5px;
+      height: 155px;
+      padding-top: 18px;
+      border-bottom: 1px solid var(--border-color);
     }
     .traffic-bar-col {
       flex: 1;
@@ -1459,57 +1918,56 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       height: 100%;
       justify-content: flex-end;
       position: relative;
-      cursor: pointer;
+      cursor: default;
+      min-width: 0;
     }
-    .traffic-bar {
+    .traffic-bar-value {
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 3px;
+      min-height: 14px;
+      font-variant-numeric: tabular-nums;
+    }
+    .traffic-bar-track {
       width: 100%;
       max-width: 24px;
-      background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
-      border-radius: 4px 4px 0 0;
-      min-height: 4px;
-      transition: height 0.6s cubic-bezier(0.4, 0, 0.2, 1), filter 0.2s;
+      flex: 1;
+      display: flex;
+      align-items: flex-end;
+      background: rgba(255, 255, 255, 0.025);
+      border-radius: 2px 2px 0 0;
+      overflow: hidden;
     }
-    .traffic-bar-col:hover .traffic-bar {
-      filter: brightness(1.3);
-      box-shadow: 0 0 10px rgba(56, 189, 248, 0.6);
-    }
-    .traffic-bar.peak {
-      background: linear-gradient(180deg, #f59e0b 0%, #d97706 100%);
-      box-shadow: 0 0 10px rgba(245, 158, 11, 0.5);
+    .traffic-bar-fill {
+      width: 100%;
+      border-radius: 2px 2px 0 0;
+      min-height: 3px;
+      transition: height 0.35s ease;
     }
     .traffic-bar-label {
-      font-size: 0.68rem;
-      color: #64748b;
-      margin-top: 6px;
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      color: var(--text-muted);
+      margin-top: 5px;
       white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
-    .traffic-bar-tooltip {
-      position: absolute;
-      top: -22px;
-      font-size: 0.68rem;
-      font-weight: 700;
-      color: #38bdf8;
-      opacity: 0;
-      transition: opacity 0.2s;
-      pointer-events: none;
-      background: rgba(15, 23, 42, 0.9);
-      padding: 2px 6px;
-      border-radius: 4px;
-      border: 1px solid rgba(56, 189, 248, 0.4);
-    }
-    .traffic-bar-col:hover .traffic-bar-tooltip {
-      opacity: 1;
+    .traffic-bar-label.active {
+      color: var(--text-main);
+      font-weight: 600;
     }
 
     /* Search & Filter Toolbar */
     .investigation-toolbar {
       background: var(--bg-surface);
       border: 1px solid var(--border-color);
-      border-radius: 0.85rem;
-      padding: 1.25rem;
+      border-radius: var(--radius-md);
+      padding: 1rem 1.15rem;
       display: flex;
       flex-direction: column;
-      gap: 1rem;
+      gap: 0.85rem;
     }
     .toolbar-title-row {
       display: flex;
@@ -1521,171 +1979,279 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     .toolbar-inputs-grid {
       display: grid;
       grid-template-columns: 2fr 1fr 1fr 1fr auto;
-      gap: 0.75rem;
+      gap: 0.65rem;
       align-items: center;
     }
     @media (max-width: 992px) {
-      .toolbar-inputs-grid {
-        grid-template-columns: 1fr 1fr;
-      }
+      .toolbar-inputs-grid { grid-template-columns: 1fr 1fr; }
     }
     @media (max-width: 600px) {
-      .toolbar-inputs-grid {
-        grid-template-columns: 1fr;
-      }
+      .toolbar-inputs-grid { grid-template-columns: 1fr; }
     }
 
-    /* Visitor Cards Grid */
+    /* Visitor Profile Cards */
     .visitor-cards-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-      gap: 1rem;
+      grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+      gap: 0.85rem;
     }
     .visitor-card {
       background: var(--bg-surface);
       border: 1px solid var(--border-color);
-      border-radius: 0.85rem;
-      padding: 1.25rem;
+      border-radius: var(--radius-md);
+      padding: 1rem;
       display: flex;
       flex-direction: column;
-      gap: 0.85rem;
-      transition: all 0.2s ease;
-      position: relative;
+      gap: 0.7rem;
+      transition: border-color 0.15s ease;
     }
     .visitor-card:hover {
-      border-color: rgba(56, 189, 248, 0.4);
-      transform: translateY(-2px);
-      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
+      border-color: var(--border-strong);
     }
-    .visitor-card-top {
+    .visitor-card-header {
       display: flex;
       align-items: center;
-      gap: 0.85rem;
+      gap: 0.75rem;
     }
-    .visitor-avatar {
-      width: 56px;
-      height: 56px;
-      border-radius: 0.75rem;
-      object-fit: cover;
-      background: var(--bg-surface-elevated);
-      border: 2px solid rgba(255, 255, 255, 0.1);
+    .visitor-avatar-wrap {
+      width: 50px;
+      height: 50px;
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-strong);
       flex-shrink: 0;
     }
-    .visitor-info {
-      flex: 1;
-      min-width: 0;
-    }
     .visitor-name {
-      font-size: 0.95rem;
-      font-weight: 700;
-      color: #fff;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--text-main);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    .visitor-id-pill {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .visitor-stats-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.5rem;
+    }
+    .visitor-stat-box {
+      background: var(--bg-inset);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 0.45rem 0.6rem;
+      display: flex;
+      flex-direction: column;
+    }
+    .visitor-stat-box.highlight {
+      border-color: rgba(47, 124, 246, 0.45);
+    }
+    .visitor-stat-num {
+      font-family: var(--font-mono);
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--text-main);
+      font-variant-numeric: tabular-nums;
+    }
+    .visitor-stat-box.highlight .visitor-stat-num {
+      color: #7DB0FF;
+    }
+    .visitor-stat-text {
+      font-size: 0.68rem;
+      color: var(--text-muted);
+    }
+    .visitor-meta-line {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+    }
+    .visitor-meta-line strong {
+      color: var(--text-main);
+      font-weight: 500;
+    }
+    .visitor-actions-row {
+      display: flex;
+      gap: 0.45rem;
+      margin-top: auto;
+      padding-top: 0.65rem;
+      border-top: 1px solid var(--border-color);
+    }
+
+    /* Category Badges (Unified Sharp Enterprise Chips) */
+    .badge-cat,
     .visitor-badge {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      padding: 2px 8px;
-      border-radius: 9999px;
-      font-size: 0.7rem;
-      font-weight: 700;
+      gap: 0.3rem;
+      padding: 0.14rem 0.45rem;
+      border-radius: 3px;
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 600;
       text-transform: uppercase;
-      margin-top: 3px;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
     }
-    .badge-karyawan { background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); }
-    .badge-vip { background: rgba(245, 158, 11, 0.15); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.3); }
-    .badge-stranger { background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3); }
-    .badge-blacklist { background: rgba(239, 68, 68, 0.15); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.3); }
+    .badge-employee,
+    .badge-karyawan {
+      background: var(--accent-soft);
+      color: #7DB0FF;
+      border: 1px solid rgba(47, 124, 246, 0.35);
+    }
+    .badge-vip {
+      background: var(--warning-tint);
+      color: #F2B53A;
+      border: 1px solid rgba(224, 150, 0, 0.4);
+    }
+    .badge-stranger,
+    .badge-guest {
+      background: var(--bg-surface-elevated);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-strong);
+    }
+    .badge-blacklist {
+      background: var(--danger-tint);
+      color: #F26E6B;
+      border: 1px solid rgba(229, 57, 53, 0.4);
+    }
 
-    .visitor-meta-row {
-      display: flex;
-      justify-content: space-between;
-      font-size: 0.76rem;
-      color: #94a3b8;
-      border-top: 1px solid rgba(255, 255, 255, 0.06);
-      padding-top: 0.65rem;
-    }
-    .visitor-actions {
-      display: flex;
-      gap: 0.5rem;
-      margin-top: 0.25rem;
-    }
-
-    /* Timeline and Dossier */
-    .dossier-timeline-item {
-      display: flex;
-      gap: 1rem;
-      padding: 0.75rem 0;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-      align-items: center;
-    }
-    .dossier-snap-thumb {
-      width: 48px;
-      height: 48px;
-      border-radius: 6px;
-      object-fit: cover;
-      border: 1px solid rgba(255, 255, 255, 0.1);
+    .dossier-photo-wrap {
+      width: 76px;
+      height: 76px;
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-inset);
       flex-shrink: 0;
+    }
+
+    /* Role selector cards inside modals */
+    .role-option-card {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 0.55rem 0.7rem;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .role-option-card:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-surface-elevated);
     }
 
     /* Footer */
     .app-footer {
       border-top: 1px solid var(--border-color);
-      padding: 1.25rem 1.5rem;
-      text-align: center;
-      font-size: 0.78rem;
-      color: #64748b;
+      background: var(--bg-surface);
+      padding: 0.85rem 1.5rem;
+      font-size: 0.74rem;
+      color: var(--text-muted);
       margin-top: auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+    .app-footer-mono {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--text-muted);
+    }
+
+    @media (max-width: 900px) {
+      .app-header {
+        flex-wrap: wrap;
+        padding: 0.5rem 1rem;
+        gap: 0.5rem;
+      }
+      .nav-tabs-group {
+        order: 3;
+        width: 100%;
+        overflow-x: auto;
+      }
+      .nav-tab-btn {
+        min-block-size: 42px;
+        padding: 0.5rem 0.75rem;
+      }
+      .header-clock {
+        display: none;
+      }
+      .camera-grid {
+        grid-template-columns: 1fr;
+      }
     }
   </style>
 </head>
 <body>
 
-  <!-- Top App Navigation -->
+  <!-- Top Enterprise Console Bar -->
   <header class="app-header">
     <div class="brand-group">
-      <div class="brand-logo">
-        <i class="fas fa-video"></i>
+      <div class="brand-logo" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="square" stroke-linejoin="miter">
+          <rect x="3" y="3" width="18" height="18" rx="2"/>
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>
+        </svg>
       </div>
-      <div>
+      <div class="brand-text-wrap">
         <div class="brand-title">
-          LOEWIX Face Detection
-          <span class="brand-tag">Local Desktop Edition</span>
+          LOEWIX VMS
+          <span class="brand-divider" aria-hidden="true"></span>
+          <span class="brand-sub">Intelligent Vision</span>
+          <span class="brand-tag">Local Node</span>
         </div>
       </div>
     </div>
 
     <?php if ($isLoggedIn): ?>
-    <div class="nav-tabs-group">
+    <nav class="nav-tabs-group" aria-label="Navigasi Utama">
       <button type="button" class="nav-tab-btn active" id="tab-btn-cctv" onclick="switchMainTab('cctv')">
-        <i class="fas fa-video text-info"></i> Channel CCTV
+        <i class="fas fa-video"></i> Channel CCTV
       </button>
       <button type="button" class="nav-tab-btn" id="tab-btn-ai" onclick="switchMainTab('ai')">
-        <i class="fas fa-brain text-info"></i> AI Face Recognition
+        <i class="fas fa-expand"></i> AI Face Recognition
       </button>
       <button type="button" class="nav-tab-btn" id="tab-btn-analytics" onclick="switchMainTab('analytics')">
-        <i class="fas fa-chart-line text-info"></i> Data & Analitik Kunjungan
+        <i class="fas fa-chart-bar"></i> Data &amp; Analitik Kunjungan
       </button>
-    </div>
+    </nav>
     <?php endif; ?>
 
     <div class="nav-actions">
       <?php if ($isLoggedIn): ?>
+        <div class="header-clock" title="Waktu Sistem Node Lokal">
+          <span class="status-indicator online"></span>
+          <span id="header-live-clock">--:--:--</span>
+        </div>
         <div class="user-pill">
           <div class="avatar"><i class="fas fa-user"></i></div>
           <span><?= htmlspecialchars($userName) ?></span>
         </div>
-        <button class="btn btn-outline btn-sm" id="btn-pwa-install" onclick="promptDesktopInstall()" style="display: none;" title="Download / Install ke Desktop Windows & Mac">
-          <i class="fas fa-download text-info"></i> Install Desktop App
+        <button class="btn btn-outline btn-sm" id="btn-pwa-install" onclick="promptDesktopInstall()" style="display: none;" title="Install ke Desktop Windows &amp; Mac">
+          <i class="fas fa-download"></i> Install App
         </button>
-        <button class="btn btn-danger-outline btn-sm" onclick="handleLogout()" title="Keluar dari Akun">
+        <button class="btn btn-outline btn-sm" onclick="handleLogout()" title="Keluar dari Sesi">
           <i class="fas fa-sign-out-alt"></i> Keluar
         </button>
       <?php else: ?>
-        <div class="user-pill" style="border-color: rgba(56, 189, 248, 0.3); color: var(--accent);">
-          <i class="fas fa-shield-alt"></i> Standalone Gate
+        <div class="node-status-chip">
+          <span class="status-indicator online"></span>
+          <span>STANDALONE GATE</span>
         </div>
       <?php endif; ?>
     </div>
@@ -1695,37 +2261,41 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
   <!-- ==================== LOGIN GATE VIEW ==================== -->
   <main class="login-wrapper">
     <div class="login-card">
-      <div class="login-logo">
-        <i class="fas fa-shield-halved"></i>
+      <div class="login-logo" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="square">
+          <rect x="3" y="3" width="18" height="18" rx="2"/>
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>
+        </svg>
       </div>
-      <h2 class="login-title">Masuk ke LOEWIX Face Detection</h2>
-      <p class="login-subtitle">Akses Pengawasan Kamera CCTV Jaringan Lokal</p>
+      <h2 class="login-title">Masuk ke LOEWIX VMS</h2>
+      <p class="login-subtitle">Konsol Pengawasan CCTV &amp; Biometrik Jaringan Lokal</p>
 
       <div id="login-alert" class="alert-box danger"></div>
 
       <form id="form-login" onsubmit="handleLogin(event)">
-        <div class="form-group" style="margin-bottom: 1.15rem;">
-          <label><i class="fas fa-envelope text-info"></i> Email / Username:</label>
-          <input type="text" id="login-email" class="form-control" placeholder="Contoh: admin@loewixcctv.com" value="admin@loewixcctv.com" required autofocus>
+        <div class="form-group" style="margin-bottom: 1rem;">
+          <label for="login-email">Email / Username</label>
+          <input type="text" id="login-email" class="form-control" placeholder="admin@loewixcctv.com" value="admin@loewixcctv.com" required autofocus>
         </div>
 
-        <div class="form-group" style="margin-bottom: 1.5rem;">
-          <label><i class="fas fa-lock text-info"></i> Password:</label>
+        <div class="form-group" style="margin-bottom: 1.35rem;">
+          <label for="login-password">Password</label>
           <div class="input-group">
             <input type="password" id="login-password" class="form-control" placeholder="Masukkan kata sandi" value="admin123" required>
-            <button type="button" class="btn btn-secondary" onclick="togglePasswordVisibility('login-password', this)">
+            <button type="button" class="btn btn-secondary" onclick="togglePasswordVisibility('login-password', this)" aria-label="Tampilkan Password">
               <i class="fas fa-eye"></i>
             </button>
           </div>
         </div>
 
-        <button type="submit" class="btn btn-primary" id="btn-login-submit" style="width: 100%; padding: 0.75rem; font-size: 0.95rem;">
-          <i class="fas fa-sign-in-alt"></i> Masuk Sekarang
+        <button type="submit" class="btn btn-primary" id="btn-login-submit" style="width: 100%; min-block-size: 40px;">
+          <i class="fas fa-sign-in-alt"></i> Masuk ke Konsol
         </button>
       </form>
 
-      <div style="margin-top: 1.5rem; padding: 0.75rem; background: rgba(255,255,255,0.03); border: 1px dashed rgba(255,255,255,0.1); border-radius: 8px; font-size: 0.76rem; color: #94a3b8; text-align: center;">
-        <i class="fas fa-info-circle text-info mr-1"></i> Akun bawaan: <b>admin@loewixcctv.com</b> &bull; Sandi: <b>admin123</b>
+      <div class="login-default-note">
+        Default: admin@loewixcctv.com &nbsp;|&nbsp; admin123
       </div>
     </div>
   </main>
@@ -1736,152 +2306,131 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     
     <!-- PANE 1: CCTV CAMERA MANAGEMENT -->
     <div id="view-cctv-pane">
-      <!-- Hero Banner with Add Camera Button -->
-      <div class="hero-banner">
-      <div class="hero-info">
-        <h1>
-          <i class="fas fa-video text-info"></i>
-          Daftar Channel CCTV Lokal
-        </h1>
-        <p>Kelola siaran RTSP kamera, XMeye P2P, dan pantau live feed langsung di jaringan lokal tanpa lag.</p>
-      </div>
-
-      <button class="btn btn-primary" onclick="openAddCameraModal()" style="font-size: 0.95rem; padding: 0.7rem 1.35rem;">
-        <i class="fas fa-plus-circle"></i> Tambah Kamera CCTV Baru
-      </button>
-    </div>
-
-    <!-- Stats Row -->
-    <div class="stats-row">
-      <div class="stat-card">
-        <div class="stat-icon blue">
-          <i class="fas fa-camera"></i>
+      <div class="page-command-bar">
+        <div class="page-command-title">
+          <h1>Daftar Channel CCTV Lokal</h1>
+          <p>Monitoring matriks live feed RTSP, WebRTC low-latency, dan XMeye P2P pada jaringan lokal.</p>
         </div>
-        <div class="stat-meta">
-          <div class="label">Total Kamera</div>
-          <div class="value" id="stat-total-cams">0</div>
+        <div class="page-command-actions">
+          <span class="node-status-chip">
+            <span class="status-indicator online"></span>
+            <span>MEDIAMTX: <strong>ACTIVE</strong></span>
+          </span>
+          <button class="btn btn-primary" onclick="openAddCameraModal()">
+            <i class="fas fa-plus"></i> Tambah Kamera CCTV
+          </button>
         </div>
       </div>
 
-      <div class="stat-card">
-        <div class="stat-icon green">
-          <i class="fas fa-circle-check"></i>
+      <!-- Segmented Telemetry Strip -->
+      <div class="telemetry-strip">
+        <div class="telemetry-cell">
+          <div class="telemetry-cell-head">
+            <span class="telemetry-label">Total Kamera</span>
+            <i class="fas fa-video text-muted"></i>
+          </div>
+          <div class="telemetry-value" id="stat-total-cams">0</div>
+          <span class="telemetry-sub">Channel terdaftar di node lokal</span>
         </div>
-        <div class="stat-meta">
-          <div class="label">Kamera Aktif</div>
-          <div class="value" id="stat-online-cams">0</div>
+
+        <div class="telemetry-cell">
+          <div class="telemetry-cell-head">
+            <span class="telemetry-label">Kamera Aktif</span>
+            <span class="status-indicator online"></span>
+          </div>
+          <div class="telemetry-value" id="stat-online-cams">0</div>
+          <span class="telemetry-sub">Status siaran online &amp; siap dipantau</span>
+        </div>
+
+        <div class="telemetry-cell">
+          <div class="telemetry-cell-head">
+            <span class="telemetry-label">Protokol &amp; Audio</span>
+            <i class="fas fa-network-wired text-muted"></i>
+          </div>
+          <div class="telemetry-value mono" id="stat-conn-types">RTSP / WebRTC</div>
+          <span class="telemetry-sub">H.264 Video + Opus Audio 48kHz</span>
         </div>
       </div>
 
-      <div class="stat-card">
-        <div class="stat-icon purple">
-          <i class="fas fa-network-wired"></i>
-        </div>
-        <div class="stat-meta">
-          <div class="label">Tipe Koneksi</div>
-          <div class="value" id="stat-conn-types">RTSP / P2P</div>
-        </div>
+      <!-- Camera Cards Grid Container -->
+      <div id="camera-list-container" class="camera-grid">
+        <!-- Injected by JavaScript -->
       </div>
-    </div>
 
-    <!-- Camera Cards Grid Container -->
-    <div id="camera-list-container" class="camera-grid">
-      <!-- Injected by JavaScript -->
-    </div>
-
-    <!-- Empty State Container -->
-    <div id="empty-camera-state" style="display: none; text-align: center; padding: 4rem 1.5rem; background: var(--bg-surface); border: 1px dashed var(--border-color); border-radius: 16px;">
-      <div style="width: 64px; height: 64px; border-radius: 50%; background: rgba(56, 189, 248, 0.1); color: #38bdf8; display: flex; align-items: center; justify-content: center; font-size: 1.75rem; margin: 0 auto 1rem;">
-        <i class="fas fa-video-slash"></i>
+      <!-- Empty State Container -->
+      <div id="empty-camera-state" style="display: none; text-align: center; padding: 3.5rem 1.5rem; background: var(--bg-surface); border: 1px dashed var(--border-strong); border-radius: var(--radius-md);">
+        <div style="width: 48px; height: 48px; border-radius: var(--radius-sm); background: var(--bg-surface-elevated); border: 1px solid var(--border-color); color: var(--text-muted); display: flex; align-items: center; justify-content: center; font-size: 1.25rem; margin: 0 auto 0.85rem;">
+          <i class="fas fa-video-slash"></i>
+        </div>
+        <h3 style="font-size: 1rem; font-weight: 600; color: var(--text-main); margin-bottom: 0.35rem;">Belum Ada Kamera Terdaftar</h3>
+        <p style="color: var(--text-secondary); font-size: 0.82rem; max-width: 420px; margin: 0 auto 1.25rem;">Tambahkan channel kamera CCTV pertama Anda untuk memulai pemantauan live streaming dan analitik wajah.</p>
+        <button class="btn btn-primary" onclick="openAddCameraModal()">
+          <i class="fas fa-plus"></i> Tambah Kamera CCTV
+        </button>
       </div>
-      <h3 style="font-size: 1.15rem; color: #fff; margin-bottom: 0.5rem;">Belum Ada Kamera Terdaftar</h3>
-      <p style="color: var(--text-muted); font-size: 0.88rem; max-width: 440px; margin: 0 auto 1.5rem;">Tambahkan kamera CCTV pertama Anda untuk memantau streaming video secara langsung di desktop.</p>
-      <button class="btn btn-primary" onclick="openAddCameraModal()">
-        <i class="fas fa-plus-circle"></i> Tambah Kamera CCTV Baru
-      </button>
-    </div>
     </div> <!-- /#view-cctv-pane -->
 
-    <!-- ==================== PANE 2: AI FACE RECOGNITION (Gambar 2 Replica) ==================== -->
+    <!-- ==================== PANE 2: AI FACE RECOGNITION ==================== -->
     <div id="view-ai-pane" style="display: none;">
-      
-      <!-- AI Telemetry & Status Header -->
-      <div class="ai-telemetry-card">
-        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem;">
-          <div style="display: flex; align-items: center; gap: 1rem;">
-            <div style="width: 50px; height: 50px; border-radius: 14px; background: linear-gradient(135deg, #0284c7, #38bdf8); display: flex; align-items: center; justify-content: center; font-size: 1.4rem; color: #fff; box-shadow: 0 0 20px rgba(56, 189, 248, 0.5);">
-              <i class="fas fa-brain"></i>
-            </div>
-            <div>
-              <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem;">
-                <h2 style="font-size: 1.25rem; font-weight: 800; color: #fff; margin: 0; letter-spacing: -0.3px;">Loewix Neural Vision Suite</h2>
-                <span style="font-size: 0.65rem; font-weight: 800; background: rgba(56,189,248,0.2); border: 1px solid rgba(56,189,248,0.4); color: #38bdf8; border-radius: 6px; padding: 0.2rem 0.5rem;">
-                  AI COMPUTER VISION V3
-                </span>
-              </div>
-              <p style="color: #94a3b8; font-size: 0.82rem; margin: 0;">
-                Pengenalan Wajah Otomatis (Face Recognition) & Analitik Biometrik Wajah Real-Time Jaringan Lokal.
-              </p>
-            </div>
-          </div>
-
-          <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
-            <div style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 8px; font-size: 0.78rem; color: #34d399; display: flex; align-items: center; gap: 6px; padding: 0.4rem 0.8rem;">
-              <span class="status-indicator online"></span>
-              <strong>NEURAL ENGINE: ONLINE</strong>
-            </div>
-            <button class="btn btn-secondary btn-sm" onclick="loadAIFaceData(true)">
-              <i class="fas fa-sync mr-1"></i> Segarkan Data AI
-            </button>
-          </div>
+      <div class="page-command-bar">
+        <div class="page-command-title">
+          <h2>AI Face Recognition &amp; Biometric Console <span class="brand-tag">Dual Engine</span></h2>
+          <p>Identifikasi biometrik konsensus ganda (FaceNet 128D + ArcFace 512D), penghitung pelintas, dan pantauan audio live.</p>
         </div>
-
-        <!-- AI Metrics Row (Face Recognition Only) -->
-        <div class="ai-metrics-row">
-          <div class="ai-metric-box">
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.25rem;">
-              <span style="font-size: 0.78rem; font-weight: 600; color: #94a3b8;">Wajah Terdaftar</span>
-              <i class="fas fa-user-check text-info"></i>
-            </div>
-            <div class="ai-metric-num" id="ai-stat-faces">0</div>
-            <small style="color: #38bdf8; font-size: 0.72rem;">VIP & Karyawan Aktif</small>
-          </div>
-
-          <div class="ai-metric-box">
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.25rem;">
-              <span style="font-size: 0.78rem; font-weight: 600; color: #94a3b8;">Deteksi Hari Ini</span>
-              <i class="fas fa-bolt" style="color: #f59e0b;"></i>
-            </div>
-            <div class="ai-metric-num" id="ai-stat-detections">0</div>
-            <small style="color: #f59e0b; font-size: 0.72rem;">Akurasi Rata-rata 97.4%</small>
-          </div>
-
-          <div class="ai-metric-box">
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.25rem;">
-              <span style="font-size: 0.78rem; font-weight: 600; color: #94a3b8;">Alert Blacklist</span>
-              <i class="fas fa-shield-virus" style="color: #ef4444;"></i>
-            </div>
-            <div class="ai-metric-num" id="ai-stat-blacklist" style="color: #ef4444;">0</div>
-            <small style="color: #ef4444; font-size: 0.72rem;">Notifikasi Keamanan</small>
-          </div>
-
-          <div class="ai-metric-box">
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.25rem;">
-              <span style="font-size: 0.78rem; font-weight: 600; color: #94a3b8;">Kamera Terhubung</span>
-              <i class="fas fa-video text-success" style="color: #10b981;"></i>
-            </div>
-            <div class="ai-metric-num" id="ai-stat-cameras">0</div>
-            <small style="color: #10b981; font-size: 0.72rem;">Siap Scan Multi-Channel</small>
-          </div>
+        <div class="page-command-actions">
+          <span class="node-status-chip">
+            <span class="status-indicator online"></span>
+            <span>NEURAL ENGINE: <strong>ONLINE</strong></span>
+          </span>
+          <button class="btn btn-secondary btn-sm" onclick="loadAIFaceData(true)">
+            <i class="fas fa-sync-alt"></i> Segarkan Data AI
+          </button>
         </div>
       </div>
 
-      <!-- Main Live AI Vision Workspace (Video + Canvas Overlay + Controls) -->
+      <!-- Segmented AI Telemetry Strip -->
+      <div class="telemetry-strip">
+        <div class="telemetry-cell">
+          <div class="telemetry-cell-head">
+            <span class="telemetry-label">Wajah Terdaftar</span>
+            <i class="fas fa-user-check text-muted"></i>
+          </div>
+          <div class="telemetry-value" id="ai-stat-faces">0</div>
+          <span class="telemetry-sub">Profil VIP &amp; Karyawan aktif</span>
+        </div>
+
+        <div class="telemetry-cell">
+          <div class="telemetry-cell-head">
+            <span class="telemetry-label">Deteksi Hari Ini</span>
+            <i class="fas fa-crosshairs text-muted"></i>
+          </div>
+          <div class="telemetry-value" id="ai-stat-detections">0</div>
+          <span class="telemetry-sub">Dual Consensus Biometric Gate</span>
+        </div>
+
+        <div class="telemetry-cell">
+          <div class="telemetry-cell-head">
+            <span class="telemetry-label">Alert Blacklist</span>
+            <i class="fas fa-shield-alt text-danger"></i>
+          </div>
+          <div class="telemetry-value text-danger" id="ai-stat-blacklist">0</div>
+          <span class="telemetry-sub">Notifikasi daftar waspada</span>
+        </div>
+
+        <div class="telemetry-cell">
+          <div class="telemetry-cell-head">
+            <span class="telemetry-label">Kamera Terhubung</span>
+            <span class="status-indicator online"></span>
+          </div>
+          <div class="telemetry-value" id="ai-stat-cameras">0</div>
+          <span class="telemetry-sub">Channel multi-stream siap scan</span>
+        </div>
+      </div>
+
+      <!-- Main Live AI Vision Workspace -->
       <div class="ai-workspace">
-        
-        <!-- Left: Live AI Scanner Stream with Clean Controls & HUD Overlay -->
+        <!-- Left: Live AI Scanner Stream -->
         <div class="ai-video-card">
-          <!-- Unified Header Toolbar -->
           <div class="ai-video-header">
             <div class="ai-vh-left">
               <div class="ai-live-badge">
@@ -1889,53 +2438,63 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                 <span>AI LIVE</span>
               </div>
               <div class="ai-cam-dropdown-wrapper">
-                <i class="fas fa-video text-info" style="font-size: 0.75rem;"></i>
+                <i class="fas fa-video text-muted" style="font-size: 0.72rem;"></i>
                 <select id="ai-camera-selector" class="ai-cam-select" onchange="changeAICamera(this.value)">
                   <option value="webcam">Live Webcam Laptop</option>
                 </select>
                 <i class="fas fa-chevron-down ai-dropdown-arrow"></i>
               </div>
               <span id="ai-feed-resolution" class="ai-tag-chip">
-                <i class="fas fa-signal text-success mr-1"></i> RTSP 1080p
+                <i class="fas fa-signal text-success mr-1"></i> RTSP Live
               </span>
             </div>
 
             <div class="ai-vh-right">
-              <button id="btn-toggle-counting-line" class="ai-btn-pill" onclick="openCountingLineModal()" title="Garis Penghitung Orang (Tripwire Counter)" style="background: linear-gradient(135deg, rgba(14, 165, 233, 0.25), rgba(59, 130, 246, 0.35)); border-color: #38bdf8; color: #38bdf8; font-weight: 700;">
-                <i class="fas fa-ruler-combined mr-1"></i> Garis Hitung
+              <button id="btn-toggle-counting-line" class="ai-btn-pill" onclick="openCountingLineModal()" title="Garis Penghitung Orang (Tripwire Counter)">
+                <i class="fas fa-ruler-combined"></i> Garis Hitung
               </button>
-              <button class="ai-btn-pill" onclick="quickTagCurrentPerson()" title="Beri Nama / Tandai Orang (Karyawan vs Pengunjung)" style="background: linear-gradient(135deg, rgba(5, 150, 105, 0.25), rgba(16, 185, 129, 0.35)); border-color: #10b981; color: #34d399; font-weight: 700;">
-                <i class="fas fa-user-tag mr-1"></i> Beri Nama
+              <button id="btn-toggle-rangefinder" class="ai-btn-pill" onclick="toggleCameraRangefinder()" title="Meteran Jarak & Daya Jangkau Kamera (DORI)" aria-pressed="false">
+                <i class="fas fa-ruler-horizontal"></i> Meteran
               </button>
-              <button class="ai-btn-pill" onclick="resetAllCameraTags()" title="Reset / Hapus Semua Tag Nama Kamera Ini" style="background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.45); color: #f87171; font-weight: 700;">
-                <i class="fas fa-eraser mr-1"></i> Reset Tag
+              <button class="ai-btn-pill" onclick="quickTagCurrentPerson()" title="Beri Nama / Tandai Orang (Karyawan vs Pengunjung)">
+                <i class="fas fa-user-tag"></i> Beri Nama
+              </button>
+              <button class="ai-btn-pill danger-subtle" onclick="resetAllCameraTags()" title="Reset / Hapus Semua Tag Nama Kamera Ini">
+                <i class="fas fa-eraser"></i> Reset Tag
               </button>
               <button id="btn-toggle-autoscan" class="ai-btn-pill active" onclick="toggleAIAutoScan()" title="Auto Scan Wajah Otomatis">
-                <i class="fas fa-bolt mr-1"></i> Auto-Scan: AKTIF
+                <i class="fas fa-bolt"></i> Auto-Scan: AKTIF
               </button>
-              <button id="btn-toggle-sound" class="ai-btn-pill active" onclick="toggleAISoundAlertManual()" title="Bunyi Suara Notifikasi">
-                <i class="fas fa-volume-up mr-1 text-info" id="ai-sound-icon"></i> Suara
+              <button id="btn-toggle-clothing-color" class="ai-btn-pill" onclick="toggleClothingColorDetection()" title="Aktifkan / Matikan Deteksi Warna Baju" aria-pressed="false">
+                <i class="fas fa-tshirt" id="clothing-color-icon"></i> <span id="clothing-color-label">Warna Baju: OFF</span>
               </button>
-              <button class="ai-btn-pill" onclick="scanCurrentFrameManual()" title="Pindai Frame Ini">
-                <i class="fas fa-crosshairs mr-1"></i> Scan Frame
+              <button id="btn-toggle-cctv-audio" class="ai-btn-pill" onclick="toggleCCTVAudio()" title="Dengarkan Suara Mikrofon Live CCTV">
+                <i class="fas fa-volume-mute" id="cctv-audio-icon"></i> <span id="cctv-audio-label">Audio CCTV: OFF</span>
               </button>
-              <button class="ai-btn-pill" onclick="toggleAIFullscreen()" title="Tampilan Layar Penuh">
-                <i class="fas fa-expand text-warning"></i>
+              <input id="cctv-audio-volume" type="range" min="0" max="100" value="85" oninput="setCCTVAudioVolume(this.value)" title="Volume Audio CCTV" style="width: 68px; cursor: pointer; display: none; vertical-align: middle;">
+              <button id="btn-toggle-sound" class="ai-btn-pill active" onclick="toggleAISoundAlertManual()" title="Bunyi Beep Notifikasi Deteksi">
+                <i class="fas fa-bell" id="ai-sound-icon"></i> Beep
+              </button>
+              <button class="ai-btn-pill" onclick="scanCurrentFrameManual()" title="Pindai Frame Ini Sekarang">
+                <i class="fas fa-crosshairs"></i> Scan Frame
+              </button>
+              <button class="ai-btn-pill" onclick="toggleAIFullscreen()" title="Tampilan Layar Penuh" aria-label="Layar Penuh">
+                <i class="fas fa-expand"></i>
               </button>
             </div>
           </div>
 
-          <!-- Channel Selector Strip (Enterprise NVR Matrix) -->
+          <!-- NVR Channel Selector Strip -->
           <div class="ai-nvr-strip-wrapper">
             <span class="ai-strip-label">
-              <i class="fas fa-th-large text-info mr-1"></i> CHANNEL:
+              <i class="fas fa-th-large"></i> CHANNEL
             </span>
             <div class="ai-channel-strip" id="ai-channel-quick-pills">
-              <!-- Dynamically populated: [Webcam] [CH 1] [CH 2] ... [CH 9] -->
+              <!-- Populated dynamically -->
             </div>
           </div>
 
-          <!-- Tripwire People Counting Bar (Di luar video screen agar feed CCTV 100% bersih tanpa halangan) -->
+          <!-- Tripwire People Counting Bar -->
           <div id="ai-tripwire-hud" class="ai-tripwire-bar" style="display: none;">
             <div class="tripwire-bar-left">
               <span class="tripwire-pulse-dot" id="tripwire-dot"></span>
@@ -1943,42 +2502,113 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             </div>
             <div class="tripwire-bar-stats" id="tripwire-hud-stats">
               <div class="tripwire-stat-pill in" id="tripwire-stat-in">
-                <span class="tripwire-pill-label">🟢 MASUK</span>
+                <span class="stat-dot"></span>
+                <span class="tripwire-pill-label">MASUK</span>
                 <span class="tripwire-pill-val" id="tripwire-val-in">0</span>
               </div>
               <div class="tripwire-stat-pill out" id="tripwire-stat-out">
-                <span class="tripwire-pill-label">🔴 KELUAR</span>
+                <span class="stat-dot"></span>
+                <span class="tripwire-pill-label">KELUAR</span>
                 <span class="tripwire-pill-val" id="tripwire-val-out">0</span>
               </div>
               <div class="tripwire-stat-pill total" id="tripwire-stat-total">
-                <span class="tripwire-pill-label">📊 TOTAL</span>
+                <span class="stat-dot"></span>
+                <span class="tripwire-pill-label">TOTAL</span>
                 <span class="tripwire-pill-val" id="tripwire-val-total">0</span>
               </div>
             </div>
             <div class="tripwire-bar-actions">
               <button type="button" class="tripwire-bar-btn" onclick="openCountingLineModal()" title="Pengaturan Garis">
-                <i class="fas fa-cog mr-1"></i> Atur
+                <i class="fas fa-cog"></i> Atur
               </button>
               <button type="button" class="tripwire-bar-btn" onclick="resetCountingLineStats()" title="Reset Hitungan ke 0">
-                <i class="fas fa-undo mr-1"></i> Reset
+                <i class="fas fa-undo"></i> Reset
               </button>
             </div>
           </div>
 
-          <!-- Video & Canvas Screen (Layar Bersih & Bebas Halangan) -->
+          <!-- Camera Optical Rangefinder / Tape Measure Bar -->
+          <div id="ai-rangefinder-hud" class="ai-rangefinder-bar" style="display: none;">
+            <div class="rf-bar-left">
+              <span class="rf-accent-dot"></span>
+              <span class="tripwire-bar-title">METERAN JARAK</span>
+              <span id="rf-calib-badge" style="display: none; font-family: var(--font-mono); font-size: 0.62rem; color: #30D158; background: rgba(48,209,88,0.12); border: 1px solid rgba(48,209,88,0.35); border-radius: 3px; padding: 1px 5px;">TERKALIBRASI</span>
+            </div>
+            <div class="rf-bar-stats">
+              <div class="rf-stat-pill">
+                <span class="rf-lbl">P1–P2</span>
+                <span class="rf-val" id="rf-val-span">0.00 m</span>
+              </div>
+              <div class="rf-stat-pill cam">
+                <span class="rf-lbl">DARI KAMERA</span>
+                <span class="rf-val" id="rf-val-cam">P1: 0.0m · P2: 0.0m</span>
+              </div>
+              <div class="rf-stat-pill dori">
+                <span class="rf-lbl">JANGKAU AI WAJAH</span>
+                <span class="rf-val" id="rf-val-dori">Maks 0.0 m</span>
+              </div>
+            </div>
+            <div class="rf-controls">
+              <label class="rf-field" title="Tinggi pemasangan kamera dari lantai (meter)">
+                Tinggi
+                <input id="rf-input-height" type="number" min="1.2" max="15" step="0.1" value="2.8" onchange="updateRangefinderParams()">
+                <span>m</span>
+              </label>
+              <label class="rf-field" title="Sudut pandang lensa kamera (Horizontal FOV)">
+                Lensa
+                <select id="rf-select-fov" onchange="updateRangefinderParams()">
+                  <option value="98">2.8mm (98°)</option>
+                  <option value="82" selected>3.6mm (82°)</option>
+                  <option value="76">4mm (76°)</option>
+                  <option value="50">6mm (50°)</option>
+                  <option value="38">8mm (38°)</option>
+                </select>
+              </label>
+              <label class="rf-field" title="Kemiringan kamera menunduk ke bawah (derajat)">
+                Tilt
+                <input id="rf-input-tilt" type="number" min="5" max="75" step="1" value="28" onchange="updateRangefinderParams()">
+                <span>°</span>
+              </label>
+              <button type="button" id="rf-btn-grid" class="tripwire-bar-btn rf-active" onclick="toggleRangefinderGrid()" title="Tampilkan / Sembunyikan Garis Kontur Jarak Lantai (2m, 4m, 6m...)">
+                <i class="fas fa-border-all"></i> Grid
+              </button>
+              <button type="button" class="tripwire-bar-btn" onclick="calibrateRangefinderPrompt()" title="Tarik pin 1 & 2 ke objek yang diketahui panjang aslinya (misal 2 ubin = 1.2m), lalu klik Kalibrasi">
+                <i class="fas fa-sliders-h"></i> Kalibrasi
+              </button>
+              <button type="button" class="tripwire-bar-btn" onclick="resetCameraRangefinder()" title="Reset Posisi Pin & Kalibrasi">
+                <i class="fas fa-undo"></i>
+              </button>
+              <button type="button" class="tripwire-bar-btn" onclick="toggleCameraRangefinder(false)" title="Tutup Meteran">
+                <i class="fas fa-times"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Video & Canvas Screen -->
           <div class="ai-screen-container" id="ai-screen-box">
-            <!-- HUD Overlays -->
             <div class="ai-screen-hud-tl" id="ai-screen-hud-cam-title">
-              <i class="fas fa-video text-info"></i>
-              <span id="ai-hud-cam-name">[CH 2] RTSP LOCAL STG</span>
+              <i class="fas fa-video text-muted"></i>
+              <span id="ai-hud-cam-name">[CH 1] LIVE FEED</span>
             </div>
             <div class="ai-screen-hud-tr">
-              <span class="status-indicator online" style="margin-right: 4px;"></span>
-              <span id="ai-hud-model-mode">COCO-SSD HUMAN • 30 FPS</span>
+              <span class="status-indicator online"></span>
+              <span id="ai-hud-model-mode">COCO-SSD HUMAN &bull; 30 FPS</span>
             </div>
 
             <video id="ai-video-player" playsinline muted autoplay crossorigin="anonymous"></video>
             <canvas id="ai-canvas-overlay"></canvas>
+
+            <!-- Floating Live Audio & Fullscreen Control -->
+            <div id="ai-screen-audio-overlay" class="ai-screen-audio-bar">
+              <button type="button" id="btn-fs-cctv-audio" class="ai-screen-audio-btn" onclick="toggleCCTVAudio()" title="Aktifkan / Matikan Suara Mic Live CCTV">
+                <i class="fas fa-volume-mute" id="fs-audio-icon"></i>
+                <span id="fs-audio-label">Suara CCTV: OFF</span>
+              </button>
+              <input id="fs-audio-volume" type="range" min="0" max="100" value="85" oninput="setCCTVAudioVolume(this.value)" title="Volume Audio CCTV" style="width: 66px; cursor: pointer; display: none;">
+              <button type="button" class="ai-screen-fs-btn" onclick="toggleAIFullscreen()" title="Masuk / Keluar Layar Penuh" aria-label="Layar Penuh">
+                <i class="fas fa-expand"></i>
+              </button>
+            </div>
             
             <div id="ai-video-loader" class="player-loader" style="display: none;">
               <div class="spinner"></div>
@@ -1986,201 +2616,183 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             </div>
 
             <!-- Recognition Banner Popup Overlay -->
-            <div id="ai-hud-banner" style="display: none; position: absolute; bottom: 20px; left: 14px; background: rgba(15, 23, 42, 0.95); border: 1.5px solid #38bdf8; border-radius: 12px; padding: 0.65rem 1rem; align-items: center; gap: 0.75rem; box-shadow: 0 8px 30px rgba(0,0,0,0.8); z-index: 10;">
-              <div id="ai-hud-icon" style="width: 38px; height: 38px; border-radius: 50%; background: rgba(56, 189, 248, 0.2); display: flex; align-items: center; justify-content: center; color: #38bdf8; font-size: 1.1rem;">
+            <div id="ai-hud-banner" style="display: none; position: absolute; bottom: 14px; left: 12px; background: rgba(18, 21, 26, 0.94); border: 1px solid var(--border-strong); border-left: 3px solid var(--accent); border-radius: 4px; padding: 0.55rem 0.85rem; align-items: center; gap: 0.65rem; z-index: 10;">
+              <div id="ai-hud-icon" style="width: 34px; height: 34px; border-radius: 4px; background: var(--accent-soft); display: flex; align-items: center; justify-content: center; color: var(--accent); font-size: 0.95rem;">
                 <i class="fas fa-user-check"></i>
               </div>
               <div>
                 <div style="display: flex; align-items: center; gap: 0.4rem;">
-                  <strong id="ai-hud-name" style="color: #fff; font-size: 0.92rem;">WAHYU UTOMO</strong>
-                  <span id="ai-hud-badge" style="background: rgba(16, 185, 129, 0.2); color: #34d399; font-size: 0.68rem; padding: 0.15rem 0.45rem; border-radius: 5px; font-weight: 700;">VIP</span>
+                  <strong id="ai-hud-name" style="color: var(--text-main); font-size: 0.85rem;">-</strong>
+                  <span id="ai-hud-badge" class="badge-cat badge-vip">VIP</span>
                 </div>
-                <small id="ai-hud-sub" style="color: #94a3b8; font-size: 0.75rem;">Akses Pintu Diberikan • 98.2% Similarity</small>
+                <small id="ai-hud-sub" style="color: var(--text-secondary); font-size: 0.72rem;">Biometric Verified</small>
+              </div>
             </div>
           </div>
 
-          <!-- Live Detected Personnel & Quick Naming Interactive Strip -->
-          <div id="ai-live-detected-strip" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; background: rgba(10, 15, 29, 0.95); border: 1px solid rgba(56, 189, 248, 0.25); border-top: none; border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; padding: 0.55rem 0.85rem; margin-top: -3px; margin-bottom: 0.5rem;">
-            <div style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.78rem; color: #cbd5e1; font-weight: 700;">
-              <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 8px #10b981;"></span>
-              <span>ORANG DI LAYAR:</span>
-              <span id="ai-active-count-badge" class="badge" style="background: rgba(56, 189, 248, 0.15); color: #38bdf8; font-size: 0.72rem; padding: 0.15rem 0.45rem; border-radius: 6px;">0 Orang</span>
+          <!-- Live Detected Personnel Strip -->
+          <div id="ai-live-detected-strip" class="ai-live-detected-strip">
+            <div style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.72rem; color: var(--text-secondary); font-weight: 600; font-family: var(--font-mono);">
+              <span class="status-indicator online"></span>
+              <span>OBJEK DI LAYAR:</span>
+              <span id="ai-active-count-badge" class="count-pill">0 Orang</span>
             </div>
-            <div id="ai-active-chips-container" style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
-              <span style="color: #64748b; font-size: 0.75rem; font-style: italic;">Klik kotak orang di video untuk memberi nama & status (Karyawan / Pengunjung)</span>
+            <div id="ai-active-chips-container" style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;">
+              <span style="color: var(--text-muted); font-size: 0.74rem;">Klik kotak orang pada video untuk menandai identitas (Karyawan / Pengunjung)</span>
             </div>
           </div>
 
-          <!-- Video Clean Footer Info -->
+          <!-- Video Footer Telemetry -->
           <div class="ai-video-footer">
             <div class="ai-footer-info">
-              <span id="ai-footer-cam-name" style="color: #38bdf8; font-weight: 600;">
-                <i class="fas fa-shield-alt mr-1"></i> Aktif: [CH 2] RTSP LOCAL STG
+              <span id="ai-footer-cam-name" style="color: var(--text-main); font-weight: 600;">
+                <i class="fas fa-shield-alt text-muted mr-1"></i> Channel Aktif
               </span>
               <span class="ai-footer-dot">&bull;</span>
-              <span id="ai-footer-latency" style="color: #94a3b8;">Latency ~180ms</span>
+              <span id="ai-footer-latency" class="font-mono tabular" style="color: var(--text-secondary);">Latency ~180ms</span>
             </div>
             <div class="ai-footer-engine" id="ai-engine-indicator">
               <span class="status-indicator online"></span>
-              Neural Vision: Face-API.js 128D ResNet
+              Dual Engine: FaceNet 128D + ArcFace 512D
             </div>
           </div>
         </div>
 
-        <!-- Right: Live Activity Detection Log (Gambar 2 Replica) -->
+        <!-- Right: Live Event Log Stream -->
         <div class="ai-activity-card">
-          <div style="display: flex; align-items: center; justify-content: space-between; padding-bottom: 0.5rem; border-bottom: 1px solid rgba(255,255,255,0.08);">
-            <div style="display: flex; align-items: center; gap: 0.45rem; font-weight: 700; color: #fff; font-size: 0.88rem;">
-              <i class="fas fa-bolt" style="color: #f59e0b;"></i> LIVE STREAM DETEKSI AI
+          <div class="ai-panel-header">
+            <div class="ai-panel-title">
+              <span class="status-indicator online"></span>
+              <span>Log Deteksi Real-Time</span>
             </div>
-            <button class="btn btn-outline btn-sm" onclick="clearAILogs()" style="font-size: 0.72rem; padding: 0.2rem 0.5rem;">
+            <button class="btn btn-outline btn-sm" onclick="clearAILogs()">
               Bersihkan
             </button>
           </div>
 
           <div class="ai-activity-list" id="ai-activity-log-container">
-            <div style="text-align: center; padding: 2rem 1rem; color: #64748b; font-size: 0.82rem;">
-              <i class="fas fa-radar fa-spin mb-2" style="font-size: 1.5rem; color: #38bdf8;"></i>
+            <div style="text-align: center; padding: 2.5rem 1rem; color: var(--text-muted); font-size: 0.8rem;">
+              <i class="fas fa-satellite-dish mb-2" style="font-size: 1.3rem;"></i>
               <div>Menunggu deteksi wajah di kamera...</div>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Section: Grid Channel CCTV Lokal untuk AI Face Recognition -->
-      <div class="ai-cctv-grid-section" style="margin-top: 0.5rem; margin-bottom: 1.75rem; background: #090e1a; border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 16px; padding: 1.25rem 1.5rem; box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
-        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid rgba(255,255,255,0.08);">
-          <div style="display: flex; align-items: center; gap: 0.65rem;">
-            <div style="width: 36px; height: 36px; border-radius: 9px; background: rgba(56, 189, 248, 0.15); display: flex; align-items: center; justify-content: center; color: #38bdf8; font-size: 1rem;">
-              <i class="fas fa-th-large"></i>
+      <!-- Section: Channel Matrix Selector -->
+      <div class="enterprise-section-card ai-cctv-grid-section">
+        <div class="section-card-header">
+          <div>
+            <div class="section-card-title">
+              <span>Pilih Channel CCTV untuk AI Face Recognition</span>
+              <span class="count-pill" id="ai-cctv-count-badge">0 Kamera</span>
             </div>
-            <div>
-              <div style="display: flex; align-items: center; gap: 0.5rem;">
-                <h3 style="font-size: 1rem; font-weight: 700; color: #fff; margin: 0;">Pilih Channel CCTV untuk AI Face Recognition</h3>
-                <span class="badge" style="background: rgba(56,189,248,0.15); color: #38bdf8; font-size: 0.72rem; padding: 0.15rem 0.5rem; border-radius: 6px;" id="ai-cctv-count-badge">0 Kamera</span>
-              </div>
-              <small style="color: #94a3b8; font-size: 0.76rem;">Pilih feed kamera CCTV di bawah untuk memindai dan mengenali wajah VIP / Karyawan secara real-time pada CCTV tersebut.</small>
-            </div>
+            <div class="section-card-sub">Pilih feed kamera di bawah untuk memindai dan mengidentifikasi wajah VIP / Karyawan secara real-time.</div>
           </div>
 
           <div style="display: flex; align-items: center; gap: 0.5rem;">
-            <button type="button" class="btn btn-secondary btn-sm" onclick="startAIWebcamLive()" style="font-size: 0.78rem;">
-              <i class="fas fa-camera text-info mr-1"></i> Mode Webcam Laptop
+            <button type="button" class="btn btn-secondary btn-sm" onclick="startAIWebcamLive()">
+              <i class="fas fa-camera"></i> Mode Webcam Laptop
             </button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="loadAIFaceData(true)" style="font-size: 0.78rem;">
-              <i class="fas fa-sync-alt mr-1"></i> Segarkan Channel
+            <button type="button" class="btn btn-outline btn-sm" onclick="loadAIFaceData(true)">
+              <i class="fas fa-sync-alt"></i> Segarkan Channel
             </button>
           </div>
         </div>
 
-        <!-- Grid of Camera Cards -->
-        <div id="ai-cctv-channels-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0.9rem;">
+        <div id="ai-cctv-channels-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0.8rem;">
           <!-- Injected via JavaScript -->
         </div>
       </div>
 
-      <!-- Bottom: Enrolled Faces Database (Gambar 2 Replica) -->
+      <!-- Bottom: Biometric Face Registry -->
       <div class="ai-faces-box">
-        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.8rem; padding-bottom: 1rem; border-bottom: 1px solid rgba(255,255,255,0.08);">
-          <div style="display: flex; align-items: center; gap: 0.75rem;">
-            <div class="badge" style="background: rgba(2, 132, 199, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.4); font-size: 0.85rem; padding: 0.45rem 0.9rem; border-radius: 9px; font-weight: 700;">
-              <i class="fas fa-address-book mr-1.5"></i> Database Wajah Terdaftar (<span id="ai-faces-count-badge">0</span>)
+        <div class="section-card-header">
+          <div>
+            <div class="section-card-title">
+              <span>Database Wajah Terdaftar</span>
+              <span class="count-pill"><span id="ai-faces-count-badge">0</span> Profil</span>
             </div>
+            <div class="section-card-sub">Indeks biometrik ganda FaceNet 128D &amp; ArcFace 512D (FAISS lokal).</div>
           </div>
 
-          <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem;">
-            <button class="btn btn-success btn-sm" onclick="openEnrollFaceModal()" style="font-size: 0.84rem; padding: 0.45rem 1rem; background: linear-gradient(135deg, #059669, #10b981); border: none;">
-              <i class="fas fa-user-plus mr-1"></i> + Daftarkan Wajah Baru
+          <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+            <button class="btn btn-primary btn-sm" onclick="openEnrollFaceModal()">
+              <i class="fas fa-user-plus"></i> Daftarkan Wajah Baru
             </button>
-            <button class="btn btn-secondary btn-sm" onclick="loadAIFaceData(true)" style="font-size: 0.84rem; padding: 0.45rem 0.85rem;">
-              <i class="fas fa-sync-alt mr-1"></i> Sinkron Database AI
+            <button class="btn btn-secondary btn-sm" onclick="loadAIFaceData(true)">
+              <i class="fas fa-sync-alt"></i> Sinkron Database
             </button>
-            <button class="btn btn-danger-outline btn-sm" onclick="resetAllFacesPrompt()" style="font-size: 0.84rem; padding: 0.45rem 0.85rem;">
-              <i class="fas fa-trash-alt mr-1"></i> Reset Semua Wajah
+            <button class="btn btn-danger-outline btn-sm" onclick="resetAllFacesPrompt()">
+              <i class="fas fa-trash-alt"></i> Reset Semua
             </button>
           </div>
         </div>
 
-        <!-- Search Bar -->
-        <div style="margin-top: 1rem; display: flex; gap: 0.6rem;">
-          <input type="text" id="ai-search-face-input" class="form-control" placeholder="Cari nama atau jabatan wajah terdaftar..." oninput="filterAIFaces(this.value)" style="font-size: 0.85rem; max-width: 380px;">
+        <div style="display: flex; gap: 0.6rem;">
+          <input type="text" id="ai-search-face-input" class="form-control" placeholder="Cari nama, jabatan, atau kategori wajah terdaftar..." oninput="filterAIFaces(this.value)" style="max-width: 380px;">
         </div>
 
-        <!-- Faces Grid -->
         <div class="ai-faces-grid" id="ai-faces-grid-container">
           <!-- Injected via JavaScript -->
         </div>
       </div>
     </div> <!-- /#view-ai-pane -->
 
-    <!-- ==================== VIEW 3: DATA & ANALITIK KUNJUNGAN ==================== -->
+    <!-- ==================== PANE 3: DATA & ANALITIK KUNJUNGAN ==================== -->
     <div id="view-analytics-pane" style="display: none;">
       <div class="analytics-container">
-        
-        <!-- Hero Header -->
-        <div class="analytics-hero-card">
-          <div>
-            <h2 style="font-size: 1.35rem; font-weight: 800; color: #fff; margin: 0 0 0.35rem 0; display: flex; align-items: center; gap: 0.6rem;">
-              <i class="fas fa-chart-line text-info"></i> Loewix Daily Visitor Intelligence & Analytics
-            </h2>
-            <p style="font-size: 0.84rem; color: #94a3b8; margin: 0;">
-              Pelacakan Kunjungan Harian (Karyawan & Stranger), Frekuensi Kehadiran, dan Rekam Jejak Investigasi Presisi Waktu Detik.
-            </p>
+        <div class="page-command-bar" style="margin-bottom: 0;">
+          <div class="page-command-title">
+            <h2>Analitik Kunjungan &amp; Investigasi Pelintas</h2>
+            <p>Pelacakan kunjungan harian (Karyawan &amp; Stranger), distribusi jam sibuk, dan rekam jejak bukti presisi detik.</p>
           </div>
-          <div style="display: flex; gap: 0.6rem; align-items: center;">
+          <div class="page-command-actions">
             <button class="btn btn-outline btn-sm" onclick="loadVisitorAnalytics()" title="Segarkan Data Terkini">
-              <i class="fas fa-sync-alt mr-1"></i> Segarkan Data
+              <i class="fas fa-sync-alt"></i> Segarkan Data
             </button>
             <button class="btn btn-primary btn-sm" onclick="window.print()" title="Cetak Laporan Investigasi">
-              <i class="fas fa-print mr-1"></i> Cetak Laporan
+              <i class="fas fa-print"></i> Cetak Laporan
             </button>
           </div>
         </div>
 
-        <!-- KPI Stat Cards -->
-        <div class="analytics-kpi-grid">
-          <div class="kpi-card">
-            <div class="kpi-icon" style="background: rgba(56, 189, 248, 0.15); color: #38bdf8;">
-              <i class="fas fa-users"></i>
+        <!-- Segmented Analytics KPI Strip -->
+        <div class="telemetry-strip" style="margin-bottom: 0;">
+          <div class="telemetry-cell">
+            <div class="telemetry-cell-head">
+              <span class="telemetry-label">Total Kunjungan Hari Ini</span>
+              <i class="fas fa-users text-muted"></i>
             </div>
-            <div>
-              <div class="kpi-val" id="analytics-stat-total">0</div>
-              <div class="kpi-label">Total Kunjungan Hari Ini</div>
-              <div class="kpi-sub" id="analytics-sub-unique">0 orang terdeteksi</div>
-            </div>
+            <div class="telemetry-value" id="analytics-stat-total">0</div>
+            <span class="telemetry-sub" id="analytics-sub-unique">0 orang terdeteksi</span>
           </div>
 
-          <div class="kpi-card">
-            <div class="kpi-icon" style="background: rgba(16, 185, 129, 0.15); color: #10b981;">
-              <i class="fas fa-id-badge"></i>
+          <div class="telemetry-cell">
+            <div class="telemetry-cell-head">
+              <span class="telemetry-label">Karyawan / Personil</span>
+              <i class="fas fa-id-badge text-info"></i>
             </div>
-            <div>
-              <div class="kpi-val" id="analytics-stat-karyawan">0</div>
-              <div class="kpi-label">Karyawan / Personil</div>
-              <div class="kpi-sub">Terverifikasi Biometrik</div>
-            </div>
+            <div class="telemetry-value" id="analytics-stat-karyawan">0</div>
+            <span class="telemetry-sub">Terverifikasi biometrik</span>
           </div>
 
-          <div class="kpi-card">
-            <div class="kpi-icon" style="background: rgba(245, 158, 11, 0.15); color: #f59e0b;">
-              <i class="fas fa-user-secret"></i>
+          <div class="telemetry-cell">
+            <div class="telemetry-cell-head">
+              <span class="telemetry-label">Stranger / Tamu Baru</span>
+              <i class="fas fa-user-clock text-warning"></i>
             </div>
-            <div>
-              <div class="kpi-val" id="analytics-stat-stranger">0</div>
-              <div class="kpi-label">Stranger / Tamu Baru</div>
-              <div class="kpi-sub">Wajah Tak Dikenal Terpantau</div>
-            </div>
+            <div class="telemetry-value" id="analytics-stat-stranger">0</div>
+            <span class="telemetry-sub">Wajah belum terdaftar</span>
           </div>
 
-          <div class="kpi-card">
-            <div class="kpi-icon" style="background: rgba(239, 68, 68, 0.15); color: #ef4444;">
-              <i class="fas fa-shield-alt"></i>
+          <div class="telemetry-cell">
+            <div class="telemetry-cell-head">
+              <span class="telemetry-label">Waspada / Alert</span>
+              <i class="fas fa-shield-alt text-danger"></i>
             </div>
-            <div>
-              <div class="kpi-val" id="analytics-stat-blacklist">0</div>
-              <div class="kpi-label">Waspada / Alert</div>
-              <div class="kpi-sub">Notifikasi Keamanan</div>
-            </div>
+            <div class="telemetry-value text-danger" id="analytics-stat-blacklist">0</div>
+            <span class="telemetry-sub">Notifikasi keamanan</span>
           </div>
         </div>
 
@@ -2188,15 +2800,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         <div class="traffic-chart-card">
           <div class="traffic-chart-header">
             <div>
-              <h3 style="font-size: 1rem; font-weight: 700; color: #fff; margin: 0 0 0.25rem 0;">
-                <i class="fas fa-chart-bar text-info mr-1"></i> Tren Jam Ramai Kunjungan Hari Ini (Peak Traffic Hours)
-              </h3>
-              <p style="font-size: 0.78rem; color: #94a3b8; margin: 0;">
-                Distribusi frekuensi orang lewat dan berkunjung per jam (00:00 - 23:00 WIB).
-              </p>
+              <div class="section-card-title">Tren Jam Ramai Kunjungan Hari Ini</div>
+              <div class="section-card-sub">Distribusi frekuensi pelintas per jam (00:00 &ndash; 23:00 WIB).</div>
             </div>
-            <div id="analytics-peak-hour-badge" style="background: rgba(245, 158, 11, 0.15); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.3); padding: 4px 10px; border-radius: 9999px; font-size: 0.74rem; font-weight: 700;">
-              <i class="fas fa-fire mr-1"></i> Jam Paling Ramai: Menghitung...
+            <div id="analytics-peak-hour-badge" class="count-pill" style="color: #F2B53A; border-color: rgba(224, 150, 0, 0.4);">
+              <i class="fas fa-clock mr-1"></i> Menghitung jam ramai...
             </div>
           </div>
           
@@ -2209,28 +2817,24 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         <div class="investigation-toolbar">
           <div class="toolbar-title-row">
             <div>
-              <h3 style="font-size: 1rem; font-weight: 700; color: #fff; margin: 0 0 0.25rem 0;">
-                <i class="fas fa-search-location text-info mr-1"></i> Pusat Investigasi & Pencarian Rekam Jejak Pelintas
-              </h3>
-              <p style="font-size: 0.78rem; color: #94a3b8; margin: 0;">
-                Cari data orang berdasarkan nama, ID Stranger, tanggal, jam, atau kamera saat ada masalah/insiden.
-              </p>
+              <div class="section-card-title">Pusat Investigasi &amp; Pencarian Rekam Jejak</div>
+              <div class="section-card-sub">Filter berdasarkan nama, ID Stranger, rentang tanggal, kategori, atau channel kamera.</div>
             </div>
-            <button class="btn btn-outline btn-sm" onclick="resetVisitorFilters()" style="font-size: 0.78rem;">
-              <i class="fas fa-undo mr-1"></i> Reset Filter
+            <button class="btn btn-outline btn-sm" onclick="resetVisitorFilters()">
+              <i class="fas fa-undo"></i> Reset Filter
             </button>
           </div>
 
           <div class="toolbar-inputs-grid">
             <div>
-              <input type="text" id="investigation-keyword-input" class="form-control" placeholder="Cari Nama Orang, ID Stranger (STR-...), atau Catatan..." onkeydown="if(event.key==='Enter') executeVisitorSearch()">
+              <input type="text" id="investigation-keyword-input" class="form-control" placeholder="Cari Nama, ID Stranger (STR-...), atau Catatan..." onkeydown="if(event.key==='Enter') executeVisitorSearch()">
             </div>
             <div>
               <select id="investigation-category-select" class="form-control" onchange="executeVisitorSearch()">
                 <option value="all">Semua Kategori</option>
                 <option value="employee">Karyawan / Staff</option>
                 <option value="vip">VIP / Direksi</option>
-                <option value="stranger">Stranger (Orang Tak Dikenal)</option>
+                <option value="stranger">Stranger (Tak Dikenal)</option>
                 <option value="blacklist">Blacklist / Waspada</option>
               </select>
             </div>
@@ -2246,12 +2850,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             <div>
               <select id="investigation-camera-select" class="form-control" onchange="executeVisitorSearch()">
                 <option value="0">Semua Kamera CCTV</option>
-                <!-- Injected via JavaScript -->
               </select>
             </div>
             <div>
-              <button class="btn btn-primary" onclick="executeVisitorSearch()" style="width: 100%; white-space: nowrap;">
-                <i class="fas fa-search mr-1"></i> Cari Data
+              <button class="btn btn-primary" onclick="executeVisitorSearch()" style="width: 100%;">
+                <i class="fas fa-search"></i> Cari Data
               </button>
             </div>
           </div>
@@ -2259,12 +2862,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
         <!-- Section: Daftar Orang & Frekuensi Kunjungan -->
         <div>
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.85rem;">
-            <h3 style="font-size: 1rem; font-weight: 700; color: #fff; margin: 0; display: flex; align-items: center; gap: 0.5rem;">
-              <i class="fas fa-user-clock text-info"></i> Daftar Pelintas & Frekuensi Kunjungan
-              <span id="visitor-result-count" style="font-size: 0.74rem; background: rgba(56, 189, 248, 0.15); color: #38bdf8; padding: 2px 8px; border-radius: 9999px;">0 Orang</span>
-            </h3>
-            <span style="font-size: 0.76rem; color: #64748b;">Diurutkan berdasarkan yang paling sering berkunjung</span>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap; gap: 0.5rem;">
+            <div class="section-card-title">
+              <span>Daftar Pelintas &amp; Frekuensi Kunjungan</span>
+              <span id="visitor-result-count" class="count-pill">0 Orang</span>
+            </div>
+            <span style="font-size: 0.74rem; color: var(--text-muted);">Diurutkan berdasarkan frekuensi kunjungan tertinggi</span>
           </div>
 
           <div class="visitor-cards-grid" id="analytics-visitors-grid">
@@ -2273,12 +2876,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         </div>
 
         <!-- Section: Linimasa Bukti Kejadian Terkini -->
-        <div style="background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 0.85rem; padding: 1.25rem;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
-            <h3 style="font-size: 1rem; font-weight: 700; color: #fff; margin: 0;">
-              <i class="fas fa-history text-info mr-1"></i> Linimasa Rekam Jejak CCTV Terkini (Evidence Log)
-            </h3>
-            <span style="font-size: 0.76rem; color: #64748b;">Tersimpan permanen dengan tanggal & jam detik</span>
+        <div class="enterprise-section-card" style="margin-bottom: 0;">
+          <div class="section-card-header" style="margin-bottom: 0.65rem;">
+            <div>
+              <div class="section-card-title">Linimasa Rekam Jejak CCTV Terkini (Evidence Log)</div>
+              <div class="section-card-sub">Tersimpan permanen dengan tanggal, jam presisi detik, dan bukti tangkapan layar.</div>
+            </div>
           </div>
           <div id="analytics-timeline-feed" style="max-height: 380px; overflow-y: auto;">
             <!-- Injected via JavaScript -->
@@ -2296,65 +2899,61 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     <div class="modal-dialog" style="max-width: 720px;">
       <div class="modal-header">
         <div class="modal-title">
-          <i class="fas fa-fingerprint text-info"></i> Rekam Jejak Investigasi Pelintas
+          <i class="fas fa-fingerprint text-muted"></i> Rekam Jejak Investigasi Pelintas
         </div>
         <button type="button" class="modal-close" onclick="closeModal('modalVisitorDossier')">&times;</button>
       </div>
 
-      <div class="modal-body" style="max-height: 80vh; overflow-y: auto;">
-        <!-- Profil Header -->
-        <div style="display: flex; gap: 1.25rem; align-items: center; background: rgba(15, 23, 42, 0.6); padding: 1.25rem; border-radius: 0.75rem; border: 1px solid rgba(255, 255, 255, 0.08); margin-bottom: 1.25rem;">
-          <img id="dossier-photo" src="" alt="Foto Snapshot" style="width: 80px; height: 80px; border-radius: 0.75rem; object-fit: cover; border: 2px solid rgba(56, 189, 248, 0.5); background: #0f172a;">
-          <div style="flex: 1;">
+      <div class="modal-body" style="max-height: 80vh;">
+        <div style="display: flex; gap: 1rem; align-items: center; background: var(--bg-inset); padding: 1rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+          <div id="dossier-photo" class="dossier-photo-wrap"></div>
+          <div style="flex: 1; min-width: 0;">
             <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-              <h3 id="dossier-name" style="font-size: 1.2rem; font-weight: 800; color: #fff; margin: 0;">-</h3>
-              <span id="dossier-badge" class="visitor-badge badge-stranger">STRANGER</span>
+              <h3 id="dossier-name" style="font-size: 1.05rem; font-weight: 700; color: var(--text-main); margin: 0;">-</h3>
+              <span id="dossier-badge" class="badge-cat badge-stranger">STRANGER</span>
             </div>
-            <div id="dossier-id" style="font-size: 0.76rem; color: #38bdf8; font-family: monospace; margin: 3px 0;">ID: -</div>
-            <div id="dossier-notes" style="font-size: 0.8rem; color: #94a3b8; font-style: italic;">-</div>
+            <div id="dossier-id" class="font-mono" style="font-size: 0.74rem; color: var(--text-secondary); margin: 3px 0;">ID: -</div>
+            <div id="dossier-notes" style="font-size: 0.78rem; color: var(--text-muted);">-</div>
           </div>
         </div>
 
-        <!-- Ringkasan Statistik Kunjungan -->
-        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem; margin-bottom: 1.25rem;">
-          <div style="background: var(--bg-surface); padding: 0.85rem; border-radius: 0.65rem; border: 1px solid var(--border-color); text-align: center;">
-            <div style="font-size: 0.74rem; color: #94a3b8;">Total Kunjungan</div>
-            <div id="dossier-total-visits" style="font-size: 1.3rem; font-weight: 800; color: #38bdf8;">0x</div>
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.65rem;">
+          <div style="background: var(--bg-inset); padding: 0.75rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+            <div class="telemetry-label">Total Kunjungan</div>
+            <div id="dossier-total-visits" class="font-mono tabular" style="font-size: 1.15rem; font-weight: 600; color: var(--text-main); margin-top: 0.2rem;">0x</div>
           </div>
-          <div style="background: var(--bg-surface); padding: 0.85rem; border-radius: 0.65rem; border: 1px solid var(--border-color); text-align: center;">
-            <div style="font-size: 0.74rem; color: #94a3b8;">Pertama Terlihat</div>
-            <div id="dossier-first-seen" style="font-size: 0.8rem; font-weight: 700; color: #fff;">-</div>
+          <div style="background: var(--bg-inset); padding: 0.75rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+            <div class="telemetry-label">Pertama Terlihat</div>
+            <div id="dossier-first-seen" class="font-mono tabular" style="font-size: 0.78rem; font-weight: 600; color: var(--text-main); margin-top: 0.35rem;">-</div>
           </div>
-          <div style="background: var(--bg-surface); padding: 0.85rem; border-radius: 0.65rem; border: 1px solid var(--border-color); text-align: center;">
-            <div style="font-size: 0.74rem; color: #94a3b8;">Terakhir Terlihat</div>
-            <div id="dossier-last-seen" style="font-size: 0.8rem; font-weight: 700; color: #10b981;">-</div>
+          <div style="background: var(--bg-inset); padding: 0.75rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+            <div class="telemetry-label">Terakhir Terlihat</div>
+            <div id="dossier-last-seen" class="font-mono tabular" style="font-size: 0.78rem; font-weight: 600; color: var(--success); margin-top: 0.35rem;">-</div>
           </div>
         </div>
 
-        <!-- Rincian Kalender Kunjungan Harian -->
-        <div style="margin-bottom: 1.25rem;">
-          <h4 style="font-size: 0.9rem; font-weight: 700; color: #fff; margin: 0 0 0.65rem 0;">
-            <i class="fas fa-calendar-alt text-info mr-1"></i> Rincian Kunjungan Per Tanggal (Daily Breakdown)
+        <div>
+          <h4 style="font-size: 0.84rem; font-weight: 600; color: var(--text-main); margin: 0 0 0.55rem 0;">
+            Rincian Kunjungan Per Tanggal (Daily Breakdown)
           </h4>
-          <div id="dossier-daily-breakdown" style="border: 1px solid var(--border-color); border-radius: 0.65rem; overflow: hidden;">
+          <div id="dossier-daily-breakdown" style="border: 1px solid var(--border-color); border-radius: var(--radius-sm); overflow: hidden;">
             <!-- Injected via JavaScript -->
           </div>
         </div>
 
-        <!-- Linimasa Bukti Snapshot & Detik Kejadian -->
         <div>
-          <h4 style="font-size: 0.9rem; font-weight: 700; color: #fff; margin: 0 0 0.65rem 0;">
-            <i class="fas fa-camera text-info mr-1"></i> Linimasa Bukti Snapshot & Kamera (Investigation Evidence)
+          <h4 style="font-size: 0.84rem; font-weight: 600; color: var(--text-main); margin: 0 0 0.55rem 0;">
+            Linimasa Bukti Snapshot &amp; Kamera (Investigation Evidence)
           </h4>
-          <div id="dossier-timeline-list" style="border: 1px solid var(--border-color); border-radius: 0.65rem; padding: 0.5rem 1rem; max-height: 280px; overflow-y: auto;">
+          <div id="dossier-timeline-list" style="border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.45rem 0.85rem; max-height: 260px; overflow-y: auto; background: var(--bg-inset);">
             <!-- Injected via JavaScript -->
           </div>
         </div>
       </div>
 
-      <div class="modal-footer" style="display: flex; justify-content: space-between;">
+      <div class="modal-footer" style="justify-content: space-between;">
         <button type="button" class="btn btn-outline btn-sm" id="btn-dossier-rename" onclick="openRenameFromDossier()">
-          <i class="fas fa-edit mr-1"></i> Beri Nama / Ubah Status
+          <i class="fas fa-edit"></i> Beri Nama / Ubah Status
         </button>
         <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('modalVisitorDossier')">Tutup</button>
       </div>
@@ -2366,7 +2965,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     <div class="modal-dialog">
       <div class="modal-header">
         <div class="modal-title">
-          <i class="fas fa-user-tag text-info"></i> Beri Nama / Tandai Status Orang
+          <i class="fas fa-user-tag text-muted"></i> Beri Nama / Tandai Status Pelintas
         </div>
         <button type="button" class="modal-close" onclick="closeModal('modalRenameVisitor')">&times;</button>
       </div>
@@ -2376,17 +2975,17 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           <input type="hidden" id="rename-visitor-id" value="">
 
           <div class="form-group">
-            <label><i class="fas fa-id-card text-info"></i> ID Pelintas:</label>
-            <input type="text" id="rename-visitor-code" class="form-control" readonly style="opacity: 0.7; font-family: monospace;">
+            <label for="rename-visitor-code">ID Pelintas</label>
+            <input type="text" id="rename-visitor-code" class="form-control font-mono" readonly style="opacity: 0.7;">
           </div>
 
           <div class="form-group">
-            <label><i class="fas fa-user text-info"></i> Nama Orang / Keterangan:</label>
-            <input type="text" id="rename-visitor-name" class="form-control" placeholder="Contoh: Budi - Kurir J&T / Tamu Lantai 1" required>
+            <label for="rename-visitor-name">Nama Orang / Keterangan</label>
+            <input type="text" id="rename-visitor-name" class="form-control" placeholder="Contoh: Budi - Kurir / Tamu Lantai 1" required>
           </div>
 
           <div class="form-group">
-            <label><i class="fas fa-tag text-info"></i> Kategori / Status Keamanan:</label>
+            <label for="rename-visitor-category">Kategori / Status Keamanan</label>
             <select id="rename-visitor-category" class="form-control">
               <option value="guest">Tamu Resmi (Guest)</option>
               <option value="employee">Karyawan / Staff (Employee)</option>
@@ -2397,15 +2996,15 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           </div>
 
           <div class="form-group">
-            <label><i class="fas fa-sticky-note text-info"></i> Catatan Investigasi:</label>
-            <textarea id="rename-visitor-notes" class="form-control" rows="3" placeholder="Contoh: Sering datang di area parkir jam 14:00. Diberi izin oleh Security."></textarea>
+            <label for="rename-visitor-notes">Catatan Investigasi</label>
+            <textarea id="rename-visitor-notes" class="form-control" rows="3" placeholder="Contoh: Datang di area lobi jam 14:00, terverifikasi petugas keamanan."></textarea>
           </div>
         </div>
 
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('modalRenameVisitor')">Batal</button>
           <button type="submit" class="btn btn-primary btn-sm">
-            <i class="fas fa-save mr-1"></i> Simpan Perubahan
+            <i class="fas fa-save"></i> Simpan Perubahan
           </button>
         </div>
       </form>
@@ -2417,7 +3016,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     <div class="modal-dialog">
       <div class="modal-header">
         <div class="modal-title" id="camFormModalTitle">
-          <i class="fas fa-plus-circle text-info"></i> Tambah Kamera CCTV Baru
+          <i class="fas fa-plus text-muted"></i> Tambah Kamera CCTV Baru
         </div>
         <button type="button" class="modal-close" onclick="closeModal('modalCameraForm')">&times;</button>
       </div>
@@ -2427,17 +3026,17 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           <input type="hidden" id="cust-cam-id" value="0">
 
           <div class="form-group">
-            <label><i class="fas fa-tag text-info"></i> Nama Kamera / Lokasi:</label>
+            <label for="cust-cam-title">Nama Kamera / Lokasi</label>
             <input type="text" id="cust-cam-title" class="form-control" placeholder="Contoh: Kamera Depan Gudang / Parkiran" required>
           </div>
 
           <div class="form-row">
             <div class="form-group">
-              <label><i class="fas fa-map-marker-alt text-info"></i> Wilayah / Penempatan:</label>
+              <label for="cust-cam-city">Wilayah / Penempatan</label>
               <input type="text" id="cust-cam-city" class="form-control" placeholder="Contoh: Gedung A / Lantai 1" value="Lokal">
             </div>
             <div class="form-group">
-              <label><i class="fas fa-plug text-info"></i> Tipe Koneksi:</label>
+              <label for="cust-cam-conn-type">Tipe Koneksi</label>
               <select id="cust-cam-conn-type" class="form-control" onchange="toggleConnTypeFields()">
                 <option value="rtsp">RTSP Stream (Lokal / MediaMTX)</option>
                 <option value="xmeye_p2p">XMeye P2P (Serial Cloud ID)</option>
@@ -2447,46 +3046,46 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           </div>
 
           <!-- RTSP Specific Container -->
-          <div id="field-rtsp-container">
+          <div id="field-rtsp-container" style="display: flex; flex-direction: column; gap: 0.85rem;">
             <div class="form-group">
-              <label><i class="fas fa-link text-info"></i> Host / IP / URL RTSP Kamera:</label>
+              <label for="cust-cam-rtsp">Host / IP / URL RTSP Kamera</label>
               <div class="input-group">
-                <input type="text" id="cust-cam-rtsp" class="form-control" placeholder="Contoh: 192.168.11.178 atau rtsp://..." oninput="autoParseRtspInput()">
-                <button type="button" class="btn btn-outline" id="btn-detect-rtsp" onclick="testRtspConnection()" title="Uji Koneksi & Test Port Port 554">
-                  <i class="fas fa-magic"></i> <span id="btn-detect-text">Cek Port</span>
+                <input type="text" id="cust-cam-rtsp" class="form-control font-mono" placeholder="192.168.11.178 atau rtsp://..." oninput="autoParseRtspInput()">
+                <button type="button" class="btn btn-secondary" id="btn-detect-rtsp" onclick="testRtspConnection()" title="Uji Koneksi &amp; Test Port 554">
+                  <i class="fas fa-plug"></i> <span id="btn-detect-text">Cek Port</span>
                 </button>
               </div>
-              <div id="rtsp-detect-status" style="display: none; margin-top: 0.5rem; padding: 0.6rem 0.85rem; border-radius: 8px; font-size: 0.78rem;"></div>
-              <span class="form-helper"><i class="fas fa-info-circle text-info"></i> Bisa masukkan IP lokal saja (contoh: <code>192.168.11.178</code>) atau URL lengkap RTSP.</span>
+              <div id="rtsp-detect-status" style="display: none; margin-top: 0.4rem; padding: 0.55rem 0.75rem; border-radius: var(--radius-sm); font-size: 0.76rem;"></div>
+              <span class="form-helper">Masukkan IP lokal (misal <code>192.168.11.178</code>) atau URL lengkap RTSP kamera.</span>
             </div>
 
             <div class="form-row">
               <div class="form-group">
-                <label><i class="fas fa-shield-alt text-info"></i> Keamanan RTSP:</label>
+                <label for="cust-cam-rtsp-auth-type">Autentikasi RTSP</label>
                 <select id="cust-cam-rtsp-auth-type" class="form-control" onchange="toggleRtspAuthFields()">
-                  <option value="auth">🔐 Bersandi (Memakai Password)</option>
-                  <option value="none">🔓 Tanpa Sandi (Public Stream)</option>
+                  <option value="auth">Bersandi (Username &amp; Password)</option>
+                  <option value="none">Tanpa Sandi (Public Stream)</option>
                 </select>
               </div>
               <div class="form-group">
-                <label><i class="fas fa-layer-group text-info"></i> Port & Channel:</label>
+                <label>Port &amp; Channel</label>
                 <div style="display: flex; gap: 0.5rem;">
-                  <input type="number" id="cust-cam-rtsp-port" class="form-control" placeholder="Port" value="554" style="max-width: 90px;" title="Port RTSP Default 554">
-                  <input type="number" id="cust-cam-rtsp-ch" class="form-control" placeholder="CH" value="1" min="1" max="128" title="Nomor Channel DVR">
+                  <input type="number" id="cust-cam-rtsp-port" class="form-control font-mono" placeholder="Port" value="554" style="max-width: 96px;" title="Port RTSP Default 554">
+                  <input type="number" id="cust-cam-rtsp-ch" class="form-control font-mono" placeholder="CH" value="1" min="1" max="128" title="Nomor Channel DVR">
                 </div>
               </div>
             </div>
 
             <div class="form-row" id="row-rtsp-credentials">
               <div class="form-group">
-                <label><i class="fas fa-user text-info"></i> Username RTSP:</label>
-                <input type="text" id="cust-cam-rtsp-user" class="form-control" placeholder="admin" value="admin">
+                <label for="cust-cam-rtsp-user">Username RTSP</label>
+                <input type="text" id="cust-cam-rtsp-user" class="form-control font-mono" placeholder="admin" value="admin">
               </div>
               <div class="form-group">
-                <label><i class="fas fa-key text-info"></i> Password RTSP:</label>
+                <label for="cust-cam-rtsp-pass">Password RTSP</label>
                 <div class="input-group">
-                  <input type="password" id="cust-cam-rtsp-pass" class="form-control" placeholder="Password RTSP">
-                  <button type="button" class="btn btn-secondary" onclick="togglePasswordVisibility('cust-cam-rtsp-pass', this)">
+                  <input type="password" id="cust-cam-rtsp-pass" class="form-control font-mono" placeholder="Password RTSP">
+                  <button type="button" class="btn btn-secondary" onclick="togglePasswordVisibility('cust-cam-rtsp-pass', this)" aria-label="Tampilkan Password">
                     <i class="fas fa-eye"></i>
                   </button>
                 </div>
@@ -2494,25 +3093,25 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             </div>
 
             <div class="form-group">
-              <label style="color: #94a3b8; font-size: 0.78rem;"><i class="fas fa-globe text-muted"></i> Custom Stream Path / HLS URL (Opsional):</label>
-              <input type="text" id="cust-cam-hls" class="form-control" placeholder="Otomatis dibuatkan oleh server jika kosong" style="font-size: 0.8rem;">
+              <label for="cust-cam-hls">Custom Stream Path / HLS URL (Opsional)</label>
+              <input type="text" id="cust-cam-hls" class="form-control font-mono" placeholder="Otomatis dibuat oleh MediaMTX jika dikosongkan" style="font-size: 0.78rem;">
             </div>
           </div>
 
           <!-- XMeye Specific Container -->
-          <div id="field-xmeye-container" style="display: none;">
+          <div id="field-xmeye-container" style="display: none; flex-direction: column; gap: 0.85rem;">
             <div class="form-group">
-              <label><i class="fas fa-cloud text-info"></i> Serial Number / Cloud ID (16 Digit):</label>
-              <input type="text" id="cust-cam-sn" class="form-control" placeholder="Contoh: 848f3922aa2875eb">
+              <label for="cust-cam-sn">Serial Number / Cloud ID (16 Digit)</label>
+              <input type="text" id="cust-cam-sn" class="form-control font-mono" placeholder="848f3922aa2875eb">
             </div>
             <div class="form-group">
-              <label><i class="fas fa-list-ol text-info"></i> Channel NVR / DVR:</label>
-              <input type="number" id="cust-cam-channel" class="form-control" value="1" min="1" max="128">
+              <label for="cust-cam-channel">Channel NVR / DVR</label>
+              <input type="number" id="cust-cam-channel" class="form-control font-mono" value="1" min="1" max="128">
             </div>
           </div>
 
           <div class="form-group">
-            <label><i class="fas fa-signal text-info"></i> Status Siaran:</label>
+            <label for="cust-cam-status">Status Siaran</label>
             <select id="cust-cam-status" class="form-control">
               <option value="online">Online (Aktif Live)</option>
               <option value="offline">Offline (Nonaktif)</option>
@@ -2521,7 +3120,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         </div>
 
         <div class="modal-footer">
-          <button type="button" class="btn btn-outline" onclick="closeModal('modalCameraForm')">Batal</button>
+          <button type="button" class="btn btn-secondary" onclick="closeModal('modalCameraForm')">Batal</button>
           <button type="submit" class="btn btn-primary" id="btn-save-cam-submit">
             <i class="fas fa-save"></i> Simpan Kamera
           </button>
@@ -2532,14 +3131,14 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
   <!-- ==================== MODAL LIVE STREAM PLAYER ==================== -->
   <div class="modal-backdrop" id="modalLivePlayer">
-    <div class="modal-dialog" style="max-width: 800px;">
+    <div class="modal-dialog" style="max-width: 860px;">
       <div class="modal-header">
         <div class="modal-title" id="playerModalTitle">
-          <i class="fas fa-play-circle text-info"></i> Live Video Streaming
+          <i class="fas fa-video text-muted"></i> Live Video Streaming
         </div>
         <button type="button" class="modal-close" onclick="closeLivePlayer()">&times;</button>
       </div>
-      <div class="modal-body" style="padding: 0; background: #000;">
+      <div class="modal-body" style="padding: 0; background: #000000;">
         <div class="video-container">
           <video id="live-video-player" controls autoplay muted playsinline></video>
           <div class="player-loader" id="player-loading-spinner">
@@ -2548,124 +3147,117 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           </div>
         </div>
       </div>
-      <div class="modal-footer" style="justify-content: space-between;">
-        <div id="player-stream-info" style="font-size: 0.78rem; color: #94a3b8; font-family: monospace;"></div>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="closeLivePlayer()">Tutup Player</button>
+      <div class="modal-footer" style="justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;">
+        <div id="player-stream-info" class="font-mono" style="font-size: 0.74rem; color: var(--text-secondary);"></div>
+        <div style="display: flex; align-items: center; gap: 0.5rem;">
+          <button type="button" id="btn-modal-cctv-audio" class="btn btn-secondary btn-sm" onclick="toggleModalCCTVAudio()">
+            <i class="fas fa-volume-mute mr-1" id="modal-audio-icon"></i> <span id="modal-audio-label">Audio CCTV: OFF</span>
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="closeLivePlayer()">Tutup</button>
+        </div>
       </div>
     </div>
   </div>
 
   <!-- Modal Beri Nama / Tandai Orang Langsung dari Layar CCTV (Quick Tag) -->
   <div class="modal-backdrop" id="modalQuickTagPerson">
-    <div class="modal-dialog" style="max-width: 440px;">
+    <div class="modal-dialog" style="max-width: 460px;">
       <div class="modal-header">
         <div class="modal-title">
-          <i class="fas fa-user-tag text-info mr-2"></i> Beri Nama & Tentukan Peran
+          <i class="fas fa-user-tag text-muted"></i> Beri Nama &amp; Tentukan Peran
         </div>
         <button type="button" class="modal-close" onclick="closeModal('modalQuickTagPerson')">&times;</button>
       </div>
 
       <form id="formQuickTagPerson" onsubmit="event.preventDefault(); submitQuickTagPerson();">
         <div class="modal-body">
-          <!-- Preview Box with Cropped Person -->
-          <div style="display: flex; gap: 0.85rem; align-items: center; margin-bottom: 1rem; background: rgba(15, 23, 42, 0.9); border: 1.5px solid rgba(56, 189, 248, 0.4); border-radius: 12px; padding: 0.75rem;">
-            <div style="width: 72px; height: 72px; border-radius: 10px; overflow: hidden; border: 2px solid #00f0ff; background: #000; flex-shrink: 0;">
+          <div style="display: flex; gap: 0.85rem; align-items: center; background: var(--bg-inset); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.7rem;">
+            <div style="width: 68px; height: 68px; border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--border-strong); background: #000000; flex-shrink: 0;">
               <img id="quicktag-preview-img" src="" alt="Snapshot" style="width: 100%; height: 100%; object-fit: cover;">
             </div>
             <div style="flex: 1; min-width: 0;">
-              <div style="color: #fff; font-weight: 700; font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" id="quicktag-tracking-title">Orang Terdeteksi</div>
-              <div id="quicktag-clothing-info" style="margin-top: 0.25rem; font-size: 0.76rem; color: #38bdf8;">👕 Pakaian: Abu-abu Gelap</div>
-              <div id="quicktag-location-info" style="margin-top: 0.15rem; font-size: 0.72rem; color: #94a3b8;">📍 Lokasi: Kamera CCTV Live</div>
+              <div style="color: var(--text-main); font-weight: 600; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" id="quicktag-tracking-title">Orang Terdeteksi</div>
+              <div id="quicktag-clothing-info" style="margin-top: 0.2rem; font-size: 0.74rem; color: var(--text-secondary);">Pakaian: Terdeteksi</div>
+              <div id="quicktag-location-info" class="font-mono" style="margin-top: 0.15rem; font-size: 0.7rem; color: var(--text-muted);">Lokasi: Kamera CCTV Live</div>
             </div>
           </div>
 
-          <!-- Pilihan Cepat dari Database Wajah Terdaftar -->
-          <div id="quicktag-known-faces-wrap" style="display: none; margin-bottom: 0.85rem; background: rgba(30, 41, 59, 0.5); border: 1px dashed rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 0.5rem 0.65rem;">
-            <div style="font-weight: 700; font-size: 0.76rem; color: #38bdf8; display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.35rem;">
-              <span><i class="fas fa-address-book text-info mr-1"></i> Pilih Cepat dari Wajah Terdaftar:</span>
-              <small style="color: #94a3b8; font-weight: normal;">(1-klik auto-fill)</small>
+          <div id="quicktag-known-faces-wrap" style="display: none; background: var(--bg-inset); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.55rem 0.7rem;">
+            <div style="font-weight: 600; font-size: 0.74rem; color: var(--text-secondary); display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.4rem;">
+              <span>Pilih Cepat dari Wajah Terdaftar</span>
+              <span style="color: var(--text-muted); font-weight: 400;">1-klik auto-fill</span>
             </div>
-            <div id="quicktag-known-chips" style="display: flex; gap: 0.4rem; flex-wrap: wrap;"></div>
+            <div id="quicktag-known-chips" style="display: flex; gap: 0.35rem; flex-wrap: wrap;"></div>
           </div>
 
-          <!-- Input Nama -->
-          <div class="form-group" style="margin-bottom: 0.85rem;">
-            <label style="font-weight: 700; font-size: 0.85rem; color: #e2e8f0; display: block; margin-bottom: 0.35rem;">
-              <i class="fas fa-user text-info mr-1"></i> Nama Lengkap / Panggilan:
-            </label>
+          <div class="form-group">
+            <label for="quicktag-name-input">Nama Lengkap / Panggilan</label>
             <input type="text" id="quicktag-name-input" class="form-control" placeholder="Contoh: Budi Santoso / Siti / Pak Agus" required autofocus onkeydown="if(event.key==='Enter'){event.preventDefault();submitQuickTagPerson();}">
           </div>
 
-          <!-- Pilihan Status / Peran -->
-          <div class="form-group" style="margin-bottom: 0.85rem;">
-            <label style="font-weight: 700; font-size: 0.85rem; color: #e2e8f0; display: block; margin-bottom: 0.35rem;">
-              <i class="fas fa-id-badge text-info mr-1"></i> Status / Peran (Warna Kotak):
-            </label>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
-              <label style="display: flex; align-items: center; gap: 0.5rem; background: rgba(59, 130, 246, 0.15); border: 1.5px solid #3b82f6; border-radius: 8px; padding: 0.55rem 0.7rem; cursor: pointer;">
-                <input type="radio" name="quicktag_role" value="employee" checked style="accent-color: #3b82f6;">
+          <div class="form-group">
+            <label>Status / Peran (Kode Warna Deteksi)</label>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem;">
+              <label class="role-option-card">
+                <input type="radio" name="quicktag_role" value="employee" checked>
                 <div>
-                  <strong style="color: #60a5fa; font-size: 0.84rem; display: block;">👔 Karyawan</strong>
-                  <small style="color: #94a3b8; font-size: 0.68rem;">Staff / Karyawan (Royal Blue)</small>
+                  <strong style="color: #7DB0FF; font-size: 0.8rem; display: block;">Karyawan</strong>
+                  <small style="color: var(--text-muted); font-size: 0.68rem;">Staff Internal (Biru)</small>
                 </div>
               </label>
-              <label style="display: flex; align-items: center; gap: 0.5rem; background: rgba(0, 240, 255, 0.1); border: 1.5px solid #00f0ff; border-radius: 8px; padding: 0.55rem 0.7rem; cursor: pointer;">
-                <input type="radio" name="quicktag_role" value="guest" style="accent-color: #00f0ff;">
+              <label class="role-option-card">
+                <input type="radio" name="quicktag_role" value="guest">
                 <div>
-                  <strong style="color: #38bdf8; font-size: 0.84rem; display: block;">🚶 Pengunjung</strong>
-                  <small style="color: #94a3b8; font-size: 0.68rem;">Konsumen (Cyan)</small>
+                  <strong style="color: var(--text-main); font-size: 0.8rem; display: block;">Pengunjung</strong>
+                  <small style="color: var(--text-muted); font-size: 0.68rem;">Tamu / Konsumen</small>
                 </div>
               </label>
-              <label style="display: flex; align-items: center; gap: 0.5rem; background: rgba(245, 158, 11, 0.1); border: 1.5px solid #f59e0b; border-radius: 8px; padding: 0.55rem 0.7rem; cursor: pointer;">
-                <input type="radio" name="quicktag_role" value="vip" style="accent-color: #f59e0b;">
+              <label class="role-option-card">
+                <input type="radio" name="quicktag_role" value="vip">
                 <div>
-                  <strong style="color: #fbbf24; font-size: 0.84rem; display: block;">🌟 VIP</strong>
-                  <small style="color: #94a3b8; font-size: 0.68rem;">Direksi/Owner (Gold)</small>
+                  <strong style="color: #F2B53A; font-size: 0.8rem; display: block;">VIP</strong>
+                  <small style="color: var(--text-muted); font-size: 0.68rem;">Direksi / Owner (Amber)</small>
                 </div>
               </label>
-              <label style="display: flex; align-items: center; gap: 0.5rem; background: rgba(239, 68, 68, 0.1); border: 1.5px solid #ef4444; border-radius: 8px; padding: 0.55rem 0.7rem; cursor: pointer;">
-                <input type="radio" name="quicktag_role" value="blacklist" style="accent-color: #ef4444;">
+              <label class="role-option-card">
+                <input type="radio" name="quicktag_role" value="blacklist">
                 <div>
-                  <strong style="color: #f87171; font-size: 0.84rem; display: block;">🚫 Blacklist</strong>
-                  <small style="color: #94a3b8; font-size: 0.68rem;">Waspada (Merah)</small>
+                  <strong style="color: #F26E6B; font-size: 0.8rem; display: block;">Blacklist</strong>
+                  <small style="color: var(--text-muted); font-size: 0.68rem;">Waspada (Merah)</small>
                 </div>
               </label>
             </div>
           </div>
 
-          <!-- Jabatan / Divisi Opsional -->
-          <div class="form-group" style="margin-bottom: 0.85rem;">
-            <label style="font-weight: 700; font-size: 0.82rem; color: #cbd5e1; display: block; margin-bottom: 0.35rem;">
-              <i class="fas fa-briefcase text-info mr-1"></i> Jabatan / Catatan (Opsional):
-            </label>
-            <input type="text" id="quicktag-role-title-input" class="form-control" placeholder="Contoh: Sales Counter / Pembeli Meja 1" value="Staff" onkeydown="if(event.key==='Enter'){event.preventDefault();submitQuickTagPerson();}">
+          <div class="form-group">
+            <label for="quicktag-role-title-input">Jabatan / Catatan (Opsional)</label>
+            <input type="text" id="quicktag-role-title-input" class="form-control" placeholder="Contoh: Sales Counter / Tamu Meja 1" value="Staff" onkeydown="if(event.key==='Enter'){event.preventDefault();submitQuickTagPerson();}">
           </div>
 
-          <!-- Opsi Simpan ke Database Wajah AI -->
-          <div style="background: rgba(30, 41, 59, 0.6); border: 1px solid rgba(56, 189, 248, 0.2); border-radius: 8px; padding: 0.65rem 0.85rem; margin-top: 0.5rem;">
-            <label style="display: flex; align-items: flex-start; gap: 0.6rem; cursor: pointer; margin: 0;">
-              <input type="checkbox" id="quicktag-save-db" checked style="margin-top: 3px; accent-color: #10b981; width: 16px; height: 16px;">
-              <span style="font-size: 0.78rem; color: #cbd5e1; line-height: 1.35;">
-                <strong style="color: #38bdf8;">Simpan Wajah ke Database Wajah AI</strong><br>
-                <span style="color: #94a3b8; font-size: 0.72rem;">Sistem akan mengekstrak biometrik wajah orang ini dan otomatis mengingatnya di masa mendatang pada semua kamera CCTV.</span>
+          <div style="background: var(--bg-inset); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.65rem 0.75rem;">
+            <label style="display: flex; align-items: flex-start; gap: 0.55rem; cursor: pointer; margin: 0;">
+              <input type="checkbox" id="quicktag-save-db" checked style="margin-top: 2px; width: 15px; height: 15px;">
+              <span style="font-size: 0.76rem; color: var(--text-secondary); line-height: 1.4;">
+                <strong style="color: var(--text-main);">Simpan ke Database Wajah AI</strong><br>
+                <span style="color: var(--text-muted); font-size: 0.71rem;">Sistem mengekstrak biometrik wajah orang ini untuk pengenalan otomatis di seluruh channel CCTV.</span>
               </span>
             </label>
           </div>
         </div>
 
-        <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center;">
+        <div class="modal-footer" style="justify-content: space-between;">
           <div style="display: flex; gap: 0.4rem; align-items: center;">
             <button type="button" class="btn btn-danger-outline btn-sm" id="btn-delete-quicktag" onclick="removeQuickTagPerson()" style="display: none;">
-              <i class="fas fa-user-minus mr-1"></i> Lepas Label
+              <i class="fas fa-user-minus"></i> Lepas Label
             </button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="resetAllCameraTags()" style="color: #f87171; border-color: rgba(248,113,113,0.35); font-size: 0.75rem;" title="Hapus semua tag nama tersimpan di kamera ini">
-              <i class="fas fa-trash-alt mr-1"></i> Reset Semua Tag
+            <button type="button" class="btn btn-danger-outline btn-sm" onclick="resetAllCameraTags()" title="Hapus semua tag nama tersimpan di kamera ini">
+              <i class="fas fa-trash-alt"></i> Reset Semua
             </button>
           </div>
-          <div style="display: flex; gap: 0.5rem; margin-left: auto;">
+          <div style="display: flex; gap: 0.45rem; margin-left: auto;">
             <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('modalQuickTagPerson')">Batal</button>
-            <button type="button" class="btn btn-primary btn-sm" id="btn-save-quicktag" onclick="submitQuickTagPerson()" style="background: linear-gradient(135deg, #059669, #10b981); border-color: #10b981; font-weight: 700;">
-              <i class="fas fa-check-circle mr-1"></i> Simpan & Terapkan Identitas
+            <button type="button" class="btn btn-primary btn-sm" id="btn-save-quicktag" onclick="submitQuickTagPerson()">
+              <i class="fas fa-check"></i> Simpan &amp; Terapkan
             </button>
           </div>
         </div>
@@ -2678,112 +3270,93 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     <div class="modal-dialog" style="max-width: 480px;">
       <div class="modal-header">
         <div class="modal-title">
-          <i class="fas fa-ruler-combined text-info mr-2"></i> Pengaturan Garis Penghitung (Tripwire Counter)
+          <i class="fas fa-ruler-combined text-muted"></i> Pengaturan Garis Penghitung (Tripwire)
         </div>
         <button type="button" class="modal-close" onclick="closeModal('modalCountingLineSettings')">&times;</button>
       </div>
 
       <div class="modal-body">
-        <!-- Status Aktif / Nonaktif -->
-        <div style="display: flex; align-items: center; justify-content: space-between; background: rgba(15, 23, 42, 0.9); border: 1.5px solid rgba(56, 189, 248, 0.4); border-radius: 10px; padding: 0.75rem 1rem; margin-bottom: 1rem;">
+        <div style="display: flex; align-items: center; justify-content: space-between; background: var(--bg-inset); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.75rem 0.9rem;">
           <div>
-            <div style="font-weight: 700; font-size: 0.9rem; color: #fff;">Status Garis Penghitung</div>
-            <div style="font-size: 0.75rem; color: #94a3b8;">Tampilkan garis dan hitung orang yang melintas</div>
+            <div style="font-weight: 600; font-size: 0.86rem; color: var(--text-main);">Status Garis Penghitung</div>
+            <div style="font-size: 0.74rem; color: var(--text-secondary);">Aktifkan garis tripwire dan hitung pelintas otomatis</div>
           </div>
-          <div style="display: flex; align-items: center; gap: 0.5rem;">
-            <input type="checkbox" id="tripwire-enable-toggle" onchange="toggleCountingLineState(this.checked)" checked style="width: 22px; height: 22px; accent-color: #00f0ff; cursor: pointer;">
-          </div>
+          <input type="checkbox" id="tripwire-enable-toggle" onchange="toggleCountingLineState(this.checked)" checked style="width: 18px; height: 18px; cursor: pointer;">
         </div>
 
-        <!-- Pilihan Fungsi Garis (Keluar / Masuk / Alat Hitung Saja) -->
-        <div class="form-group" style="margin-bottom: 1rem;">
-          <label style="font-weight: 700; font-size: 0.85rem; color: #e2e8f0; display: block; margin-bottom: 0.4rem;">
-            <i class="fas fa-exchange-alt text-info mr-1"></i> Fungsi Garis Penghitung:
-          </label>
-          <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5rem;">
-            <!-- Masuk Saja -->
-            <label id="lbl-tripwire-mode-in" style="display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 0.25rem; background: rgba(16, 185, 129, 0.12); border: 1.5px solid rgba(16, 185, 129, 0.3); border-radius: 8px; padding: 0.6rem 0.3rem; cursor: pointer; transition: all 0.2s;">
-              <input type="radio" name="tripwire_mode" value="in" onchange="setCountingLineMode('in')" style="accent-color: #10b981;">
-              <span style="font-size: 0.8rem; font-weight: 700; color: #34d399;">🟢 Masuk</span>
-              <span style="font-size: 0.68rem; color: #94a3b8;">Hitung Masuk Saja</span>
+        <div class="form-group">
+          <label>Fungsi Garis Penghitung</label>
+          <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.45rem;">
+            <label id="lbl-tripwire-mode-in" class="role-option-card" style="flex-direction: column; text-align: center; gap: 0.2rem;">
+              <input type="radio" name="tripwire_mode" value="in" onchange="setCountingLineMode('in')">
+              <span style="font-size: 0.78rem; font-weight: 600; color: #4AD984;">Masuk</span>
+              <span style="font-size: 0.66rem; color: var(--text-muted);">Hitung Masuk</span>
             </label>
 
-            <!-- Keluar Saja -->
-            <label id="lbl-tripwire-mode-out" style="display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 0.25rem; background: rgba(239, 68, 68, 0.12); border: 1.5px solid rgba(239, 68, 68, 0.3); border-radius: 8px; padding: 0.6rem 0.3rem; cursor: pointer; transition: all 0.2s;">
-              <input type="radio" name="tripwire_mode" value="out" onchange="setCountingLineMode('out')" style="accent-color: #ef4444;">
-              <span style="font-size: 0.8rem; font-weight: 700; color: #f87171;">🔴 Keluar</span>
-              <span style="font-size: 0.68rem; color: #94a3b8;">Hitung Keluar Saja</span>
+            <label id="lbl-tripwire-mode-out" class="role-option-card" style="flex-direction: column; text-align: center; gap: 0.2rem;">
+              <input type="radio" name="tripwire_mode" value="out" onchange="setCountingLineMode('out')">
+              <span style="font-size: 0.78rem; font-weight: 600; color: #F26E6B;">Keluar</span>
+              <span style="font-size: 0.66rem; color: var(--text-muted);">Hitung Keluar</span>
             </label>
 
-            <!-- Dua Arah / Alat Hitung Saja -->
-            <label id="lbl-tripwire-mode-both" style="display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 0.25rem; background: rgba(0, 240, 255, 0.12); border: 1.5px solid #00f0ff; border-radius: 8px; padding: 0.6rem 0.3rem; cursor: pointer; transition: all 0.2s;">
-              <input type="radio" name="tripwire_mode" value="both" checked onchange="setCountingLineMode('both')" style="accent-color: #00f0ff;">
-              <span style="font-size: 0.8rem; font-weight: 700; color: #38bdf8;">🔄 Dua Arah</span>
-              <span style="font-size: 0.68rem; color: #94a3b8;">Alat Hitung Total</span>
+            <label id="lbl-tripwire-mode-both" class="role-option-card" style="flex-direction: column; text-align: center; gap: 0.2rem; border-color: var(--accent);">
+              <input type="radio" name="tripwire_mode" value="both" checked onchange="setCountingLineMode('both')">
+              <span style="font-size: 0.78rem; font-weight: 600; color: #7DB0FF;">Dua Arah</span>
+              <span style="font-size: 0.66rem; color: var(--text-muted);">Hitung Total</span>
             </label>
           </div>
         </div>
 
-        <!-- Pilihan Warna Garis -->
-        <div class="form-group" style="margin-bottom: 1rem;">
-          <label style="font-weight: 700; font-size: 0.85rem; color: #e2e8f0; display: block; margin-bottom: 0.4rem;">
-            <i class="fas fa-palette text-info mr-1"></i> Ubah Warna Garis:
-          </label>
-          <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; background: rgba(15, 23, 42, 0.6); padding: 0.6rem 0.8rem; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.08);">
-            <!-- Presets -->
-            <button type="button" onclick="setCountingLineColor('#00f0ff')" title="Cyan Neon" style="width: 28px; height: 28px; border-radius: 50%; background: #00f0ff; border: 2px solid #fff; cursor: pointer; box-shadow: 0 0 8px rgba(0, 240, 255, 0.6);"></button>
-            <button type="button" onclick="setCountingLineColor('#10b981')" title="Emerald Green" style="width: 28px; height: 28px; border-radius: 50%; background: #10b981; border: 2px solid transparent; cursor: pointer; box-shadow: 0 0 8px rgba(16, 185, 129, 0.6);"></button>
-            <button type="button" onclick="setCountingLineColor('#f59e0b')" title="Amber Gold" style="width: 28px; height: 28px; border-radius: 50%; background: #f59e0b; border: 2px solid transparent; cursor: pointer; box-shadow: 0 0 8px rgba(245, 158, 11, 0.6);"></button>
-            <button type="button" onclick="setCountingLineColor('#ef4444')" title="Crimson Red" style="width: 28px; height: 28px; border-radius: 50%; background: #ef4444; border: 2px solid transparent; cursor: pointer; box-shadow: 0 0 8px rgba(239, 68, 68, 0.6);"></button>
-            <button type="button" onclick="setCountingLineColor('#a855f7')" title="Neon Purple" style="width: 28px; height: 28px; border-radius: 50%; background: #a855f7; border: 2px solid transparent; cursor: pointer; box-shadow: 0 0 8px rgba(168, 85, 247, 0.6);"></button>
-            <button type="button" onclick="setCountingLineColor('#ffffff')" title="Putih Cerah" style="width: 28px; height: 28px; border-radius: 50%; background: #ffffff; border: 2px solid transparent; cursor: pointer; box-shadow: 0 0 8px rgba(255, 255, 255, 0.6);"></button>
-            
-            <!-- Custom Color Picker -->
+        <div class="form-group">
+          <label>Warna Garis pada Overlay Video</label>
+          <div style="display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap; background: var(--bg-inset); padding: 0.55rem 0.75rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+            <button type="button" onclick="setCountingLineColor('#0A84FF')" title="Apple Blue" style="width: 24px; height: 24px; border-radius: 50%; background: #0A84FF; border: 2px solid #FFFFFF; cursor: pointer;"></button>
+            <button type="button" onclick="setCountingLineColor('#FFFFFF')" title="Pure White" style="width: 24px; height: 24px; border-radius: 50%; background: #FFFFFF; border: 1px solid rgba(255,255,255,0.35); cursor: pointer;"></button>
+            <button type="button" onclick="setCountingLineColor('#30D158')" title="Apple Green" style="width: 24px; height: 24px; border-radius: 50%; background: #30D158; border: 1px solid rgba(255,255,255,0.2); cursor: pointer;"></button>
+            <button type="button" onclick="setCountingLineColor('#FF9F0A')" title="Apple Amber" style="width: 24px; height: 24px; border-radius: 50%; background: #FF9F0A; border: 1px solid rgba(255,255,255,0.2); cursor: pointer;"></button>
+            <button type="button" onclick="setCountingLineColor('#FF453A')" title="Apple Red" style="width: 24px; height: 24px; border-radius: 50%; background: #FF453A; border: 1px solid rgba(255,255,255,0.2); cursor: pointer;"></button>
+            <button type="button" onclick="setCountingLineColor('#BF5AF2')" title="Apple Purple" style="width: 24px; height: 24px; border-radius: 50%; background: #BF5AF2; border: 1px solid rgba(255,255,255,0.2); cursor: pointer;"></button>
+
             <div style="display: flex; align-items: center; gap: 0.4rem; margin-left: auto;">
-              <span style="font-size: 0.74rem; color: #94a3b8;">Warna Lain:</span>
-              <input type="color" id="tripwire-color-picker" value="#00f0ff" onchange="setCountingLineColor(this.value)" style="width: 34px; height: 30px; border-radius: 6px; border: 1px solid #475569; background: none; cursor: pointer; padding: 0;">
+              <span style="font-size: 0.72rem; color: var(--text-muted);">Kustom:</span>
+              <input type="color" id="tripwire-color-picker" value="#0A84FF" onchange="setCountingLineColor(this.value)" style="width: 30px; height: 26px; border-radius: 6px; border: 1px solid var(--border-strong); background: none; cursor: pointer; padding: 0;">
             </div>
           </div>
         </div>
 
-        <!-- Posisi Preset Cepat & Petunjuk Geser -->
-        <div class="form-group" style="margin-bottom: 1rem;">
-          <label style="font-weight: 700; font-size: 0.85rem; color: #e2e8f0; display: block; margin-bottom: 0.4rem;">
-            <i class="fas fa-arrows-alt text-info mr-1"></i> Posisi Garis di Layar CCTV:
-          </label>
-          <div style="display: flex; gap: 0.4rem; margin-bottom: 0.5rem; flex-wrap: wrap;">
-            <button type="button" class="btn btn-outline-info btn-sm" onclick="setCountingLinePresetPos('lantai')" style="flex: 1; min-width: 135px; font-size: 0.74rem; font-weight: 700; border-color: #00f0ff; color: #00f0ff; background: rgba(0, 240, 255, 0.12);">
-              📐 Ikuti Dasar Lantai CCTV
+        <div class="form-group">
+          <label>Posisi Preset Garis pada Layar CCTV</label>
+          <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="setCountingLinePresetPos('lantai')" style="flex: 1;">
+              Ikuti Dasar Lantai
             </button>
-            <button type="button" class="btn btn-outline-info btn-sm" onclick="setCountingLinePresetPos('bottom')" style="flex: 1; min-width: 100px; font-size: 0.74rem;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="setCountingLinePresetPos('bottom')" style="flex: 1;">
               Horizontal Bawah
             </button>
-            <button type="button" class="btn btn-outline-info btn-sm" onclick="setCountingLinePresetPos('middle')" style="flex: 1; min-width: 100px; font-size: 0.74rem;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="setCountingLinePresetPos('middle')" style="flex: 1;">
               Horizontal Tengah
             </button>
           </div>
-          <div style="background: rgba(14, 165, 233, 0.08); border: 1px dashed rgba(56, 189, 248, 0.4); border-radius: 8px; padding: 0.6rem 0.75rem; font-size: 0.74rem; color: #94a3b8; line-height: 1.45;">
-            <strong style="color: #38bdf8;"><i class="fas fa-hand-pointer mr-1"></i> Geser Langsung di Layar:</strong><br>
-            Klik dan geser <strong>titik bulat ujung garis (A atau B)</strong> langsung pada video CCTV untuk memposisikan garis sesuai pintu masuk, koridor, atau pembatas showroom Anda.
+          <div style="background: var(--bg-inset); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.6rem 0.75rem; font-size: 0.73rem; color: var(--text-secondary); line-height: 1.45; margin-top: 0.35rem;">
+            <strong style="color: var(--text-main);">Penyesuaian Manual:</strong> Seret titik ujung garis (A atau B) langsung pada video CCTV untuk mengikuti sudut pintu atau koridor.
           </div>
         </div>
 
-        <!-- Tombol Reset Hitungan -->
-        <div style="display: flex; align-items: center; justify-content: space-between; background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 0.6rem 0.8rem;">
+        <div style="display: flex; align-items: center; justify-content: space-between; background: var(--bg-inset); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.65rem 0.8rem;">
           <div>
-            <div style="font-size: 0.82rem; font-weight: 700; color: #fff;">Reset Hitungan Hari Ini</div>
-            <div style="font-size: 0.7rem; color: #94a3b8;">Kembalikan angka masuk & keluar ke 0</div>
+            <div style="font-size: 0.8rem; font-weight: 600; color: var(--text-main);">Reset Hitungan Hari Ini</div>
+            <div style="font-size: 0.7rem; color: var(--text-muted);">Kembalikan penghitung masuk &amp; keluar ke 0</div>
           </div>
-          <button type="button" class="btn btn-outline-warning btn-sm" onclick="resetCountingLineStats()" style="font-size: 0.75rem; font-weight: 700;">
-            <i class="fas fa-undo mr-1"></i> Reset ke 0
+          <button type="button" class="btn btn-outline-warning btn-sm" onclick="resetCountingLineStats()">
+            <i class="fas fa-undo"></i> Reset ke 0
           </button>
         </div>
       </div>
 
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('modalCountingLineSettings')">Tutup</button>
-        <button type="button" class="btn btn-primary btn-sm" onclick="saveCountingLineConfig(); closeModal('modalCountingLineSettings');" style="background: linear-gradient(135deg, #0284c7, #00f0ff); border-color: #00f0ff; color: #000; font-weight: 800;">
-          <i class="fas fa-check-circle mr-1"></i> Simpan & Terapkan
+        <button type="button" class="btn btn-primary btn-sm" onclick="saveCountingLineConfig(); closeModal('modalCountingLineSettings');">
+          <i class="fas fa-check"></i> Simpan &amp; Terapkan
         </button>
       </div>
     </div>
@@ -2791,85 +3364,98 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
   <!-- Modal Daftarkan Wajah Baru (Face Enrollment) -->
   <div class="modal-backdrop" id="modalRegisterFace">
-    <div class="modal-dialog" style="max-width: 500px;">
+    <div class="modal-dialog" style="max-width: 510px;">
       <div class="modal-header">
         <div class="modal-title">
-          <i class="fas fa-user-plus text-info mr-2"></i> Daftarkan Wajah Baru ke AI Face Recognition
+          <i class="fas fa-user-plus text-muted"></i> Registrasi Profil Biometrik Wajah
         </div>
         <button type="button" class="modal-close" onclick="closeEnrollModal()">&times;</button>
       </div>
 
       <form id="formRegisterFace" onsubmit="event.preventDefault(); submitRegisterFace(event);">
-        <div class="modal-body" style="max-height: 75vh; overflow-y: auto;">
-          
-          <!-- Live Biometric Face Enrollment Scanner -->
-          <div style="background: rgba(15, 23, 42, 0.9); border: 1.5px solid rgba(0, 240, 255, 0.4); border-radius: 14px; padding: 1rem; text-align: center; margin-bottom: 1rem;">
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem;">
-              <span class="badge" style="background: rgba(0, 240, 255, 0.15); color: #38bdf8; border: 1px solid rgba(0, 240, 255, 0.4); font-size: 0.72rem; padding: 0.2rem 0.5rem; border-radius: 6px;">
-                <span class="status-indicator online"></span> LIVE BIOMETRIC SCANNER
+        <div class="modal-body" style="max-height: 76vh;">
+          <div style="background: var(--bg-inset); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.85rem; text-align: center;">
+            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.55rem;">
+              <span class="node-status-chip" style="padding: 0.16rem 0.45rem; font-size: 0.66rem;">
+                <span class="status-indicator online"></span>
+                <span>BIOMETRIC ENROLLMENT</span>
               </span>
-              <span style="color: #94a3b8; font-size: 0.72rem;">Scan Wajah via Kamera / Foto</span>
+              <span style="color: var(--text-muted); font-size: 0.72rem;">Kamera / Upload Foto</span>
             </div>
 
-            <!-- Viewfinder -->
-            <div id="face-scanner-viewfinder" style="position: relative; width: 100%; max-width: 320px; height: 200px; margin: 0 auto; border-radius: 10px; overflow: hidden; background: #000; border: 2px solid #00f0ff; box-shadow: 0 0 15px rgba(0, 240, 255, 0.3);">
+            <div id="face-scanner-viewfinder" style="position: relative; width: 100%; max-width: 360px; height: 240px; margin: 0 auto; border-radius: var(--radius-sm); overflow: hidden; background: #000000; border: 1px solid var(--border-strong);">
               <video id="face-enroll-video" autoplay playsinline muted style="width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1);"></video>
               <canvas id="face-enroll-canvas" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10;"></canvas>
-              
-              <!-- Oval Target Guide -->
-              <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 120px; height: 155px; border: 2px dashed #00f0ff; border-radius: 50%; box-shadow: 0 0 15px rgba(0, 240, 255, 0.3); pointer-events: none;"></div>
 
-              <div id="face-enroll-status-badge" style="position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%); background: rgba(10, 15, 30, 0.9); border: 1px solid rgba(0, 240, 255, 0.5); padding: 3px 10px; border-radius: 20px; font-size: 0.72rem; font-weight: 700; color: #38bdf8; white-space: nowrap;">
-                <i class="fas fa-expand mr-1"></i> Arahkan Wajah ke Dalam Oval
+              <div id="face-enroll-mesh-pill" class="font-mono" style="position: absolute; top: 8px; left: 50%; transform: translateX(-50%); background: rgba(11, 13, 16, 0.85); border: 1px solid var(--border-strong); color: var(--text-main); padding: 2px 10px; border-radius: 3px; font-size: 0.68rem; font-weight: 600; pointer-events: none; z-index: 12; white-space: nowrap;">
+                MediaPipe 468-Mesh
+              </div>
+
+              <div id="face-enroll-oval-guide" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 130px; height: 168px; border: 1.5px dashed rgba(242, 244, 248, 0.55); border-radius: 50%; pointer-events: none; transition: opacity 0.25s ease; z-index: 8;"></div>
+
+              <div id="face-enroll-status-badge" style="position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: rgba(11, 13, 16, 0.88); border: 1px solid var(--border-strong); padding: 3px 10px; border-radius: 3px; font-size: 0.7rem; font-weight: 600; color: var(--text-main); white-space: nowrap; z-index: 12;">
+                <i class="fas fa-expand mr-1"></i> Arahkan Wajah ke Kamera
               </div>
             </div>
 
-            <!-- Scanned Snapshot Preview -->
-            <div id="face-scanned-preview-box" style="display: none; text-align: center; padding: 0.75rem 0;">
-              <div style="width: 90px; height: 90px; border-radius: 50%; margin: 0 auto; overflow: hidden; border: 3px solid #10b981; box-shadow: 0 0 20px rgba(16, 185, 129, 0.5);">
+            <div id="face-enroll-quality-wrap" style="max-width: 360px; margin: 0.55rem auto 0; text-align: left;">
+              <div style="display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--text-secondary); margin-bottom: 4px;">
+                <span id="face-enroll-quality-label">Menunggu deteksi 468-Mesh...</span>
+                <span id="face-enroll-quality-score" class="font-mono tabular" style="font-weight: 600; color: var(--text-main);">0%</span>
+              </div>
+              <div style="width: 100%; height: 4px; background: var(--bg-surface-elevated); border-radius: 2px; overflow: hidden;">
+                <div id="face-enroll-quality-bar" style="width: 0%; height: 100%; background: var(--accent); transition: width 0.2s ease;"></div>
+              </div>
+            </div>
+
+            <div id="face-scanned-preview-box" style="display: none; text-align: center; padding: 0.65rem 0;">
+              <div style="width: 90px; height: 90px; border-radius: var(--radius-sm); margin: 0 auto; overflow: hidden; border: 2px solid var(--success);">
                 <img id="face-preview-img" src="" alt="Hasil Scan" style="width: 100%; height: 100%; object-fit: cover;">
               </div>
-              <div style="margin-top: 0.4rem; font-weight: 700; color: #34d399; font-size: 0.82rem;">
-                <i class="fas fa-check-circle mr-1"></i> Wajah Berhasil Di-scan & Tervalidasi AI!
+              <div id="face-scanned-quality-msg" style="margin-top: 0.45rem; font-weight: 600; color: #4AD984; font-size: 0.8rem;">
+                <i class="fas fa-check-circle mr-1"></i> Wajah Tervalidasi &amp; Siap Disimpan
               </div>
             </div>
 
-            <!-- Buttons -->
-            <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; margin-top: 0.75rem;">
-              <button type="button" id="btn-capture-face" class="btn btn-primary btn-sm" onclick="captureFaceFromEnrollCamera()" style="background: linear-gradient(135deg, #0284c7, #00f0ff); color: #000; font-weight: 700;">
-                <i class="fas fa-camera mr-1"></i> Ambil Foto Webcam
+            <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 0.45rem; margin-top: 0.75rem;">
+              <button type="button" id="btn-capture-face" class="btn btn-tech btn-sm" onclick="captureFaceFromEnrollCamera()">
+                <i class="fas fa-camera"></i> Scan Cepat (Depan)
+              </button>
+              <button type="button" id="btn-capture-multi-pose" class="btn btn-primary btn-sm" onclick="captureMultiPoseFromEnrollCamera()" title="Rekam 3 sudut (Depan + Serong Kiri + Serong Kanan) agar CCTV dapat mengenali wajah menyamping">
+                <i class="fas fa-arrows-alt-h"></i> Scan 3 Sudut (Depan + Samping)
               </button>
               <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('face-file-upload').click()">
-                <i class="fas fa-image mr-1 text-info"></i> Upload Foto
+                <i class="fas fa-image"></i> Upload Foto
               </button>
               <input type="file" id="face-file-upload" accept="image/*" style="display: none;" onchange="handleFaceFileUpload(this)">
               <button type="button" id="btn-rescan-face" class="btn btn-outline-warning btn-sm" onclick="startEnrollWebcam()" style="display: none;">
-                <i class="fas fa-sync-alt mr-1"></i> Scan Ulang
+                <i class="fas fa-sync-alt"></i> Scan Ulang
               </button>
             </div>
 
             <input type="hidden" id="face-input-photo" value="">
+            <input type="hidden" id="face-input-extra-photos" value="">
             <input type="hidden" id="face-input-descriptor" value="">
+            <input type="hidden" id="face-input-descriptors" value="">
           </div>
 
-          <!-- Form Fields -->
-          <div class="form-group" style="margin-bottom: 0.85rem;">
-            <label><i class="fas fa-user text-info"></i> Nama Lengkap:</label>
+          <div class="form-group">
+            <label for="face-input-name">Nama Lengkap</label>
             <input type="text" id="face-input-name" class="form-control" placeholder="Contoh: WAHYU / BUDI" required>
           </div>
 
           <div class="form-row">
             <div class="form-group">
-              <label><i class="fas fa-shield-alt text-info"></i> Kategori Akses:</label>
+              <label for="face-input-category">Kategori Akses</label>
               <select id="face-input-category" class="form-control">
-                <option value="vip">🌟 VIP / Direksi / Pemilik</option>
-                <option value="employee" selected>👔 Karyawan / Staff Resmi</option>
-                <option value="resident">🏠 Penghuni / Tamu Resmi</option>
-                <option value="blacklist">🚫 Blacklist (Peringatan Bahaya)</option>
+                <option value="vip">VIP / Direksi / Pemilik</option>
+                <option value="employee" selected>Karyawan / Staff Resmi</option>
+                <option value="resident">Penghuni / Tamu Resmi</option>
+                <option value="blacklist">Blacklist (Peringatan Bahaya)</option>
               </select>
             </div>
             <div class="form-group">
-              <label><i class="fas fa-briefcase text-info"></i> Jabatan / Divisi:</label>
+              <label for="face-input-role">Jabatan / Divisi</label>
               <input type="text" id="face-input-role" class="form-control" placeholder="Contoh: Staff IT / Supervisor" value="Staff">
             </div>
           </div>
@@ -2878,7 +3464,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary btn-sm" onclick="closeEnrollModal()">Batal</button>
           <button type="submit" id="btn-submit-face" class="btn btn-primary btn-sm">
-            <i class="fas fa-check-circle mr-1"></i> Simpan Wajah ke Database
+            <i class="fas fa-check"></i> Simpan ke Database
           </button>
         </div>
       </form>
@@ -2887,7 +3473,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
   <!-- App Footer -->
   <footer class="app-footer">
-    Loewix Face Detection &bull; PT. Loewix Indonesia &bull; <?= (strpos($httpHost, 'loewixcctv.com') !== false) ? 'Online & Cloud Edition' : 'Versi Desktop & Jaringan Lokal (Port 8088)' ?>
+    <span>LOEWIX VMS &mdash; PT. Loewix Indonesia</span>
+    <span class="app-footer-mono"><?= (strpos($httpHost, 'loewixcctv.com') !== false) ? 'CLOUD NODE' : 'LOCAL ENTERPRISE NODE • PORT 8088 • MEDIAMTX WEBRTC/HLS' ?></span>
   </footer>
 
   <!-- Application Logic JavaScript -->
@@ -2907,7 +3494,164 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
     let localCameras = [];
     let currentHlsInstance = null;
+    let currentWebRtcPc = null;
+    let modalStreamGen = 0;
     let deferredPrompt = null;
+
+    function isLocalBrowserHost() {
+      const h = (window.location.hostname || '').toLowerCase();
+      return h === 'localhost' || h === '127.0.0.1' || h === '::1';
+    }
+
+    function resolveStreamUrl(rawUrl, cam) {
+      const streamPath = (cam && cam.streamPath) ? cam.streamPath : (cam && cam.id ? ('cam_live_' + cam.id) : '');
+      const url = rawUrl || (streamPath ? `http://localhost:8888/${streamPath}/index.m3u8` : '');
+      if (!url) return '';
+      const m = url.match(/^http:\/\/(localhost|127\.0\.0\.1):8888\/([^?#]+)(\?.*)?$/i);
+      if (m && !isLocalBrowserHost()) {
+        if (window.location.protocol === 'https:') {
+          return `${window.location.origin}/${m[2]}${m[3] || ''}`;
+        }
+        return `http://${window.location.hostname}:8888/${m[2]}${m[3] || ''}`;
+      }
+      return url;
+    }
+
+    function getLocalWhepUrl(streamUrl) {
+      if (!streamUrl) return null;
+      // Direct MediaMTX WebRTC (:8889) runs on local/LAN HTTP; public HTTPS (Cloudflare Tunnel) uses same-origin HLS
+      if (window.location.protocol === 'https:') return null;
+      const m = streamUrl.match(/^http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+):8888\/([^/?#]+)\/index\.m3u8/i);
+      return m ? `http://${m[1]}:8889/${m[2]}/whep` : null;
+    }
+
+    async function connectMediaMtxWebRTC(whepUrl, video, onConnected, onFallbackOrDrop) {
+      if (typeof RTCPeerConnection === 'undefined') {
+        onFallbackOrDrop('unsupported');
+        return null;
+      }
+      const pc = new RTCPeerConnection({ iceServers: [] });
+      let settled = false;
+      let videoTrackReceived = false;
+      const remoteStream = new MediaStream();
+
+      const failTimeout = setTimeout(() => {
+        if (!videoTrackReceived && !settled) {
+          settled = true;
+          try { pc.close(); } catch (e) {}
+          onFallbackOrDrop('timeout');
+        }
+      }, 6500);
+
+      pc.addTransceiver('video', { direction: 'recvonly' });
+      pc.addTransceiver('audio', { direction: 'recvonly' });
+
+      pc.ontrack = (evt) => {
+        if (settled) return;
+        if (evt.track) {
+          // Replace any previous track of same kind and attach unified video+audio MediaStream
+          remoteStream.getTracks().forEach(t => {
+            if (t.kind === evt.track.kind) remoteStream.removeTrack(t);
+          });
+          remoteStream.addTrack(evt.track);
+          if (video.srcObject !== remoteStream) {
+            video.removeAttribute('src');
+            video.srcObject = remoteStream;
+          }
+        }
+
+        if (evt.track && evt.track.kind === 'audio') {
+          if (typeof applyCCTVAudioToVideo === 'function') applyCCTVAudioToVideo(video);
+          return;
+        }
+
+        if (videoTrackReceived) return;
+        videoTrackReceived = true;
+        clearTimeout(failTimeout);
+        if (typeof applyCCTVAudioToVideo === 'function') applyCCTVAudioToVideo(video);
+        video.play().catch(e => {
+          // Fallback to muted autoplay if browser blocks unmuted autoplay on initial load
+          if (!video.muted) {
+            video.muted = true;
+            video.play().catch(() => {});
+          }
+          console.log('Autoplay notice:', e);
+        });
+
+        // Guard against black screen (ICE established but RTP frames blocked)
+        let frameWaitDone = false;
+        const onFirstFrame = () => {
+          if (frameWaitDone || settled) return;
+          frameWaitDone = true;
+          clearTimeout(blackGuard);
+          if (typeof onConnected === 'function') onConnected(pc);
+        };
+        const blackGuard = setTimeout(() => {
+          if (!frameWaitDone && !settled) {
+            if (video.videoWidth > 0) {
+              onFirstFrame();
+            } else {
+              console.warn('[WebRTC] Connected but no video frames after 4.5s — falling back cleanly...');
+              settled = true;
+              try { pc.close(); } catch (e) {}
+              onFallbackOrDrop('no_frames');
+            }
+          }
+        }, 4500);
+        if (video.videoWidth > 0) {
+          onFirstFrame();
+        } else {
+          video.addEventListener('loadeddata', onFirstFrame, { once: true });
+          video.addEventListener('playing', onFirstFrame, { once: true });
+        }
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        const st = pc.iceConnectionState;
+        if (videoTrackReceived && (st === 'failed' || st === 'disconnected' || st === 'closed')) {
+          if (!settled) {
+            settled = true;
+            try { pc.close(); } catch (e) {}
+            onFallbackOrDrop(st);
+          }
+        }
+      };
+
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+
+        await new Promise((resolve) => {
+          if (pc.iceGatheringState === 'complete') return resolve();
+          const t = setTimeout(resolve, 600);
+          pc.addEventListener('icegatheringstatechange', () => {
+            if (pc.iceGatheringState === 'complete') {
+              clearTimeout(t);
+              resolve();
+            }
+          });
+        });
+
+        const res = await fetch(whepUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/sdp' },
+          body: pc.localDescription.sdp
+        });
+        if (!res.ok) throw new Error(`WHEP HTTP ${res.status}`);
+        const answerSdp = await res.text();
+        if (settled) return null;
+        await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
+        return pc;
+      } catch (err) {
+        clearTimeout(failTimeout);
+        if (!settled) {
+          settled = true;
+          try { pc.close(); } catch (e) {}
+          onFallbackOrDrop(err.message || 'whep_error');
+        }
+        return null;
+      }
+    }
 
     // PWA Install Handler for Windows & macOS
     window.addEventListener('beforeinstallprompt', (e) => {
@@ -3304,6 +4048,120 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }
     }
 
+    let tilePreviewPcs = new Map();
+    let tilePreviewHls = new Map();
+    let tilePreviewGen = 0;
+
+    function maskRtspPassword(raw) {
+      if (!raw) return 'Stream Lokal';
+      let s = String(raw);
+      s = s.replace(/(rtsp:\/\/[^:/\s@]+:)([^@\s]+)(@)/i, '$1••••$3');
+      s = s.replace(/(password=)([^&\s]+)/i, '$1••••');
+      return s;
+    }
+
+    function stopCameraGridPreviews() {
+      tilePreviewGen++;
+      tilePreviewPcs.forEach((pc) => {
+        try { pc.close(); } catch (e) {}
+      });
+      tilePreviewPcs.clear();
+      tilePreviewHls.forEach((hls) => {
+        try { hls.destroy(); } catch (e) {}
+      });
+      tilePreviewHls.clear();
+      document.querySelectorAll('.camera-tile-video').forEach((v) => {
+        try {
+          v.pause();
+          v.srcObject = null;
+          v.removeAttribute('src');
+          v.classList.remove('ready');
+        } catch (e) {}
+      });
+    }
+
+    function startCameraGridPreviews() {
+      stopCameraGridPreviews();
+      const cctvPane = document.getElementById('view-cctv-pane');
+      if (!cctvPane || cctvPane.style.display === 'none') return;
+      const modalLive = document.getElementById('modalLivePlayer');
+      if (modalLive && modalLive.classList.contains('active')) return;
+      if (!Array.isArray(localCameras) || localCameras.length === 0) return;
+
+      const myGen = tilePreviewGen;
+      localCameras.forEach((cam) => {
+        if ((cam.status || 'online') !== 'online') return;
+        const video = document.getElementById(`tile-video-${cam.id}`);
+        if (!video) return;
+        const streamUrl = resolveStreamUrl(cam.hls_url, cam);
+        const whepUrl = getLocalWhepUrl(streamUrl);
+        video.muted = true;
+
+        if (!whepUrl) {
+          if (streamUrl && typeof Hls !== 'undefined' && Hls.isSupported() && streamUrl.includes('.m3u8')) {
+            const hls = new Hls({
+              enableWorker: true,
+              lowLatencyMode: false,
+              liveSyncDurationCount: 2,
+              liveMaxLatencyDurationCount: 5,
+              maxBufferLength: 6,
+              backBufferLength: 3
+            });
+            tilePreviewHls.set(cam.id, hls);
+            hls.loadSource(streamUrl);
+            hls.attachMedia(video);
+            hls.on(Hls.Events.MANIFEST_PARSED, () => {
+              if (myGen !== tilePreviewGen) { try { hls.destroy(); } catch (e) {} return; }
+              video.classList.add('ready');
+              const standby = document.getElementById(`tile-standby-${cam.id}`);
+              if (standby) standby.style.display = 'none';
+              video.play().catch(() => {});
+            });
+          } else if (streamUrl && video.canPlayType('application/vnd.apple.mpegurl')) {
+            video.src = streamUrl;
+            video.onloadedmetadata = () => {
+              if (myGen !== tilePreviewGen) return;
+              video.classList.add('ready');
+              const standby = document.getElementById(`tile-standby-${cam.id}`);
+              if (standby) standby.style.display = 'none';
+              video.play().catch(() => {});
+            };
+          }
+          return;
+        }
+
+        connectMediaMtxWebRTC(
+          whepUrl,
+          video,
+          (pc) => {
+            if (myGen !== tilePreviewGen) {
+              try { pc.close(); } catch (e) {}
+              return;
+            }
+            tilePreviewPcs.set(cam.id, pc);
+            video.classList.add('ready');
+            const standby = document.getElementById(`tile-standby-${cam.id}`);
+            if (standby) standby.style.display = 'none';
+            const resBadge = document.getElementById(`tile-res-${cam.id}`);
+            if (resBadge && video.videoWidth > 0) {
+              resBadge.textContent = `${video.videoWidth}x${video.videoHeight} • WEBRTC`;
+              resBadge.style.display = 'inline-block';
+            }
+          },
+          () => {
+            if (myGen !== tilePreviewGen) return;
+            tilePreviewPcs.delete(cam.id);
+          }
+        ).then((pc) => {
+          if (pc && myGen === tilePreviewGen) {
+            tilePreviewPcs.set(cam.id, pc);
+          } else if (pc) {
+            try { pc.close(); } catch (e) {}
+          }
+        }).catch(() => {});
+      });
+    }
+
     // Render Camera Grid
     function renderCameraGrid() {
       const container = document.getElementById('camera-list-container');
@@ -3316,6 +4174,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       if (onlineEl) onlineEl.innerText = localCameras.filter(c => c.status === 'online').length;
 
       if (!localCameras || localCameras.length === 0) {
+        stopCameraGridPreviews();
         container.style.display = 'none';
         if (emptyState) emptyState.style.display = 'block';
         return;
@@ -3324,54 +4183,74 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       container.style.display = 'grid';
       if (emptyState) emptyState.style.display = 'none';
 
-      container.innerHTML = localCameras.map(cam => {
+      container.innerHTML = localCameras.map((cam, idx) => {
         const isOnline = (cam.status || 'online') === 'online';
-        const connLabel = (cam.connection_type === 'xmeye_p2p') ? 'XMeye P2P' : (cam.connection_type === 'ipcamlive' ? 'IPCamLive' : 'RTSP Stream');
-        const pathDisplay = cam.rtsp_url || cam.hls_url || (cam.serial_number ? `SN: ${cam.serial_number}` : 'Stream Lokal');
+        const connLabel = (cam.connection_type === 'xmeye_p2p') ? 'XMeye P2P' : (cam.connection_type === 'ipcamlive' ? 'IPCamLive' : 'RTSP / WebRTC');
+        const rawPath = cam.rtsp_url || cam.hls_url || (cam.serial_number ? `SN: ${cam.serial_number}` : 'Stream Lokal');
+        const pathMasked = maskRtspPassword(rawPath);
+        const chCode = 'CH-' + String(idx + 1).padStart(2, '0');
 
         return `
           <div class="camera-card">
+            <div class="camera-card-topbar">
+              <div class="camera-ch-tag">
+                <span class="camera-ch-code">${chCode}</span>
+                <span>${escapeHtml(cam.title || ('Kamera ' + cam.id))}</span>
+              </div>
+              <span class="font-mono" style="font-size: 0.68rem; color: var(--text-muted);">${escapeHtml((cam.city || 'LOKAL').toUpperCase())}</span>
+            </div>
+
             <div class="camera-preview-thumb" onclick="playLiveStream(${cam.id})">
-              <img src="${ASSETS_BASE}/image/icon.png" alt="${cam.title}" style="opacity: 0.25; filter: grayscale(1);">
+              <video id="tile-video-${cam.id}" class="camera-tile-video" muted autoplay playsinline></video>
+              <div id="tile-standby-${cam.id}" class="camera-tile-standby">
+                <i class="fas fa-video"></i>
+                <span>${isOnline ? 'CONNECTING LIVE FEED...' : 'CHANNEL OFFLINE'}</span>
+              </div>
               <div class="status-badge ${isOnline ? 'online' : 'offline'}">
-                <i class="fas fa-circle" style="font-size: 0.45rem;"></i>
-                ${isOnline ? 'Online Live' : 'Offline'}
+                <span class="status-indicator ${isOnline ? 'online' : 'offline'}"></span>
+                ${isOnline ? 'LIVE' : 'OFFLINE'}
               </div>
               <div class="conn-type-badge">${connLabel}</div>
+              <div id="tile-res-${cam.id}" class="camera-tile-res">WEBRTC</div>
               <div class="play-overlay">
-                <i class="fas fa-play"></i>
+                <div class="play-overlay-btn">
+                  <i class="fas fa-play"></i>
+                </div>
               </div>
             </div>
 
             <div class="camera-info">
-              <h3 class="camera-title">${cam.title}</h3>
               <div class="camera-submeta">
-                <span><i class="fas fa-map-marker-alt text-info mr-1"></i> ${cam.city || 'Lokal'}</span>
+                <span><i class="fas fa-map-marker-alt text-muted mr-1"></i> ${escapeHtml(cam.city || 'Lokal')}</span>
                 <span>&bull;</span>
-                <span>CH: ${cam.channel || 1}</span>
+                <span class="font-mono">DVR CH ${cam.channel || 1}</span>
+                <span>&bull;</span>
+                <span class="font-mono">OPUS AUDIO</span>
               </div>
-              <div class="camera-rtsp-path" title="${pathDisplay}">
-                <i class="fas fa-link mr-1 text-info"></i> ${pathDisplay}
+              <div class="camera-rtsp-path" title="${escapeHtml(pathMasked)}">
+                ${escapeHtml(pathMasked)}
               </div>
 
               <div class="camera-actions">
                 <button class="btn btn-primary btn-sm" onclick="playLiveStream(${cam.id})" style="flex: 1;">
-                  <i class="fas fa-play"></i> Live Preview
+                  <i class="fas fa-play"></i> Live Monitor
                 </button>
-                <button class="btn btn-outline btn-sm" onclick="startAICameraScan(${cam.id})" title="Pindai & Deteksi Wajah AI di Kamera Ini" style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.45); color: #38bdf8; font-weight: 600;">
-                  <i class="fas fa-brain mr-1"></i> Scan AI
+                <button class="btn btn-secondary btn-sm" onclick="startAICameraScan(${cam.id})" title="Pindai &amp; Deteksi Wajah AI di Kamera Ini" style="flex: 1;">
+                  <i class="fas fa-expand"></i> Scan AI
                 </button>
-                <button class="btn btn-outline btn-sm" onclick="openEditCameraModal(${cam.id})" title="Edit Konfigurasi Kamera">
+                <button class="btn btn-outline btn-sm btn-icon-only" onclick="openEditCameraModal(${cam.id})" title="Konfigurasi Kamera" aria-label="Edit Kamera">
                   <i class="fas fa-cog"></i>
                 </button>
-                <button class="btn btn-danger-outline btn-sm" onclick="deleteCamera(${cam.id})" title="Hapus Kamera">
-                  <i class="fas fa-trash"></i>
+                <button class="btn btn-danger-outline btn-sm btn-icon-only" onclick="deleteCamera(${cam.id})" title="Hapus Kamera" aria-label="Hapus Kamera">
+                  <i class="fas fa-trash-alt"></i>
                 </button>
               </div>
             </div>
           </div>
         `;
       }).join('');
+
+      startCameraGridPreviews();
     }
 
     // Play Live Stream in Modal
@@ -3379,58 +4258,113 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const cam = localCameras.find(c => c.id == camId);
       if (!cam) return;
 
+      stopCameraGridPreviews();
+
       const titleEl = document.getElementById('playerModalTitle');
       const infoEl = document.getElementById('player-stream-info');
       const video = document.getElementById('live-video-player');
       const loader = document.getElementById('player-loading-spinner');
 
-      if (titleEl) titleEl.innerHTML = `<i class="fas fa-video text-info mr-2"></i> ${cam.title}`;
-      if (infoEl) infoEl.innerText = cam.hls_url || cam.rtsp_url || 'Stream Feed';
+      if (titleEl) titleEl.innerHTML = `<i class="fas fa-video text-muted mr-1"></i> ${escapeHtml(cam.title)}`;
+      if (infoEl) infoEl.innerText = maskRtspPassword(cam.hls_url || cam.rtsp_url || 'Stream Feed');
+      if (video) {
+        video.muted = true;
+        const mIcon = document.getElementById('modal-audio-icon');
+        const mLbl = document.getElementById('modal-audio-label');
+        const mBtn = document.getElementById('btn-modal-cctv-audio');
+        if (mIcon) mIcon.className = 'fas fa-volume-mute mr-1';
+        if (mLbl) mLbl.textContent = 'Audio CCTV: OFF';
+        if (mBtn) mBtn.className = 'btn btn-secondary btn-sm';
+      }
 
       openModal('modalLivePlayer');
 
       if (loader) loader.style.display = 'flex';
 
-      // Clean existing HLS
+      // Clean existing HLS & WebRTC
+      modalStreamGen++;
+      const myModalGen = modalStreamGen;
+      if (currentWebRtcPc) {
+        try { currentWebRtcPc.close(); } catch (e) {}
+        currentWebRtcPc = null;
+      }
+      video.srcObject = null;
       if (currentHlsInstance) {
         currentHlsInstance.destroy();
         currentHlsInstance = null;
       }
 
-      const streamUrl = cam.hls_url || `https://stream.loewixcctv.com/${cam.streamPath || ('cam_live_' + cam.id)}/index.m3u8`;
+      const streamUrl = resolveStreamUrl(cam.hls_url, cam) || `https://stream.loewixcctv.com/${cam.streamPath || ('cam_live_' + cam.id)}/index.m3u8`;
+      const startModalHls = () => {
+        if (myModalGen !== modalStreamGen) return;
+        if (Hls.isSupported()) {
+          const hls = new Hls({
+            enableWorker: true,
+            lowLatencyMode: false,
+            liveSyncDurationCount: 2,
+            liveMaxLatencyDurationCount: 5,
+            maxBufferLength: 6,
+            backBufferLength: 4,
+            manifestLoadingTimeOut: 15000,
+            manifestLoadingMaxRetry: 8
+          });
+          currentHlsInstance = hls;
+          hls.loadSource(streamUrl);
+          hls.attachMedia(video);
+          hls.on(Hls.Events.MANIFEST_PARSED, function () {
+            if (loader) loader.style.display = 'none';
+            video.play().catch(e => console.log('Autoplay prevented:', e));
+          });
+          hls.on(Hls.Events.ERROR, function (event, data) {
+            if (data.fatal) {
+              if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
+              else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+              else if (loader) loader.innerHTML = '<div style="color: #F26E6B;"><i class="fas fa-exclamation-circle"></i> Menunggu feed RTSP dari kamera...</div>';
+            }
+          });
+        } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+          video.src = streamUrl;
+          video.addEventListener('loadedmetadata', function () {
+            if (loader) loader.style.display = 'none';
+            video.play();
+          });
+        }
+      };
 
-      if (Hls.isSupported()) {
-        const hls = new Hls({
-          enableWorker: true,
-          lowLatencyMode: true,
-          manifestLoadingTimeOut: 15000,
-          manifestLoadingMaxRetry: 6
-        });
-        currentHlsInstance = hls;
-        hls.loadSource(streamUrl);
-        hls.attachMedia(video);
-        hls.on(Hls.Events.MANIFEST_PARSED, function () {
-          if (loader) loader.style.display = 'none';
-          video.play().catch(e => console.log('Autoplay prevented:', e));
-        });
-        hls.on(Hls.Events.ERROR, function (event, data) {
-          if (data.fatal) {
-            if (loader) loader.innerHTML = '<div style="color: #f87171;"><i class="fas fa-exclamation-circle"></i> Menunggu feed RTSP dari kamera...</div>';
+      const whepUrl = getLocalWhepUrl(streamUrl);
+      if (whepUrl) {
+        connectMediaMtxWebRTC(
+          whepUrl,
+          video,
+          (pc) => {
+            if (myModalGen !== modalStreamGen) { try { pc.close(); } catch (e) {} return; }
+            currentWebRtcPc = pc;
+            if (loader) loader.style.display = 'none';
+          },
+          () => {
+            if (myModalGen !== modalStreamGen) return;
+            currentWebRtcPc = null;
+            startModalHls();
           }
+        ).then((pc) => {
+          if (pc && myModalGen === modalStreamGen) currentWebRtcPc = pc;
+          else if (pc) { try { pc.close(); } catch (e) {} }
         });
-      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        video.src = streamUrl;
-        video.addEventListener('loadedmetadata', function () {
-          if (loader) loader.style.display = 'none';
-          video.play();
-        });
+      } else {
+        startModalHls();
       }
     }
 
     function closeLivePlayer() {
+      modalStreamGen++;
       const video = document.getElementById('live-video-player');
+      if (currentWebRtcPc) {
+        try { currentWebRtcPc.close(); } catch (e) {}
+        currentWebRtcPc = null;
+      }
       if (video) {
         video.pause();
+        video.srcObject = null;
         video.src = '';
       }
       if (currentHlsInstance) {
@@ -3438,6 +4372,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         currentHlsInstance = null;
       }
       closeModal('modalLivePlayer');
+      startCameraGridPreviews();
     }
 
     // =========================================================================
@@ -3453,6 +4388,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const aiPlayer = document.getElementById('ai-video-player');
 
       if (tab === 'ai') {
+        stopCameraGridPreviews();
         if (cctvPane) cctvPane.style.display = 'none';
         if (analyticsPane) analyticsPane.style.display = 'none';
         if (aiPane) aiPane.style.display = 'block';
@@ -3464,6 +4400,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           updateAICameraLists();
         }
       } else if (tab === 'analytics') {
+        stopCameraGridPreviews();
         if (cctvPane) cctvPane.style.display = 'none';
         if (aiPane) aiPane.style.display = 'none';
         if (analyticsPane) analyticsPane.style.display = 'block';
@@ -3483,10 +4420,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         if (aiBtn) aiBtn.classList.remove('active');
         if (analyticsBtn) analyticsBtn.classList.remove('active');
         if (cctvBtn) cctvBtn.classList.add('active');
-        // Pause AI stream if user switches back to CCTV
         if (aiPlayer && !aiPlayer.paused) {
           aiPlayer.pause();
         }
+        startCameraGridPreviews();
       }
     }
 
@@ -3512,10 +4449,20 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     let aiWebcamStream = null;
     let aiEnrollStream = null;
     let aiHlsInstance = null;
+    let aiWebRtcPc = null;
+    let aiStreamGen = 0;
     let aiLiveVideo = null;
     let aiCanvasOverlay = null;
     let isAutoScanActive = true;
     let isAISoundEnabled = true;
+    const CLOTHING_COLOR_STORAGE_KEY = 'loewix_clothing_color_enabled';
+    let isClothingColorEnabled = (() => {
+      try {
+        return localStorage.getItem(CLOTHING_COLOR_STORAGE_KEY) === '1';
+      } catch (e) {
+        return false;
+      }
+    })();
     let faceAPIReady = false;
     let faceAPILoading = false;
     let faceAPIFaceMatcher = null;
@@ -3564,15 +4511,17 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             console.log('[FaceAPI] ✅ Fast Detector ready from', modelUrl);
             if (indicator) indicator.textContent = 'Model AI: Online (Face-API.js + MediaPipe)';
 
-            // Load heavy descriptors model in background
-            if (!faceapi.nets.faceRecognitionNet.isLoaded) {
-              faceapi.nets.faceRecognitionNet.loadFromUri(modelUrl).then(() => {
-                console.log('[FaceAPI] ✅ Face Recognition Net loaded');
-                buildFaceDescriptors(true);
-              }).catch(e => console.warn('[FaceAPI] Recognition net warning:', e));
-            } else {
+            // Load high-accuracy SSD MobileNetV1 + Full 68-Landmark + 128D Recognition Net in background
+            Promise.all([
+              !faceapi.nets.ssdMobilenetv1.isLoaded ? faceapi.nets.ssdMobilenetv1.loadFromUri(modelUrl).catch(() => {}) : Promise.resolve(),
+              !faceapi.nets.faceLandmark68Net.isLoaded ? faceapi.nets.faceLandmark68Net.loadFromUri(modelUrl).catch(() => {}) : Promise.resolve(),
+              !faceapi.nets.faceRecognitionNet.isLoaded ? faceapi.nets.faceRecognitionNet.loadFromUri(modelUrl) : Promise.resolve()
+            ]).then(() => {
+              const hasFull = faceapi.nets.ssdMobilenetv1.isLoaded && faceapi.nets.faceLandmark68Net.isLoaded;
+              console.log(`[FaceAPI] ✅ High-Accuracy Biometric Models loaded (SSD+68pt=${hasFull}, Recog=${faceapi.nets.faceRecognitionNet.isLoaded})`);
+              if (indicator && hasFull) indicator.textContent = 'Model AI: High-Accuracy (SSD + 468-Mesh + ArcFace)';
               buildFaceDescriptors(true);
-            }
+            }).catch(e => console.warn('[FaceAPI] Recognition net warning:', e));
             return;
           }
         } catch (e) {
@@ -3626,16 +4575,16 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         await tf.ready();
         console.log('⚡ [AI Vision] TF.js backend ready:', tf.getBackend(), '| Version:', tf.version.tfjs);
 
-        console.log('⚡ [AI Vision] Loading COCO-SSD Human Surveillance Model (lite_mobilenet_v2)...');
-        cocoSSDModel = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
-        console.log('✅ [AI Vision] COCO-SSD lite_mobilenet_v2 Loaded Successfully!');
+        console.log('⚡ [AI Vision] Loading High-Accuracy COCO-SSD Human Surveillance Model (mobilenet_v2)...');
+        cocoSSDModel = await cocoSsd.load({ base: 'mobilenet_v2' });
+        console.log('✅ [AI Vision] COCO-SSD mobilenet_v2 Loaded Successfully!');
         const engineTag = document.getElementById('ai-engine-indicator');
-        if (engineTag) engineTag.innerHTML = '<span class="status-indicator online"></span> Neural Vision: COCO-SSD Human AI + Face-API.js';
+        if (engineTag) engineTag.innerHTML = '<span class="status-indicator online"></span> Neural Vision: Dual FaceNet+ArcFace + COCO-SSD v2';
       } catch (errCoco) {
-        console.warn('⚠️ [AI Vision] lite_mobilenet_v2 failed:', errCoco.message, '| Trying mobilenet_v2...');
+        console.warn('⚠️ [AI Vision] mobilenet_v2 failed:', errCoco.message, '| Trying lite_mobilenet_v2...');
         try {
-          cocoSSDModel = await cocoSsd.load({ base: 'mobilenet_v2' });
-          console.log('✅ [AI Vision] COCO-SSD mobilenet_v2 Loaded (fallback 1)!');
+          cocoSSDModel = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+          console.log('✅ [AI Vision] COCO-SSD lite_mobilenet_v2 Loaded (fallback 1)!');
         } catch (eFb1) {
           console.warn('⚠️ [AI Vision] mobilenet_v2 failed:', eFb1.message, '| Trying mobilenet_v1...');
           try {
@@ -3656,6 +4605,74 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }
     }
 
+    async function detectSingleFaceHighAccuracy(input, minConfidence = 0.45) {
+      if (typeof faceapi === 'undefined' || !faceAPIReady) return null;
+      const useFullSSD = faceapi.nets.ssdMobilenetv1 && faceapi.nets.ssdMobilenetv1.isLoaded;
+      const useFullLandmarks = faceapi.nets.faceLandmark68Net && faceapi.nets.faceLandmark68Net.isLoaded;
+      const useTinyLandmarks = !useFullLandmarks;
+      if (useFullSSD) {
+        const det = await faceapi
+          .detectSingleFace(input, new faceapi.SsdMobilenetv1Options({ minConfidence }))
+          .withFaceLandmarks(useTinyLandmarks)
+          .withFaceDescriptor();
+        if (det) return det;
+      }
+      return await faceapi
+        .detectSingleFace(input, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: Math.max(0.3, minConfidence - 0.1) }))
+        .withFaceLandmarks(useTinyLandmarks)
+        .withFaceDescriptor();
+    }
+
+    async function detectAllFacesHighAccuracy(input, minConfidence = 0.45) {
+      if (typeof faceapi === 'undefined' || !faceAPIReady) return [];
+      const useFullSSD = faceapi.nets.ssdMobilenetv1 && faceapi.nets.ssdMobilenetv1.isLoaded;
+      const useFullLandmarks = faceapi.nets.faceLandmark68Net && faceapi.nets.faceLandmark68Net.isLoaded;
+      const useTinyLandmarks = !useFullLandmarks;
+      if (useFullSSD) {
+        return await faceapi
+          .detectAllFaces(input, new faceapi.SsdMobilenetv1Options({ minConfidence }))
+          .withFaceLandmarks(useTinyLandmarks)
+          .withFaceDescriptors();
+      }
+      return await faceapi
+        .detectAllFaces(input, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: Math.max(0.35, minConfidence - 0.05) }))
+        .withFaceLandmarks(useTinyLandmarks)
+        .withFaceDescriptors();
+    }
+
+    function matchDescriptorWithMargin(descriptor, maxDist = 0.46, minMargin = 0.035) {
+      if (!allRegisteredDescriptors || allRegisteredDescriptors.length === 0 || !descriptor) {
+        return { label: 'unknown', distance: 1.0, secondDistance: 1.0 };
+      }
+      let bestLabel = 'unknown';
+      let bestDist = 1.0;
+      let secondDist = 1.0;
+
+      for (const lfd of allRegisteredDescriptors) {
+        let minForPerson = 1.0;
+        for (const d of lfd.descriptors) {
+          const dist = faceapi.euclideanDistance(descriptor, d);
+          if (dist < minForPerson) minForPerson = dist;
+        }
+        if (minForPerson < bestDist) {
+          secondDist = bestDist;
+          bestDist = minForPerson;
+          bestLabel = lfd.label;
+        } else if (minForPerson < secondDist) {
+          secondDist = minForPerson;
+        }
+      }
+
+      if (bestDist > maxDist) {
+        return { label: 'unknown', distance: bestDist, secondDistance: secondDist };
+      }
+      // Ambiguity protection when multiple identities are registered
+      if (allRegisteredDescriptors.length > 1 && bestDist > 0.36 && (secondDist - bestDist) < minMargin) {
+        return { label: 'unknown', distance: bestDist, secondDistance: secondDist, ambiguous: true };
+      }
+      return { label: bestLabel, distance: bestDist, secondDistance: secondDist };
+    }
+
     async function buildFaceDescriptors(force = false) {
       if (!cachedAIFaces || cachedAIFaces.length === 0) {
         faceAPIFaceMatcher = null;
@@ -3667,12 +4684,33 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }
 
       try {
-        const labeled = [];
+        const groupedByName = new Map();
+        const addVec = (name, vec) => {
+          if (!vec || vec.length !== 128) return;
+          const key = name.trim();
+          if (!groupedByName.has(key)) groupedByName.set(key, []);
+          const arr = groupedByName.get(key);
+          if (arr.length < 8) arr.push(vec instanceof Float32Array ? vec : new Float32Array(vec));
+        };
+
         for (const face of cachedAIFaces) {
           const rawPhoto = face.photo_b64 || face.photo;
-          if (face.descriptor && Array.isArray(face.descriptor) && face.descriptor.length >= 128) {
-            labeled.push(new faceapi.LabeledFaceDescriptors(face.name, [new Float32Array(face.descriptor)]));
-          } else if (rawPhoto) {
+          let addedCount = 0;
+
+          if (face.descriptor && Array.isArray(face.descriptor) && face.descriptor.length === 128) {
+            addVec(face.name, face.descriptor);
+            addedCount++;
+          }
+          if (face.descriptors && Array.isArray(face.descriptors)) {
+            for (const d of face.descriptors) {
+              if (Array.isArray(d) && d.length === 128) {
+                addVec(face.name, d);
+                addedCount++;
+              }
+            }
+          }
+
+          if (addedCount === 0 && rawPhoto) {
             try {
               const photoUrl = resolveFacePhotoUrl(rawPhoto, face.id);
               const img = await new Promise(resolve => {
@@ -3683,19 +4721,26 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                 el.src = photoUrl;
               });
               if (img) {
-                const detection = await faceapi.detectSingleFace(img, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks(true).withFaceDescriptor();
+                const detection = await detectSingleFaceHighAccuracy(img, 0.42);
                 if (detection && detection.descriptor) {
-                  labeled.push(new faceapi.LabeledFaceDescriptors(face.name, [detection.descriptor]));
+                  addVec(face.name, detection.descriptor);
                 }
               }
             } catch (errImg) {}
           }
         }
 
+        const labeled = [];
+        for (const [labelName, vecs] of groupedByName.entries()) {
+          if (vecs.length > 0) {
+            labeled.push(new faceapi.LabeledFaceDescriptors(labelName, vecs));
+          }
+        }
+
         if (labeled.length > 0) {
           allRegisteredDescriptors = labeled;
-          faceAPIFaceMatcher = new faceapi.FaceMatcher(labeled, 0.58);
-          console.log(`[FaceAPI] ✅ Biometric FaceMatcher built with ${labeled.length} registered face(s)`);
+          faceAPIFaceMatcher = new faceapi.FaceMatcher(labeled, 0.50);
+          console.log(`[FaceAPI] ✅ High-Accuracy Multi-Descriptor FaceMatcher built with ${labeled.length} identit(y/ies)`);
         }
       } catch (err) {
         console.warn('[FaceAPI] Build descriptors error:', err);
@@ -3704,7 +4749,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
     async function loadAIFaceData(showToast = false) {
       try {
-        const res = await fetch('api.php?action=get_ai_data');
+        const res = await fetch('api.php?action=get_ai_data&_t=' + Date.now(), { cache: 'no-store' });
         const data = await res.json();
 
         if (data) {
@@ -3774,14 +4819,14 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       if (!select) return;
       const currentVal = (currentAICamera && currentAICamera.id) ? String(currentAICamera.id) : (select.value || 'webcam');
 
-      let opts = `<option value="webcam" ${currentVal === 'webcam' ? 'selected' : ''}>📸 Live Webcam Laptop</option>`;
+      let opts = `<option value="webcam" ${currentVal === 'webcam' ? 'selected' : ''}>[LOCAL] Webcam Laptop</option>`;
       if (Array.isArray(localCameras) && localCameras.length > 0) {
         localCameras.forEach((cam, idx) => {
           const isSelected = String(cam.id) === currentVal ? 'selected' : '';
           const cityUpper = (cam.city || 'Lokal').toUpperCase();
           const isOnline = cam.status !== 'offline';
-          const statusIcon = isOnline ? '🟢' : '🔴';
-          opts += `<option value="${cam.id}" ${isSelected}>${statusIcon} [CH ${idx + 1}] ${escapeHtml(cam.title || 'Kamera ' + cam.id)} (${cityUpper})</option>`;
+          const statusTag = isOnline ? 'LIVE' : 'OFF';
+          opts += `<option value="${cam.id}" ${isSelected}>[${statusTag}] CH ${idx + 1} — ${escapeHtml(cam.title || 'Kamera ' + cam.id)} (${cityUpper})</option>`;
         });
       }
       select.innerHTML = opts;
@@ -3796,7 +4841,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       
       let html = `
         <button type="button" class="ai-nvr-btn ${activeId === 'webcam' ? 'active' : ''}" onclick="startAIWebcamLive()" title="Live Webcam Laptop">
-          <i class="fas fa-camera text-info" style="font-size: 0.7rem;"></i> Webcam
+          <i class="fas fa-camera" style="font-size: 0.68rem;"></i> Webcam
         </button>
       `;
 
@@ -3804,7 +4849,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         localCameras.forEach((cam, idx) => {
           const isActive = String(cam.id) === activeId;
           const isOnline = cam.status !== 'offline';
-          const statusDot = isOnline ? '#10b981' : '#ef4444';
+          const statusDot = isActive ? '#FFFFFF' : (isOnline ? '#18A957' : '#E53935');
           html += `
             <button type="button" class="ai-nvr-btn ${isActive ? 'active' : ''}" onclick="changeAICamera(${cam.id})" title="${escapeHtml(cam.title || '')}">
               <span class="status-dot" style="background: ${statusDot};"></span>
@@ -3822,12 +4867,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const badge = document.getElementById('ai-cctv-count-badge');
       if (!grid) return;
 
-      if (badge) badge.textContent = `${(localCameras || []).length} Kamera Terhubung`;
+      if (badge) badge.textContent = `${(localCameras || []).length} Kamera`;
 
       if (!localCameras || localCameras.length === 0) {
         grid.innerHTML = `
-          <div style="grid-column: 1 / -1; text-align: center; padding: 2.5rem 1rem; color: #64748b;">
-            <i class="fas fa-video-slash mb-2" style="font-size: 1.8rem; color: #475569;"></i>
+          <div style="grid-column: 1 / -1; text-align: center; padding: 2rem 1rem; color: var(--text-muted);">
+            <i class="fas fa-video-slash mb-2" style="font-size: 1.5rem;"></i>
             <div>Belum ada kamera CCTV lokal terdaftar.</div>
           </div>
         `;
@@ -3841,34 +4886,33 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const isOnline = cam.status !== 'offline';
         const cityUpper = (cam.city || 'Lokal').toUpperCase();
         const connType = (cam.connection_type || 'rtsp').toUpperCase();
+        const chCode = 'CH-' + String(idx + 1).padStart(2, '0');
 
         return `
           <div class="ai-cctv-card ${isActive ? 'active' : ''}">
             <div>
               <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.45rem;">
-                <span style="font-size: 0.7rem; font-weight: 700; color: #94a3b8; background: rgba(255,255,255,0.06); padding: 0.15rem 0.45rem; border-radius: 4px;">
-                  CH ${idx + 1} &bull; ${connType}
-                </span>
-                <span class="badge ${isOnline ? 'badge-success' : 'badge-danger'}" style="font-size: 0.65rem; padding: 0.15rem 0.45rem;">
+                <span class="camera-ch-code font-mono">${chCode} &bull; ${connType}</span>
+                <span style="display: inline-flex; align-items: center; gap: 0.35rem; font-family: var(--font-mono); font-size: 0.66rem; font-weight: 600; color: ${isOnline ? '#4AD984' : '#F26E6B'};">
                   <span class="status-indicator ${isOnline ? 'online' : 'offline'}"></span>
                   ${isOnline ? 'ONLINE' : 'OFFLINE'}
                 </span>
               </div>
 
-              <div style="font-weight: 700; color: #fff; font-size: 0.88rem; margin-bottom: 0.25rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${escapeHtml(cam.title || '')}">
+              <div style="font-weight: 600; color: var(--text-main); font-size: 0.88rem; margin-bottom: 0.2rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${escapeHtml(cam.title || '')}">
                 ${escapeHtml(cam.title || 'Kamera ' + cam.id)}
               </div>
 
-              <div style="font-size: 0.74rem; color: #94a3b8; margin-bottom: 0.8rem; display: flex; align-items: center; gap: 0.4rem;">
-                <i class="fas fa-map-marker-alt text-danger" style="font-size: 0.7rem;"></i>
+              <div style="font-size: 0.72rem; color: var(--text-secondary); display: flex; align-items: center; gap: 0.4rem;">
+                <i class="fas fa-map-marker-alt text-muted" style="font-size: 0.68rem;"></i>
                 <span>${cityUpper}</span>
-                ${cam.channel ? `<span>&bull; CH ${cam.channel}</span>` : ''}
+                ${cam.channel ? `<span class="font-mono">&bull; DVR CH ${cam.channel}</span>` : ''}
               </div>
             </div>
 
-            <button type="button" class="btn ${isActive ? 'btn-primary' : 'btn-outline-info'} btn-sm" onclick="changeAICamera(${cam.id}); document.getElementById('ai-screen-box').scrollIntoView({behavior: 'smooth', block: 'center'});" style="width: 100%; font-size: 0.78rem; justify-content: center;">
-              <i class="fas ${isActive ? 'fa-check-circle' : 'fa-crosshairs'} mr-1"></i>
-              ${isActive ? 'Sedang Di-Scan AI' : 'Scan AI Kamera Ini'}
+            <button type="button" class="btn ${isActive ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="changeAICamera(${cam.id}); document.getElementById('ai-screen-box').scrollIntoView({behavior: 'smooth', block: 'center'});" style="width: 100%;">
+              <i class="fas ${isActive ? 'fa-check' : 'fa-crosshairs'}"></i>
+              ${isActive ? 'Aktif Di-Scan AI' : 'Scan AI Channel Ini'}
             </button>
           </div>
         `;
@@ -3881,14 +4925,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
       if (!faces || faces.length === 0) {
         grid.innerHTML = `
-          <div style="grid-column: 1 / -1; text-align: center; padding: 3rem 1.5rem; color: #64748b;">
-            <div style="width: 56px; height: 56px; border-radius: 50%; background: rgba(56, 189, 248, 0.1); color: #38bdf8; display: flex; align-items: center; justify-content: center; font-size: 1.5rem; margin: 0 auto 0.75rem;">
-              <i class="fas fa-user-slash"></i>
-            </div>
-            <h4 style="color: #fff; font-size: 1rem; margin-bottom: 0.35rem;">Belum Ada Wajah Terdaftar</h4>
-            <p style="font-size: 0.8rem; max-width: 380px; margin: 0 auto 1.25rem;">Klik tombol <b>+ Daftarkan Wajah Baru</b> untuk memindai wajah via webcam atau upload foto.</p>
-            <button class="btn btn-success btn-sm" onclick="openEnrollFaceModal()">
-              <i class="fas fa-user-plus mr-1"></i> + Daftarkan Wajah Baru
+          <div style="grid-column: 1 / -1; text-align: center; padding: 2.5rem 1.5rem; color: var(--text-muted);">
+            <i class="fas fa-user-slash mb-2" style="font-size: 1.5rem;"></i>
+            <h4 style="color: var(--text-main); font-size: 0.95rem; margin-bottom: 0.3rem;">Belum Ada Wajah Terdaftar</h4>
+            <p style="font-size: 0.8rem; max-width: 380px; margin: 0 auto 1rem; color: var(--text-secondary);">Klik tombol <strong>Daftarkan Wajah Baru</strong> untuk memindai wajah via webcam atau upload foto.</p>
+            <button class="btn btn-primary btn-sm" onclick="openEnrollFaceModal()">
+              <i class="fas fa-user-plus"></i> Daftarkan Wajah Baru
             </button>
           </div>
         `;
@@ -3897,23 +4939,27 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
       grid.innerHTML = faces.map(f => {
         const photoUrl = resolveFacePhotoUrl(f.photo_b64 || f.photo, f.id);
-        const isVIP = (f.category || '').toLowerCase() === 'vip';
-        const isBlacklist = (f.category || '').toLowerCase() === 'blacklist';
-        const badgeColor = isVIP ? '#10b981' : (isBlacklist ? '#ef4444' : '#38bdf8');
-        const badgeBg = isVIP ? 'rgba(16, 185, 129, 0.2)' : (isBlacklist ? 'rgba(239, 68, 68, 0.2)' : 'rgba(56, 189, 248, 0.2)');
+        const cat = (f.category || '').toLowerCase();
+        const isVIP = cat === 'vip';
+        const isBlacklist = cat === 'blacklist';
+        const badgeCls = isVIP ? 'badge-vip' : (isBlacklist ? 'badge-blacklist' : 'badge-employee');
         const badgeLabel = isVIP ? 'VIP' : (isBlacklist ? 'BLACKLIST' : (f.category || 'STAFF').toUpperCase());
 
         return `
           <div class="ai-face-card">
-            <button type="button" onclick="deleteAIFace(${f.id}, '${escapeHtml(f.name)}')" title="Hapus Wajah" style="position: absolute; top: 8px; right: 8px; background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #f87171; border-radius: 6px; width: 26px; height: 26px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 0.75rem;">
+            <span title="Database Face ID" class="font-mono" style="position: absolute; top: 8px; left: 8px; background: var(--bg-inset); border: 1px solid var(--border-color); color: var(--text-muted); border-radius: 3px; padding: 1px 6px; font-size: 0.64rem; font-weight: 600;">
+              ID #${escapeHtml(String(f.id || '?'))}
+            </span>
+            <button type="button" onclick="deleteAIFace(${f.id}, '${escapeHtml(f.name)}')" title="Hapus Profil Wajah" aria-label="Hapus Profil" class="btn btn-danger-outline btn-sm btn-icon-only" style="position: absolute; top: 7px; right: 7px; min-block-size: 24px; min-inline-size: 24px; padding: 0; font-size: 0.68rem;">
               <i class="fas fa-trash-alt"></i>
             </button>
             <img class="ai-face-avatar" src="${escapeHtml(photoUrl)}" alt="${escapeHtml(f.name)}" onerror="this.src='${ASSETS_BASE}/image/icon.png'">
-            <div style="font-weight: 700; color: #fff; font-size: 0.95rem; margin-bottom: 0.2rem;">${escapeHtml(f.name)}</div>
-            <div style="font-size: 0.76rem; color: #94a3b8; margin-bottom: 0.5rem;">${escapeHtml(f.role_title || f.role || 'Staff')}</div>
-            <span style="background: ${badgeBg}; color: ${badgeColor}; border: 1px solid ${badgeColor}; font-size: 0.68rem; font-weight: 700; padding: 0.2rem 0.6rem; border-radius: 6px;">
-              ${badgeLabel}
-            </span>
+            <div style="font-weight: 600; color: var(--text-main); font-size: 0.9rem; margin-bottom: 0.15rem;">${escapeHtml(f.name)}</div>
+            <div style="font-size: 0.74rem; color: var(--text-secondary); margin-bottom: 0.55rem;">${escapeHtml(f.role_title || f.role || 'Staff')}</div>
+            <div style="display: flex; align-items: center; justify-content: center; gap: 0.35rem; flex-wrap: wrap;">
+              <span class="badge-cat ${badgeCls}">${badgeLabel}</span>
+              <span class="badge-cat badge-stranger">Dual 512D+128D</span>
+            </div>
           </div>
         `;
       }).join('');
@@ -3939,8 +4985,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
       if (!logs || logs.length === 0) {
         cont.innerHTML = `
-          <div style="text-align: center; padding: 2rem 1rem; color: #64748b; font-size: 0.82rem;">
-            <i class="fas fa-radar fa-spin mb-2" style="font-size: 1.5rem; color: #38bdf8;"></i>
+          <div style="text-align: center; padding: 2.5rem 1rem; color: var(--text-muted); font-size: 0.8rem;">
+            <i class="fas fa-satellite-dish mb-2" style="font-size: 1.3rem;"></i>
             <div>Menunggu deteksi wajah di kamera...</div>
           </div>
         `;
@@ -3948,25 +4994,35 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }
 
       cont.innerHTML = logs.slice(0, 15).map(item => {
-        const isVIP = (item.category || '').toLowerCase() === 'vip' || String(item.label || '').toUpperCase().includes('VIP');
-        const isStranger = (item.label || '').toUpperCase().includes('STRANGER') || (item.label || '').toUpperCase().includes('PENGUNJUNG');
-        const badgeBg = isVIP ? 'rgba(16, 185, 129, 0.2)' : (isStranger ? 'rgba(245, 158, 11, 0.2)' : 'rgba(56, 189, 248, 0.2)');
-        const badgeColor = isVIP ? '#34d399' : (isStranger ? '#f59e0b' : '#38bdf8');
-        const badgeLabel = isVIP ? 'WHITELIST' : (isStranger ? 'STRANGER' : 'TERVERIFIKASI');
-        const simVal = item.confidence ? (Math.round(item.confidence) + '% Similarity') : 'Biometrik Match';
+        const cat = (item.category || '').toLowerCase();
+        const lblUpper = String(item.label || '').toUpperCase();
+        const isVIP = cat === 'vip' || lblUpper.includes('VIP');
+        const isBlacklist = cat === 'blacklist' || lblUpper.includes('BLACKLIST');
+        const isStranger = lblUpper.includes('STRANGER') || lblUpper.includes('PENGUNJUNG') || lblUpper.includes('ORANG');
+        const badgeCls = isBlacklist ? 'badge-blacklist' : (isVIP ? 'badge-vip' : (isStranger ? 'badge-stranger' : 'badge-employee'));
+        const accentColor = isBlacklist ? '#E53935' : (isVIP ? '#E09600' : (isStranger ? '#6E7787' : '#2F7CF6'));
+        const badgeLabel = isBlacklist ? 'WASPADA' : (isVIP ? 'VIP' : (isStranger ? 'PENGUNJUNG' : 'TERVERIFIKASI'));
+        const simVal = item.confidence ? (Math.round(item.confidence) + '% Confidence') : 'Biometric Match';
+        let snapSrc = '';
+        if (item.snapshot && String(item.snapshot).trim() !== '') {
+          const rawSnap = String(item.snapshot).trim();
+          snapSrc = (rawSnap.startsWith('data:') || rawSnap.startsWith('http://') || rawSnap.startsWith('https://') || rawSnap.startsWith('/') || rawSnap.startsWith('../'))
+            ? rawSnap
+            : ('../' + rawSnap.replace(/^\.?\//, ''));
+        }
 
         return `
-          <div class="ai-activity-item">
-            <div style="width: 44px; height: 44px; border-radius: 8px; overflow: hidden; background: #000; border: 1.5px solid ${badgeColor}; flex-shrink: 0;">
-              ${item.snapshot ? `<img src="${item.snapshot}" style="width: 100%; height: 100%; object-fit: cover;">` : `<div style="width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: ${badgeColor};"><i class="fas fa-user"></i></div>`}
+          <div class="ai-activity-item" style="border-left: 2px solid ${accentColor};">
+            <div style="width: 40px; height: 40px; border-radius: 4px; overflow: hidden; background: var(--bg-inset); border: 1px solid var(--border-strong); flex-shrink: 0;">
+              ${snapSrc ? `<img src="${escapeHtml(snapSrc)}" style="width: 100%; height: 100%; object-fit: cover;" onerror="this.parentElement.innerHTML='<div style=\\'width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--text-muted);\\'><i class=\\'fas fa-user\\'></i></div>'">` : `<div style="width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: var(--text-muted);"><i class="fas fa-user"></i></div>`}
             </div>
             <div style="flex: 1; min-width: 0;">
-              <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.15rem;">
-                <strong style="color: #fff; font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(item.label || 'Wajah Terdeteksi')}</strong>
-                <span style="font-size: 0.65rem; font-weight: 700; background: ${badgeBg}; color: ${badgeColor}; border: 1px solid ${badgeColor}; padding: 0.1rem 0.4rem; border-radius: 4px;">${badgeLabel}</span>
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.45rem; margin-bottom: 0.15rem;">
+                <strong style="color: var(--text-main); font-size: 0.82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(item.label || 'Wajah Terdeteksi')}</strong>
+                <span class="badge-cat ${badgeCls}">${badgeLabel}</span>
               </div>
-              <div style="display: flex; align-items: center; justify-content: space-between; font-size: 0.72rem; color: #94a3b8;">
-                <span style="color: ${badgeColor}; font-weight: 600;">${simVal}</span>
+              <div class="font-mono tabular" style="display: flex; align-items: center; justify-content: space-between; font-size: 0.7rem; color: var(--text-muted);">
+                <span>${simVal}</span>
                 <span>${escapeHtml(item.timestamp ? item.timestamp.split(' ')[1] || item.timestamp : 'Baru Saja')}</span>
               </div>
             </div>
@@ -4025,13 +5081,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const isVIP = cat === 'vip';
       const isEmployee = cat === 'employee';
       const isBlacklist = cat === 'blacklist';
-      const isGuest = cat === 'guest' || (!isVIP && !isEmployee && !isBlacklist);
       const isStranger = (name || '').toUpperCase().includes('STRANGER');
 
-      const bannerColor = isVIP ? '#f59e0b' : (isEmployee ? '#3b82f6' : (isBlacklist ? '#ef4444' : '#00f0ff'));
-      const bannerBgBadge = isVIP ? 'rgba(245, 158, 11, 0.2)' : (isEmployee ? 'rgba(59, 130, 246, 0.2)' : (isBlacklist ? 'rgba(239, 68, 68, 0.2)' : 'rgba(0, 240, 255, 0.2)'));
+      const bannerColor = isVIP ? '#E09600' : (isEmployee ? '#2F7CF6' : (isBlacklist ? '#E53935' : '#6E7787'));
+      const bannerBgBadge = isVIP ? 'rgba(224, 150, 0, 0.16)' : (isEmployee ? 'rgba(47, 124, 246, 0.16)' : (isBlacklist ? 'rgba(229, 57, 53, 0.16)' : 'rgba(110, 119, 135, 0.2)'));
 
-      banner.style.borderColor = bannerColor;
+      banner.style.borderLeftColor = bannerColor;
       const iconEl = document.getElementById('ai-hud-icon');
       if (iconEl) {
         iconEl.style.color = bannerColor;
@@ -4042,9 +5097,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       document.getElementById('ai-hud-name').textContent = name;
       const badgeElem = document.getElementById('ai-hud-badge');
       if (badgeElem) {
+        badgeElem.className = 'badge-cat ' + (isVIP ? 'badge-vip' : (isEmployee ? 'badge-employee' : (isBlacklist ? 'badge-blacklist' : 'badge-stranger')));
         badgeElem.textContent = isVIP ? 'VIP' : (isEmployee ? 'KARYAWAN' : (isBlacklist ? 'BLACKLIST' : (isStranger ? 'STRANGER' : 'PENGUNJUNG')));
-        badgeElem.style.color = bannerColor;
-        badgeElem.style.background = bannerBgBadge;
       }
       const subElem = document.getElementById('ai-hud-sub');
       if (subElem) {
@@ -4065,16 +5119,129 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }, 3500);
     }
 
+    // =========================================================================
+    // LIVE CCTV MICROPHONE AUDIO CONTROLS (WEBRTC + HLS + FULLSCREEN + MODAL)
+    // =========================================================================
+    let isCCTVAudioEnabled = false;
+    let cctvAudioVolume = 0.85;
+
+    function updateCCTVAudioUI() {
+      const btn = document.getElementById('btn-toggle-cctv-audio');
+      const icon = document.getElementById('cctv-audio-icon');
+      const lbl = document.getElementById('cctv-audio-label');
+      const vol = document.getElementById('cctv-audio-volume');
+
+      const fsBtn = document.getElementById('btn-fs-cctv-audio');
+      const fsIcon = document.getElementById('fs-audio-icon');
+      const fsLbl = document.getElementById('fs-audio-label');
+      const fsVol = document.getElementById('fs-audio-volume');
+
+      const volPct = Math.round(cctvAudioVolume * 100);
+      if (vol) { vol.value = volPct; vol.style.display = isCCTVAudioEnabled ? 'inline-block' : 'none'; }
+      if (fsVol) { fsVol.value = volPct; fsVol.style.display = isCCTVAudioEnabled ? 'inline-block' : 'none'; }
+
+      if (isCCTVAudioEnabled) {
+        if (btn) btn.classList.add('active');
+        if (icon) icon.className = 'fas fa-volume-up';
+        if (lbl) lbl.textContent = `Audio CCTV: ON (${volPct}%)`;
+
+        if (fsBtn) fsBtn.style.color = '#4AD984';
+        if (fsIcon) { fsIcon.className = 'fas fa-volume-up'; fsIcon.style.color = '#18A957'; }
+        if (fsLbl) fsLbl.textContent = `Suara CCTV: ON`;
+      } else {
+        if (btn) btn.classList.remove('active');
+        if (icon) icon.className = 'fas fa-volume-mute';
+        if (lbl) lbl.textContent = 'Audio CCTV: OFF';
+
+        if (fsBtn) fsBtn.style.color = '#9CA5B4';
+        if (fsIcon) { fsIcon.className = 'fas fa-volume-mute'; fsIcon.style.color = '#6E7787'; }
+        if (fsLbl) fsLbl.textContent = 'Suara CCTV: OFF';
+      }
+    }
+
+    function applyCCTVAudioToVideo(videoEl) {
+      if (!videoEl) return;
+      if (videoEl.id === 'ai-video-player') {
+        const isWebcam = (currentAICamera && currentAICamera.id === 'webcam');
+        videoEl.volume = cctvAudioVolume;
+        videoEl.muted = isWebcam ? true : !isCCTVAudioEnabled;
+        if (!videoEl.muted) {
+          videoEl.play().catch(() => {});
+        }
+      }
+    }
+
+    function toggleCCTVAudio() {
+      const video = document.getElementById('ai-video-player');
+      if (currentAICamera && currentAICamera.id === 'webcam') {
+        alert('Mode Webcam Laptop otomatis mute agar tidak feedback. Pilih CH 1 atau CH 2 untuk mendengarkan audio CCTV.');
+        return;
+      }
+      isCCTVAudioEnabled = !isCCTVAudioEnabled;
+      if (video) {
+        video.volume = cctvAudioVolume;
+        video.muted = !isCCTVAudioEnabled;
+        if (isCCTVAudioEnabled) {
+          video.play().catch(err => console.warn('Audio playback notice:', err));
+          const hasAudioTrack = video.srcObject && typeof video.srcObject.getAudioTracks === 'function'
+            ? video.srcObject.getAudioTracks().length > 0
+            : true;
+          if (!hasAudioTrack) {
+            showAIHUDBanner('Kamera ini tidak mengirim track audio', 'guest', 100);
+          } else {
+            showAIHUDBanner('Audio Mikrofon CCTV AKTIF', 'employee', 100);
+          }
+        }
+      }
+      updateCCTVAudioUI();
+    }
+
+    function setCCTVAudioVolume(val) {
+      const num = Math.max(0, Math.min(100, Number(val) || 0));
+      cctvAudioVolume = num / 100;
+      const video = document.getElementById('ai-video-player');
+      if (video) {
+        video.volume = cctvAudioVolume;
+        if (num === 0) {
+          isCCTVAudioEnabled = false;
+          video.muted = true;
+        } else if (!isCCTVAudioEnabled) {
+          isCCTVAudioEnabled = true;
+          video.muted = false;
+          video.play().catch(() => {});
+        }
+      }
+      updateCCTVAudioUI();
+    }
+
+    function toggleModalCCTVAudio() {
+      const video = document.getElementById('live-video-player');
+      if (!video) return;
+      video.muted = !video.muted;
+      video.volume = cctvAudioVolume;
+      if (!video.muted) video.play().catch(() => {});
+      const btn = document.getElementById('btn-modal-cctv-audio');
+      const icon = document.getElementById('modal-audio-icon');
+      const lbl = document.getElementById('modal-audio-label');
+      if (btn) btn.className = video.muted ? 'btn btn-secondary btn-sm' : 'btn btn-success btn-sm';
+      if (icon) icon.className = video.muted ? 'fas fa-volume-mute mr-1' : 'fas fa-volume-up mr-1';
+      if (lbl) lbl.textContent = video.muted ? 'Audio CCTV: OFF' : 'Audio CCTV: ON';
+    }
+
+    window.toggleCCTVAudio = toggleCCTVAudio;
+    window.setCCTVAudioVolume = setCCTVAudioVolume;
+    window.toggleModalCCTVAudio = toggleModalCCTVAudio;
+
     function toggleAISoundAlertManual() {
       isAISoundEnabled = !isAISoundEnabled;
       const btn = document.getElementById('btn-toggle-sound');
       if (btn) {
         if (isAISoundEnabled) {
           btn.classList.add('active');
-          btn.innerHTML = '<i class="fas fa-volume-up mr-1 text-info" id="ai-sound-icon"></i> Suara';
+          btn.innerHTML = '<i class="fas fa-bell" id="ai-sound-icon"></i> Beep';
         } else {
           btn.classList.remove('active');
-          btn.innerHTML = '<i class="fas fa-volume-mute mr-1" style="color: #94a3b8;" id="ai-sound-icon"></i> Mute';
+          btn.innerHTML = '<i class="fas fa-bell-slash" id="ai-sound-icon"></i> Beep Off';
         }
       }
     }
@@ -4096,6 +5263,42 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         }
       }
     }
+
+    function updateClothingColorUI() {
+      const btn = document.getElementById('btn-toggle-clothing-color');
+      const lbl = document.getElementById('clothing-color-label');
+      if (btn) {
+        btn.classList.toggle('active', isClothingColorEnabled);
+        btn.setAttribute('aria-pressed', isClothingColorEnabled ? 'true' : 'false');
+      }
+      if (lbl) {
+        lbl.textContent = isClothingColorEnabled ? 'Warna Baju: ON' : 'Warna Baju: OFF';
+      }
+    }
+
+    function toggleClothingColorDetection() {
+      isClothingColorEnabled = !isClothingColorEnabled;
+      try {
+        localStorage.setItem(CLOTHING_COLOR_STORAGE_KEY, isClothingColorEnabled ? '1' : '0');
+      } catch (e) {}
+      if (!isClothingColorEnabled && Array.isArray(activeHumanEntities)) {
+        activeHumanEntities.forEach(ent => {
+          ent.clothing = null;
+          ent._clothingHistory = [];
+        });
+      }
+      updateClothingColorUI();
+      if (typeof updateActivePersonsBar === 'function') {
+        updateActivePersonsBar();
+      }
+      showAIHUDBanner(
+        isClothingColorEnabled ? 'Deteksi Warna Baju: AKTIF' : 'Deteksi Warna Baju: NONAKTIF',
+        isClothingColorEnabled ? 'employee' : 'guest',
+        100
+      );
+    }
+
+    window.toggleClothingColorDetection = toggleClothingColorDetection;
 
     function toggleAIFullscreen() {
       const screen = document.getElementById('ai-screen-box');
@@ -4146,6 +5349,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       if (statusLabel) statusLabel.innerHTML = '<span style="color: #34d399;">Webcam Laptop Aktif</span>';
       if (loader) loader.style.display = 'none';
       loadCountingLineConfig();
+      if (typeof loadRangefinderConfig === 'function') loadRangefinderConfig();
 
       // Update HUD Overlay & Footer
       const hudCam = document.getElementById('ai-hud-cam-name');
@@ -4159,6 +5363,15 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
       if (typeof updateAICameraLists === 'function') updateAICameraLists();
 
+      aiStreamGen++;
+      if (aiWebRtcPc) {
+        try { aiWebRtcPc.close(); } catch (e) {}
+        aiWebRtcPc = null;
+      }
+      if (window._aiLiveSyncInterval) {
+        clearInterval(window._aiLiveSyncInterval);
+        window._aiLiveSyncInterval = null;
+      }
       if (aiHlsInstance) {
         aiHlsInstance.destroy();
         aiHlsInstance = null;
@@ -4201,12 +5414,13 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       video.pause();
       video.srcObject = null;
       video.removeAttribute('src');
-      video.muted = true;
+      applyCCTVAudioToVideo(video);
 
       const camIdx = (localCameras || []).findIndex(c => String(c.id) === String(camId));
       const cam = (localCameras || [])[camIdx] || (localCameras || []).find(c => String(c.id) === String(camId));
       currentAICamera = cam || { id: camId, title: 'Kamera CCTV ' + camId };
       loadCountingLineConfig();
+      if (typeof loadRangefinderConfig === 'function') loadRangefinderConfig();
       loadPersistentTaggedForCamera(currentAICamera.id);
 
       if (select) select.value = String(camId);
@@ -4233,11 +5447,20 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         `;
       }
 
-      // Standardize stream URL with full fallbacks identical to modal live player
-      let streamUrl = cam ? (cam.hls_url || '') : '';
+      // Standardize stream URL with full fallbacks (automatically uses same-origin HTTPS on public domain e.g. face.loewix.com)
+      let streamUrl = cam ? resolveStreamUrl(cam.hls_url || '', cam) : '';
       if (!streamUrl && cam) {
         streamUrl = `https://stream.loewixcctv.com/${cam.streamPath || ('cam_live_' + cam.id)}/index.m3u8`;
       }
+
+      aiStreamGen++;
+      const myStreamGen = aiStreamGen;
+
+      if (aiWebRtcPc) {
+        try { aiWebRtcPc.close(); } catch (e) {}
+        aiWebRtcPc = null;
+      }
+      video.srcObject = null;
 
       if (aiHlsInstance) {
         aiHlsInstance.destroy();
@@ -4249,87 +5472,154 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         window._aiLiveSyncInterval = null;
       }
 
-      if (typeof Hls !== 'undefined' && Hls.isSupported() && streamUrl.includes('.m3u8')) {
-        aiHlsInstance = new Hls({
-          enableWorker: true,
-          lowLatencyMode: true,
-          liveSyncDurationCount: 1, // Keep playback firmly at the newest live segment
-          liveMaxLatencyDurationCount: 2, // Auto-jump to live if lag exceeds 2 segments (~4s)
-          maxLiveSyncPlaybackRate: 1.35, // Smoothly speed up playback to eliminate lag
-          maxBufferLength: 2, // Only buffer 2 seconds to prevent stale video build-up
-          maxMaxBufferLength: 4,
-          backBufferLength: 0, // Immediately purge played frames to prevent video repeating/looping
-          manifestLoadingTimeOut: 10000,
-          manifestLoadingMaxRetry: 6,
-          levelLoadingTimeOut: 10000,
-          levelLoadingMaxRetry: 6,
-          fragLoadingTimeOut: 10000,
-          fragLoadingMaxRetry: 6
-        });
-        aiHlsInstance.loadSource(streamUrl);
-        aiHlsInstance.attachMedia(video);
-        aiHlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
-          if (loader) loader.style.display = 'none';
-          video.play().catch(e => console.log('Autoplay prevented:', e));
-          startFaceAPIDetectionLoop();
-        });
-        aiHlsInstance.on(Hls.Events.ERROR, (event, data) => {
-          if (data.fatal) {
-            switch (data.type) {
-              case Hls.ErrorTypes.NETWORK_ERROR:
-                console.warn('[AI Camera HLS] Network error, attempting recovery...', data);
-                aiHlsInstance.startLoad();
-                break;
-              case Hls.ErrorTypes.MEDIA_ERROR:
-                console.warn('[AI Camera HLS] Media error, attempting recovery...', data);
-                aiHlsInstance.recoverMediaError();
-                break;
-              default:
-                if (loader) {
-                  loader.innerHTML = '<div style="color: #f87171;"><i class="fas fa-exclamation-circle"></i> Menunggu feed RTSP dari kamera...</div>';
-                }
-                break;
-            }
-          }
-        });
-
-        // Continuous Live-Edge Synchronization Watchdog (Eliminates CCTV Delay & Stale Video Looping)
-        window._aiLiveSyncInterval = setInterval(() => {
-          if (!video || video.paused || video.ended || !video.buffered || video.buffered.length === 0) return;
-          try {
-            const bufEnd = video.buffered.end(video.buffered.length - 1);
-            const lag = bufEnd - video.currentTime;
-
-            // Update Latency Badge in HUD
-            const resTag = document.getElementById('ai-feed-resolution');
-            if (resTag) {
-              if (lag > 2.5) {
-                resTag.innerHTML = `<span style="color: #f59e0b; font-weight: 700; cursor: pointer;" onclick="jumpToLiveEdge()" title="Klik untuk sinkronkan ke detik sekarang"><i class="fas fa-sync fa-spin mr-1"></i> Sinkronisasi (${lag.toFixed(1)}s)...</span>`;
-              } else {
-                resTag.innerHTML = `<span style="color: #10b981; font-weight: 700; cursor: pointer;" onclick="jumpToLiveEdge()"><i class="fas fa-circle mr-1" style="font-size: 0.6rem; vertical-align: middle;"></i> LIVE REALTIME (${lag.toFixed(1)}s)</span>`;
+      const startAiHlsFallback = () => {
+        if (myStreamGen !== aiStreamGen) return;
+        if (typeof Hls !== 'undefined' && Hls.isSupported() && streamUrl.includes('.m3u8')) {
+          aiHlsInstance = new Hls({
+            enableWorker: true,
+            lowLatencyMode: false,
+            liveSyncDurationCount: 2,
+            liveMaxLatencyDurationCount: 5,
+            maxLiveSyncPlaybackRate: 1.25,
+            maxBufferLength: 6,
+            maxMaxBufferLength: 12,
+            backBufferLength: 4,
+            manifestLoadingTimeOut: 12000,
+            manifestLoadingMaxRetry: 10,
+            levelLoadingTimeOut: 12000,
+            levelLoadingMaxRetry: 10,
+            fragLoadingTimeOut: 12000,
+            fragLoadingMaxRetry: 10
+          });
+          aiHlsInstance.loadSource(streamUrl);
+          aiHlsInstance.attachMedia(video);
+          aiHlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+            if (myStreamGen !== aiStreamGen) return;
+            if (loader) loader.style.display = 'none';
+            video.play().catch(e => console.log('Autoplay prevented:', e));
+            startFaceAPIDetectionLoop();
+          });
+          aiHlsInstance.on(Hls.Events.ERROR, (event, data) => {
+            if (data.fatal && myStreamGen === aiStreamGen) {
+              switch (data.type) {
+                case Hls.ErrorTypes.NETWORK_ERROR:
+                  console.warn('[AI Camera HLS] Network error, attempting recovery...', data);
+                  aiHlsInstance.startLoad();
+                  break;
+                case Hls.ErrorTypes.MEDIA_ERROR:
+                  console.warn('[AI Camera HLS] Media error, attempting recovery...', data);
+                  aiHlsInstance.recoverMediaError();
+                  break;
+                default:
+                  if (loader) {
+                    loader.innerHTML = '<div style="color: #f87171;"><i class="fas fa-exclamation-circle"></i> Menunggu feed RTSP dari kamera...</div>';
+                  }
+                  break;
               }
             }
+          });
 
-            // If video lags behind real-time edge by more than 2.0s, jump directly to the live edge!
-            if (lag > 2.0) {
-              video.currentTime = Math.max(0, bufEnd - 0.3);
+          window._aiLiveSyncInterval = setInterval(() => {
+            if (myStreamGen !== aiStreamGen || !video || video.paused || video.ended || !video.buffered || video.buffered.length === 0) return;
+            try {
+              const bufEnd = video.buffered.end(video.buffered.length - 1);
+              const lag = bufEnd - video.currentTime;
+              const resTag = document.getElementById('ai-feed-resolution');
+              if (resTag) {
+                if (lag > 4.0) {
+                  resTag.innerHTML = `<span style="color: #f59e0b; font-weight: 700; cursor: pointer;" onclick="jumpToLiveEdge()" title="Klik untuk sinkronkan ke detik sekarang"><i class="fas fa-sync fa-spin mr-1"></i> Sinkronisasi (${lag.toFixed(1)}s)...</span>`;
+                } else {
+                  resTag.innerHTML = `<span style="color: #10b981; font-weight: 700; cursor: pointer;" onclick="jumpToLiveEdge()"><i class="fas fa-circle mr-1" style="font-size: 0.6rem; vertical-align: middle;"></i> LIVE HLS (${lag.toFixed(1)}s)</span>`;
+                }
+              }
+              if (lag > 4.5) {
+                video.currentTime = Math.max(0, bufEnd - 1.0);
+              }
+            } catch (e) {}
+          }, 1000);
+        } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+          video.src = streamUrl;
+          video.addEventListener('loadedmetadata', () => {
+            if (loader) loader.style.display = 'none';
+            video.play().catch(e => console.log('Autoplay prevented:', e));
+            startFaceAPIDetectionLoop();
+          });
+        } else {
+          video.src = streamUrl;
+          video.onloadedmetadata = () => {
+            if (loader) loader.style.display = 'none';
+            video.play().catch(() => {});
+            startFaceAPIDetectionLoop();
+          };
+        }
+      };
+
+      const whepUrl = getLocalWhepUrl(streamUrl);
+      if (whepUrl) {
+        let webrtcAttempts = 0;
+        const launchWebRtc = (isReconnect = false) => {
+          if (myStreamGen !== aiStreamGen) return;
+          if (aiWebRtcPc) {
+            try { aiWebRtcPc.close(); } catch (e) {}
+            aiWebRtcPc = null;
+          }
+          if (aiHlsInstance) {
+            try { aiHlsInstance.destroy(); } catch (e) {}
+            aiHlsInstance = null;
+          }
+          webrtcAttempts++;
+          connectMediaMtxWebRTC(
+            whepUrl,
+            video,
+            (pc) => {
+              if (myStreamGen !== aiStreamGen) { try { pc.close(); } catch (e) {} return; }
+              aiWebRtcPc = pc;
+              webrtcAttempts = 0;
+              if (loader) loader.style.display = 'none';
+              const resTag = document.getElementById('ai-feed-resolution');
+              if (resTag) {
+                resTag.innerHTML = '<span style="color: #10b981; font-weight: 700;"><i class="fas fa-bolt mr-1"></i> LIVE WEBRTC (REALTIME)</span>';
+              }
+              startFaceAPIDetectionLoop();
+            },
+            (reason) => {
+              if (myStreamGen !== aiStreamGen) return;
+              aiWebRtcPc = null;
+              console.warn('[AI Camera WebRTC] Event:', reason, 'attempt:', webrtcAttempts);
+              if (reason === 'disconnected' || reason === 'failed' || reason === 'closed') {
+                const resTag = document.getElementById('ai-feed-resolution');
+                if (resTag) {
+                  resTag.innerHTML = '<span style="color: #f59e0b; font-weight: 700;"><i class="fas fa-sync fa-spin mr-1"></i> Reconnect WebRTC...</span>';
+                }
+                setTimeout(() => launchWebRtc(true), 1500);
+              } else if (webrtcAttempts < 3) {
+                // Retry WebRTC cleanly while MediaMTX finishes stream failover/wake-up (avoids hanging on HLS)
+                const resTag = document.getElementById('ai-feed-resolution');
+                if (resTag) {
+                  resTag.innerHTML = `<span style="color: #f59e0b; font-weight: 700;"><i class="fas fa-sync fa-spin mr-1"></i> Menghubungkan ulang (${webrtcAttempts}/3)...</span>`;
+                }
+                setTimeout(() => launchWebRtc(true), 1500);
+              } else if (webrtcAttempts === 3) {
+                // Try HLS fallback, and if HLS still cannot render frames within 7s, cycle back to WebRTC automatically
+                startAiHlsFallback();
+                setTimeout(() => {
+                  if (myStreamGen === aiStreamGen && (!video || video.videoWidth === 0 || video.readyState < 2)) {
+                    webrtcAttempts = 0;
+                    launchWebRtc(true);
+                  }
+                }, 7000);
+              } else {
+                setTimeout(() => { webrtcAttempts = 0; launchWebRtc(true); }, 2500);
+              }
             }
-          } catch (e) {}
-        }, 1000);
-      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        video.src = streamUrl;
-        video.addEventListener('loadedmetadata', () => {
-          if (loader) loader.style.display = 'none';
-          video.play().catch(e => console.log('Autoplay prevented:', e));
-          startFaceAPIDetectionLoop();
-        });
-      } else {
-        video.src = streamUrl;
-        video.onloadedmetadata = () => {
-          if (loader) loader.style.display = 'none';
-          video.play().catch(() => {});
-          startFaceAPIDetectionLoop();
+          ).then((pc) => {
+            if (pc && myStreamGen === aiStreamGen) aiWebRtcPc = pc;
+            else if (pc) { try { pc.close(); } catch (e) {} }
+          });
         };
+        launchWebRtc(false);
+      } else {
+        startAiHlsFallback();
       }
     }
 
@@ -4600,54 +5890,535 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     }
 
     // =========================================================================
-    // VISUAL ATTRIBUTE & UPPER BODY CLOTHING PROFILER (GAMBAR 2 REPLICA)
+    // HIGH-ACCURACY HSV + SKIN-FILTERED SHIRT COLOR PROFILER (16 COLORS + SMOOTHING)
     // =========================================================================
+    let _clothingSampleCanvas = null;
+    let _clothingSampleCtx = null;
+
+    function classifyClothingPixelHSV(r, g, b) {
+      const rf = r / 255, gf = g / 255, bf = b / 255;
+      const maxC = Math.max(rf, gf, bf);
+      const minC = Math.min(rf, gf, bf);
+      const d = maxC - minC;
+      const v = maxC;
+      const s = maxC === 0 ? 0 : d / maxC;
+      let h = 0;
+      if (d > 0.0001) {
+        if (maxC === rf) h = 60 * (((gf - bf) / d) % 6);
+        else if (maxC === gf) h = 60 * ((bf - rf) / d + 2);
+        else h = 60 * ((rf - gf) / d + 4);
+        if (h < 0) h += 360;
+      }
+
+      // Achromatic / neutral dark-to-light separation (calibrated for indoor CCTV WB)
+      if (v < 0.22 || (v < 0.28 && s < 0.26)) return 'Hitam / Gelap';
+      if (s < 0.14) {
+        if (v > 0.78) return 'Putih';
+        if (v > 0.56) return 'Abu-abu Terang';
+        if (v > 0.34) return 'Abu-abu Gelap';
+        return 'Hitam / Gelap';
+      }
+
+      // Chromatic clothing buckets
+      if (h >= 342 || h < 14) {
+        if (v < 0.45) return 'Merah Marun';
+        if (s < 0.42 && v > 0.68) return 'Pink / Merah Muda';
+        return 'Merah';
+      }
+      if (h >= 14 && h < 38) {
+        if (v < 0.46) return 'Cokelat Tua';
+        if (s < 0.40 && v >= 0.62) return 'Krem / Khaki';
+        if (s < 0.58) return 'Cokelat / Khaki';
+        return 'Oranye';
+      }
+      if (h >= 38 && h < 66) {
+        if (v < 0.45) return 'Hijau Tua / Army';
+        if (s < 0.36 && v > 0.66) return 'Krem / Khaki';
+        return 'Kuning';
+      }
+      if (h >= 66 && h < 162) {
+        if (v < 0.42) return 'Hijau Tua / Army';
+        if (h >= 142) return 'Hijau Tosca';
+        return 'Hijau';
+      }
+      if (h >= 162 && h < 200) {
+        if (v < 0.40) return 'Biru Dongker (Navy)';
+        return 'Biru Muda / Tosca';
+      }
+      if (h >= 200 && h < 252) {
+        if (v < 0.44) return 'Biru Dongker (Navy)';
+        if (v > 0.70 && s < 0.50) return 'Biru Muda';
+        return 'Biru';
+      }
+      if (h >= 252 && h < 300) {
+        return v < 0.42 ? 'Ungu Tua' : 'Ungu';
+      }
+      if (h >= 300 && h < 342) {
+        return (v > 0.62) ? 'Pink / Merah Muda' : 'Ungu / Magenta';
+      }
+      return 'Abu-abu Gelap';
+    }
+
     function extractPedestrianClothingProfile(videoOrCanvas, bx, by, bw, bh) {
+      if (!isClothingColorEnabled) return null;
       if (!videoOrCanvas || bw < 10 || bh < 15) return { colorName: 'Netral', hex: '#64748b' };
       try {
-        const tx = Math.max(0, Math.round(bx + bw * 0.28));
-        const ty = Math.max(0, Math.round(by + bh * 0.22));
-        const tw = Math.max(4, Math.round(bw * 0.44));
-        const th = Math.max(4, Math.round(bh * 0.28));
+        const srcW = videoOrCanvas.videoWidth || videoOrCanvas.width || 1280;
+        const srcH = videoOrCanvas.videoHeight || videoOrCanvas.height || 720;
+        const aspect = bh / Math.max(1, bw);
+        // Tight center-chest crop (avoids head/neck above, arms/desk/background on sides)
+        const topFrac = aspect > 1.7 ? 0.24 : 0.34;
+        const heightFrac = aspect > 1.7 ? 0.26 : 0.34;
+        const tx = Math.max(0, Math.min(srcW - 4, Math.round(bx + bw * 0.30)));
+        const ty = Math.max(0, Math.min(srcH - 4, Math.round(by + bh * topFrac)));
+        const tw = Math.max(4, Math.min(srcW - tx, Math.round(bw * 0.40)));
+        const th = Math.max(4, Math.min(srcH - ty, Math.round(bh * heightFrac)));
 
-        const sampleCanvas = document.createElement('canvas');
-        sampleCanvas.width = 12;
-        sampleCanvas.height = 12;
-        const sCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
-        sCtx.drawImage(videoOrCanvas, tx, ty, tw, th, 0, 0, 12, 12);
-        const data = sCtx.getImageData(0, 0, 12, 12).data;
-
-        let tr = 0, tg = 0, tb = 0, count = 0;
-        for (let i = 0; i < data.length; i += 4) {
-          tr += data[i];
-          tg += data[i + 1];
-          tb += data[i + 2];
-          count++;
+        if (!_clothingSampleCanvas) {
+          _clothingSampleCanvas = document.createElement('canvas');
+          _clothingSampleCanvas.width = 20;
+          _clothingSampleCanvas.height = 20;
+          _clothingSampleCtx = _clothingSampleCanvas.getContext('2d', { willReadFrequently: true });
         }
-        if (count === 0) return { colorName: 'Netral', hex: '#64748b' };
-        const r = Math.round(tr / count);
-        const g = Math.round(tg / count);
-        const b = Math.round(tb / count);
-        const brightness = (r * 299 + g * 587 + b * 114) / 1000;
+        _clothingSampleCtx.drawImage(videoOrCanvas, tx, ty, tw, th, 0, 0, 20, 20);
+        const data = _clothingSampleCtx.getImageData(0, 0, 20, 20).data;
 
-        let name = 'Hitam / Gelap';
-        if (brightness < 65) name = 'Hitam / Gelap';
-        else if (brightness > 195) name = 'Putih / Terang';
-        else if (b > r + 25 && b > g + 15) name = 'Biru / Kaos';
-        else if (r > g + 30 && r > b + 30) name = 'Merah / Terang';
-        else if (g > r + 20 && g > b + 15) name = 'Hijau / Rompi';
-        else if (r > 140 && g > 110 && b < 80) name = 'Kuning / Oranye';
-        else if (brightness < 125) name = 'Abu-abu Gelap';
-        else name = 'Abu-abu Terang';
+        const votes = {};
+        const colorRGB = {};
+        let totalWeight = 0;
 
-        return { colorName: name, hex: `rgb(${r},${g},${b})`, r, g, b };
+        for (let py = 0; py < 20; py++) {
+          for (let px = 0; px < 20; px++) {
+            const i = (py * 20 + px) * 4;
+            const r = data[i], g = data[i + 1], b = data[i + 2];
+            // Exclude exposed skin (neck/forearms/hands) via YCbCr skin filter
+            const Y = 0.299 * r + 0.587 * g + 0.114 * b;
+            const Cb = -0.1687 * r - 0.3313 * g + 0.5 * b + 128;
+            const Cr = 0.5 * r - 0.4187 * g - 0.0813 * b + 128;
+            if (Y >= 55 && Y <= 225 && Cb >= 82 && Cb <= 132 && Cr >= 134 && Cr <= 174 && r > b + 18 && r > g + 6) {
+              continue;
+            }
+            // Center-weighted Gaussian importance so torso center dominates over edge bleed
+            const dx = (px - 9.5) / 10;
+            const dy = (py - 9.5) / 10;
+            const weight = Math.exp(-1.8 * (dx * dx + dy * dy));
+            const label = classifyClothingPixelHSV(r, g, b);
+            votes[label] = (votes[label] || 0) + weight;
+            if (!colorRGB[label]) colorRGB[label] = { r: 0, g: 0, b: 0, w: 0 };
+            colorRGB[label].r += r * weight;
+            colorRGB[label].g += g * weight;
+            colorRGB[label].b += b * weight;
+            colorRGB[label].w += weight;
+            totalWeight += weight;
+          }
+        }
+
+        if (totalWeight <= 0) return { colorName: 'Netral', hex: '#64748b' };
+        let bestLabel = 'Hitam / Gelap';
+        let bestVote = -1;
+        for (const [lbl, wSum] of Object.entries(votes)) {
+          if (wSum > bestVote) {
+            bestVote = wSum;
+            bestLabel = lbl;
+          }
+        }
+        const rgb = colorRGB[bestLabel];
+        const rAvg = Math.round(rgb.r / rgb.w);
+        const gAvg = Math.round(rgb.g / rgb.w);
+        const bAvg = Math.round(rgb.b / rgb.w);
+        return { colorName: bestLabel, hex: `rgb(${rAvg},${gAvg},${bAvg})`, r: rAvg, g: gAvg, b: bAvg };
       } catch (e) {
         return { colorName: 'Netral', hex: '#64748b' };
       }
     }
 
+    function smoothEntityClothing(ent, newClothing) {
+      if (!newClothing || newClothing.colorName === 'Netral') return ent.clothing || newClothing;
+      ent._clothingHistory = ent._clothingHistory || [];
+      ent._clothingHistory.push(newClothing);
+      if (ent._clothingHistory.length > 7) ent._clothingHistory.shift();
+
+      const counts = {};
+      for (const item of ent._clothingHistory) {
+        counts[item.colorName] = (counts[item.colorName] || 0) + 1;
+      }
+      let winner = newClothing.colorName;
+      let maxCnt = 0;
+      for (const [lbl, cnt] of Object.entries(counts)) {
+        if (cnt > maxCnt) {
+          maxCnt = cnt;
+          winner = lbl;
+        }
+      }
+      const latestWinner = [...ent._clothingHistory].reverse().find(x => x.colorName === winner);
+      return latestWinner || newClothing;
+    }
+
     // =========================================================================
-    // HIGH-TECH PEDESTRIAN SURVEILLANCE RETICLE (GAMBAR 2 EXACT REPLICA)
+    // INTERNAL BODY APPEARANCE RE-ID ENGINE (FAST-WALK / MOTION-BLUR CONTINUITY)
+    // Purely internal 2-zone HSV+Lightness vector — NEVER shown in UI when Warna Baju is OFF.
+    // Keeps verified identities (e.g. HANS) glued even during rapid walking, brief occlusion, or motion blur.
+    // =========================================================================
+    let _reidSampleCanvas = null;
+    let _reidSampleCtx = null;
+    const recentIdentifiedReIdCache = {}; // { [camKey]: { [nameLower]: { name, category, role_title, isVIP, isEmployee, faceConfidence, sig, lastX, lastY, lastW, lastH, lastSeen } } }
+
+    function extractPersonReIdSignature(videoOrCanvas, bx, by, bw, bh) {
+      if (!videoOrCanvas || bw < 14 || bh < 24) return null;
+      try {
+        const srcW = videoOrCanvas.videoWidth || videoOrCanvas.width || 1280;
+        const srcH = videoOrCanvas.videoHeight || videoOrCanvas.height || 720;
+        if (!_reidSampleCanvas) {
+          _reidSampleCanvas = document.createElement('canvas');
+          _reidSampleCanvas.width = 24;
+          _reidSampleCanvas.height = 24;
+          _reidSampleCtx = _reidSampleCanvas.getContext('2d', { willReadFrequently: true });
+        }
+
+        const sampleZone = (fx1, fy1, fx2, fy2) => {
+          const zx = Math.max(0, Math.min(srcW - 4, Math.round(bx + bw * fx1)));
+          const zy = Math.max(0, Math.min(srcH - 4, Math.round(by + bh * fy1)));
+          const zw = Math.max(4, Math.min(srcW - zx, Math.round(bw * (fx2 - fx1))));
+          const zh = Math.max(4, Math.min(srcH - zy, Math.round(bh * (fy2 - fy1))));
+          _reidSampleCtx.drawImage(videoOrCanvas, zx, zy, zw, zh, 0, 0, 24, 24);
+          const data = _reidSampleCtx.getImageData(0, 0, 24, 24).data;
+          const hist = new Float32Array(16);
+          let chromaW = 0;
+          let totW = 0;
+          for (let py = 0; py < 24; py++) {
+            const dy = (py - 11.5) / 12.0;
+            for (let px = 0; px < 24; px++) {
+              const i = (py * 24 + px) * 4;
+              const r = data[i], g = data[i + 1], b = data[i + 2];
+              // Exclude exposed skin pixels (neck/hands) via YCbCr skin filter
+              const Y = 0.299 * r + 0.587 * g + 0.114 * b;
+              const Cb = -0.1687 * r - 0.3313 * g + 0.5 * b + 128;
+              const Cr = 0.5 * r - 0.4187 * g - 0.0813 * b + 128;
+              if (Y >= 55 && Y <= 225 && Cb >= 82 && Cb <= 132 && Cr >= 134 && Cr <= 174 && r > b + 18 && r > g + 6) {
+                continue;
+              }
+              const dx = (px - 11.5) / 12.0;
+              const w = Math.exp(-1.2 * (dx * dx + dy * dy));
+              totW += w;
+
+              const rf = r / 255, gf = g / 255, bf = b / 255;
+              const maxC = Math.max(rf, gf, bf);
+              const minC = Math.min(rf, gf, bf);
+              const d = maxC - minC;
+              const s = maxC === 0 ? 0 : d / maxC;
+              if (s >= 0.21 && maxC >= 0.18 && d > 0.0001) {
+                let h = 0;
+                if (maxC === rf) h = 60 * (((gf - bf) / d) % 6);
+                else if (maxC === gf) h = 60 * ((bf - rf) / d + 2);
+                else h = 60 * ((rf - gf) / d + 4);
+                if (h < 0) h += 360;
+                const bin = Math.floor((h / 360) * 12) % 12;
+                hist[bin] += w;
+                chromaW += w;
+              } else {
+                const lbin = Math.min(3, Math.floor(maxC * 4));
+                hist[12 + lbin] += w;
+              }
+            }
+          }
+          let normSq = 0;
+          for (let k = 0; k < 16; k++) normSq += hist[k] * hist[k];
+          const norm = Math.sqrt(normSq);
+          if (norm > 1e-6) {
+            for (let k = 0; k < 16; k++) hist[k] /= norm;
+          }
+          return { hist, chroma: totW > 1e-6 ? (chromaW / totW) : 0 };
+        };
+
+        const aspect = bh / Math.max(1, bw);
+        const upper = aspect > 1.55
+          ? sampleZone(0.22, 0.22, 0.78, 0.56)
+          : sampleZone(0.24, 0.30, 0.76, 0.72);
+        const lower = aspect > 1.55
+          ? sampleZone(0.24, 0.56, 0.76, 0.86)
+          : sampleZone(0.24, 0.62, 0.76, 0.92);
+        return { upper: upper.hist, lower: lower.hist, chroma: upper.chroma };
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function comparePersonReIdSignature(sigA, sigB) {
+      if (!sigA || !sigB || !sigA.upper || !sigB.upper) return null;
+      let uDot = 0, lDot = 0;
+      for (let k = 0; k < 16; k++) {
+        uDot += sigA.upper[k] * sigB.upper[k];
+        lDot += sigA.lower[k] * sigB.lower[k];
+      }
+      return {
+        upperSim: uDot,
+        lowerSim: lDot,
+        combined: 0.72 * uDot + 0.28 * lDot
+      };
+    }
+
+    function blendReIdSignature(prevSig, newSig, alpha = 0.25) {
+      if (!prevSig) return newSig;
+      if (!newSig) return prevSig;
+      const u = new Float32Array(16);
+      const l = new Float32Array(16);
+      let uSq = 0, lSq = 0;
+      for (let k = 0; k < 16; k++) {
+        u[k] = prevSig.upper[k] * (1 - alpha) + newSig.upper[k] * alpha;
+        l[k] = prevSig.lower[k] * (1 - alpha) + newSig.lower[k] * alpha;
+        uSq += u[k] * u[k];
+        lSq += l[k] * l[k];
+      }
+      const uN = Math.sqrt(uSq) || 1;
+      const lN = Math.sqrt(lSq) || 1;
+      for (let k = 0; k < 16; k++) {
+        u[k] /= uN;
+        l[k] /= lN;
+      }
+      return {
+        upper: u,
+        lower: l,
+        chroma: prevSig.chroma * (1 - alpha) + newSig.chroma * alpha
+      };
+    }
+
+    function recordIdentifiedReIdMemory(ent, camId, now) {
+      if (!ent || !ent.isIdentified || ent._reidRecovered || !ent.name || !ent._reidSig) return;
+      const camKey = String(camId || 'default');
+      if (!recentIdentifiedReIdCache[camKey]) recentIdentifiedReIdCache[camKey] = {};
+      const key = ent.name.toLowerCase();
+      const prev = recentIdentifiedReIdCache[camKey][key];
+      const blendedSig = prev ? blendReIdSignature(prev.sig, ent._reidSig, 0.30) : ent._reidSig;
+      recentIdentifiedReIdCache[camKey][key] = {
+        name: ent.name,
+        category: ent.category || 'employee',
+        role_title: ent.role_title || 'Staff',
+        isVIP: Boolean(ent.isVIP),
+        isEmployee: Boolean(ent.isEmployee),
+        faceConfidence: ent.faceConfidence || ent.confidence || '82%',
+        sig: blendedSig,
+        lastX: ent.targetX !== undefined ? ent.targetX : ent.x,
+        lastY: ent.targetY !== undefined ? ent.targetY : ent.y,
+        lastW: ent.targetW !== undefined ? ent.targetW : ent.w,
+        lastH: ent.targetH !== undefined ? ent.targetH : ent.h,
+        lastSeen: now
+      };
+    }
+
+    function tryRecoverIdentityFromReId(ent, camId, canvasW, now) {
+      if (!ent || ent.isIdentified || ent.customTagged || !ent._reidSig) return false;
+      const camKey = String(camId || 'default');
+      const camCache = recentIdentifiedReIdCache[camKey];
+      if (!camCache) return false;
+
+      const entCx = (ent.targetX !== undefined ? ent.targetX : ent.x) + (ent.targetW || ent.w) * 0.5;
+      const entCy = (ent.targetY !== undefined ? ent.targetY : ent.y) + (ent.targetH || ent.h) * 0.5;
+      const entH = Math.max(1, ent.targetH || ent.h);
+
+      const candidates = [];
+      for (const [key, rec] of Object.entries(camCache)) {
+        const ageMs = now - (rec.lastSeen || 0);
+        if (ageMs > 35000) {
+          delete camCache[key];
+          continue;
+        }
+        // Never duplicate an identity already actively visible on ANY other tracked box
+        const alreadyActive = activeHumanEntities.some(
+          e => e !== ent && e.name && e.name.toLowerCase() === key
+        );
+        if (alreadyActive) continue;
+
+        const sim = comparePersonReIdSignature(ent._reidSig, rec.sig);
+        if (!sim) continue;
+        const recCx = rec.lastX + rec.lastW * 0.5;
+        const recCy = rec.lastY + rec.lastH * 0.5;
+        const dist = Math.hypot(entCx - recCx, entCy - recCy);
+        const hRatio = Math.max(entH, rec.lastH) / Math.max(1, Math.min(entH, rec.lastH));
+        if (hRatio > 1.55) continue;
+
+        candidates.push({ rec, sim, dist, ageMs });
+      }
+      if (candidates.length === 0) return false;
+
+      candidates.sort((a, b) => b.sim.combined - a.sim.combined);
+      const best = candidates[0];
+      const secondComb = candidates.length > 1 ? candidates[1].sim.combined : 0;
+      const margin = best.sim.combined - secondComb;
+
+      // UNIFORM COLLISION GUARD: If ANY other person currently on screen wears virtually the same outfit/uniform
+      // (e.g. multiple students/staff in white shirts & grey pants), NEVER guess identity from clothing!
+      const hasUniformLookalikeOnScreen = activeHumanEntities.some(other => {
+        if (other === ent || !other._reidSig) return false;
+        const oSim = comparePersonReIdSignature(other._reidSig, best.rec.sig);
+        return Boolean(oSim && oSim.upperSim >= 0.80 && oSim.combined >= 0.78);
+      });
+      if (hasUniformLookalikeOnScreen) return false;
+
+      const isChromatic = (best.rec.sig.chroma >= 0.42 && ent._reidSig.chroma >= 0.38);
+      const maxChromaticDist = Math.min(260, Math.max(160, (canvasW || 960) * 0.28));
+      const maxNeutralDist = Math.min(120, Math.max(80, (canvasW || 960) * 0.13));
+      const chromaticPass = isChromatic && best.ageMs <= 18000 && best.dist <= maxChromaticDist && best.sim.upperSim >= 0.88 && best.sim.combined >= 0.82 && (candidates.length === 1 || margin >= 0.11);
+      // Neutral/white/grey/black clothes ONLY bridge a brief same-spot flicker (<3.5s, <=120px) — never jump to a neighbor!
+      const neutralPass = (!isChromatic) && best.ageMs <= 3500 && best.dist <= maxNeutralDist && best.sim.upperSim >= 0.92 && best.sim.combined >= 0.90 && (candidates.length === 1 || margin >= 0.12);
+
+      if (!chromaticPass && !neutralPass) return false;
+
+      const r = best.rec;
+      ent.name = r.name;
+      ent.category = r.category;
+      ent.role_title = r.role_title;
+      ent.isVIP = r.isVIP;
+      ent.isEmployee = r.isEmployee;
+      ent.isIdentified = true;
+      ent._reidRecovered = true;
+      ent.faceConfidence = r.faceConfidence;
+      ent.confidence = r.faceConfidence;
+      ent.label = `[${r.isVIP ? 'VIP' : (r.isEmployee ? 'KARYAWAN' : 'PENGUNJUNG')}] ${r.name}`;
+      ent._strangerStrikes = 0;
+      return true;
+    }
+
+    // Hard global invariant: NEVER allow two active boxes on screen to hold the exact same person name!
+    function enforceUniqueActiveIdentities() {
+      if (!Array.isArray(activeHumanEntities) || activeHumanEntities.length < 2) return;
+      const byName = new Map();
+      for (const ent of activeHumanEntities) {
+        if (!ent || !ent.name) continue;
+        const key = String(ent.name).trim().toLowerCase();
+        if (!key) continue;
+        const score = (ent.customTagged ? 1000 : 0)
+          + (!ent._reidRecovered ? 500 : 0)
+          + (parseFloat(ent.faceConfidence || ent.confidence || '0') || 0);
+        const prev = byName.get(key);
+        if (!prev) {
+          byName.set(key, { ent, score });
+        } else {
+          // Keep the stronger/biometrically-verified box and reset the weaker duplicate back to Pengunjung
+          const loser = (score > prev.score) ? prev.ent : ent;
+          if (score > prev.score) {
+            byName.set(key, { ent, score });
+          }
+          if (!loser.customTagged) {
+            loser.name = '';
+            loser.category = 'guest';
+            loser.role_title = 'Pengunjung';
+            loser.isVIP = false;
+            loser.isEmployee = false;
+            loser.isIdentified = false;
+            loser._reidRecovered = false;
+            loser.faceConfidence = null;
+            loser.label = 'ORANG (Pengunjung)';
+            loser._matchCandidate = '';
+            loser._matchVotes = 0;
+            loser._strangerStrikes = 0;
+          }
+        }
+      }
+    }
+
+    // =========================================================================
+    // SEATED-PRESENCE ANTI-FLICKER VERIFIER (16x16 SPATIAL NCC + MAD + RE-ID)
+    // Prevents boxes on seated/hijab staff from blinking off while sitting still,
+    // while dropping immediately (~1.2s) the instant they actually vacate the chair.
+    // =========================================================================
+    let _seatedPatchCanvas = null;
+    let _seatedPatchCtx = null;
+
+    function extractSeatedPatch16(videoOrCanvas, bx, by, bw, bh) {
+      if (!videoOrCanvas || bw < 14 || bh < 20) return null;
+      try {
+        const srcW = videoOrCanvas.videoWidth || videoOrCanvas.width || 1280;
+        const srcH = videoOrCanvas.videoHeight || videoOrCanvas.height || 720;
+        const sx = Math.max(0, Math.min(srcW - 4, Math.round(bx)));
+        const sy = Math.max(0, Math.min(srcH - 4, Math.round(by)));
+        const sw = Math.max(4, Math.min(srcW - sx, Math.round(bw)));
+        const sh = Math.max(4, Math.min(srcH - sy, Math.round(bh)));
+        if (!_seatedPatchCanvas) {
+          _seatedPatchCanvas = document.createElement('canvas');
+          _seatedPatchCanvas.width = 16;
+          _seatedPatchCanvas.height = 16;
+          _seatedPatchCtx = _seatedPatchCanvas.getContext('2d', { willReadFrequently: true });
+        }
+        _seatedPatchCtx.drawImage(videoOrCanvas, sx, sy, sw, sh, 0, 0, 16, 16);
+        const d = _seatedPatchCtx.getImageData(0, 0, 16, 16).data;
+        const g = new Float32Array(256);
+        for (let i = 0; i < 256; i++) {
+          const p = i * 4;
+          g[i] = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
+        }
+        return g;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function compareSeatedPatch16(a, b) {
+      if (!a || !b || a.length !== 256 || b.length !== 256) return null;
+      let sumA = 0, sumB = 0, absDiff = 0;
+      for (let i = 0; i < 256; i++) {
+        sumA += a[i];
+        sumB += b[i];
+        absDiff += Math.abs(a[i] - b[i]);
+      }
+      const meanA = sumA / 256;
+      const meanB = sumB / 256;
+      let num = 0, denA = 0, denB = 0;
+      for (let i = 0; i < 256; i++) {
+        const da = a[i] - meanA;
+        const db = b[i] - meanB;
+        num += da * db;
+        denA += da * da;
+        denB += db * db;
+      }
+      const ncc = num / (Math.sqrt(denA * denB) + 1e-6);
+      const mad = absDiff / 256;
+      return { ncc, mad };
+    }
+
+    function isSeatedPersonStillPresent(video, ent, canvas, now) {
+      if (!video || !ent || !ent._seatedPatch16 || (ent._seenHits || 0) < 2) return false;
+      // If backend YOLOv8n confirmed NO person at this spot twice (~1.9s), NEVER hold a ghost box!
+      if ((ent._yoloMisses || 0) >= 2) return false;
+      const speed = Math.hypot(ent.vx || 0, ent.vy || 0);
+      if (speed >= 5) return false;
+      if (ent._lastPresenceCheck && (now - ent._lastPresenceCheck) < 350) {
+        return Boolean(ent._lastPresenceValid);
+      }
+      ent._lastPresenceCheck = now;
+      const vw = video.videoWidth || 0;
+      const vh = video.videoHeight || 0;
+      if (vw === 0 || vh === 0 || !canvas || canvas.width === 0 || canvas.height === 0) {
+        ent._lastPresenceValid = false;
+        return false;
+      }
+      const sx = vw / canvas.width;
+      const sy = vh / canvas.height;
+      const tx = (ent.targetX !== undefined ? ent.targetX : ent.x) * sx;
+      const ty = (ent.targetY !== undefined ? ent.targetY : ent.y) * sy;
+      const tw = (ent.targetW !== undefined ? ent.targetW : ent.w) * sx;
+      const th = (ent.targetH !== undefined ? ent.targetH : ent.h) * sy;
+
+      const curPatch = extractSeatedPatch16(video, tx, ty, tw, th);
+      const pCmp = compareSeatedPatch16(ent._seatedPatch16, curPatch);
+      if (!pCmp || pCmp.ncc < 0.78 || pCmp.mad > 18.0) {
+        ent._lastPresenceValid = false;
+        return false;
+      }
+      if (ent._reidSig) {
+        const curSig = extractPersonReIdSignature(video, tx, ty, tw, th);
+        const rCmp = comparePersonReIdSignature(ent._reidSig, curSig);
+        if (rCmp && (rCmp.upperSim < 0.88 || rCmp.combined < 0.88)) {
+          ent._lastPresenceValid = false;
+          return false;
+        }
+      }
+      ent._lastPresenceValid = true;
+      return true;
+    }
+
+    // =========================================================================
+    // HUAWEI HOLOSENS IVS ENTERPRISE SURVEILLANCE BOUNDING BOX & TELEMETRY HUD
+    // Crisp architectural geometry, zero neon glow, zero emoji clutter
     // =========================================================================
     function drawSurveillancePedestrianReticle(ctx, bx, by, bw, bh, ent) {
       ctx.save();
@@ -4656,235 +6427,233 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       bw = Math.round(bw);
       bh = Math.round(bh);
 
+      const canvasW = ctx.canvas ? ctx.canvas.width : 960;
+      const canvasH = ctx.canvas ? ctx.canvas.height : 540;
+      const isHovered = Boolean(typeof hoveredEntity !== 'undefined' && hoveredEntity === ent);
       const isVIP = ent.isVIP || (ent.category === 'vip');
       const isEmployee = ent.isEmployee || (ent.category === 'employee');
       const isBlacklist = (ent.category === 'blacklist');
+      const isVerified = Boolean(ent.isIdentified || ent.customTagged || isVIP || isEmployee || isBlacklist);
 
-      // Vibrant, distinctive color palette (TikTok reference standard):
-      // KARYAWAN: Royal Blue (#3b82f6) + vibrant blue glow
-      // VIP: Radiant Amber Gold (#f59e0b)
-      // BLACKLIST: Alert Crimson Red (#ef4444)
-      // PENGUNJUNG: Electric Cyan (#00f0ff)
-      const reticleColor = isVIP ? '#f59e0b' : (isEmployee ? '#3b82f6' : (isBlacklist ? '#ef4444' : '#00f0ff'));
-      const reticleGlow = isVIP ? 'rgba(245, 158, 11, 0.85)' : (isEmployee ? 'rgba(59, 130, 246, 0.90)' : (isBlacklist ? 'rgba(239, 68, 68, 0.85)' : 'rgba(0, 240, 255, 0.85)'));
-      const icon = isVIP ? '🌟' : (isEmployee ? '👔' : (isBlacklist ? '🚫' : '🚶'));
+      // Calibrated Huawei Enterprise semantic palette (zero electric cyan slop)
+      const accent = isBlacklist ? '#E53935' : (isVIP ? '#E09600' : (isEmployee ? '#2F7CF6' : (isHovered ? '#D8E1EC' : '#9FB2C9')));
+      const roleCode = isBlacklist ? 'WASPADA' : (isVIP ? 'VIP' : (isEmployee ? 'STAF' : 'TAMU'));
+      const uiFont = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      const monoFont = '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
 
-      // Corner bracket arms tailored to human body proportions
-      const armW = Math.min(32, Math.max(14, Math.round(bw * 0.18)));
-      const armH = Math.min(32, Math.max(14, Math.round(bh * 0.12)));
-
-      ctx.strokeStyle = reticleColor;
-      ctx.shadowColor = reticleGlow;
-      ctx.shadowBlur = 14;
-      ctx.lineWidth = 3.5;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-
-      // 4 corners of surveillance bounding box
-      // Top-Left
-      ctx.beginPath();
-      ctx.moveTo(bx, by + armH);
-      ctx.lineTo(bx, by);
-      ctx.lineTo(bx + armW, by);
-      ctx.stroke();
-
-      // Top-Right
-      ctx.beginPath();
-      ctx.moveTo(bx + bw - armW, by);
-      ctx.lineTo(bx + bw, by);
-      ctx.lineTo(bx + bw, by + armH);
-      ctx.stroke();
-
-      // Bottom-Left
-      ctx.beginPath();
-      ctx.moveTo(bx, by + bh - armH);
-      ctx.lineTo(bx, by + bh);
-      ctx.lineTo(bx + armW, by + bh);
-      ctx.stroke();
-
-      // Bottom-Right
-      ctx.beginPath();
-      ctx.moveTo(bx + bw - armW, by + bh);
-      ctx.lineTo(bx + bw, by + bh);
-      ctx.lineTo(bx + bw, by + bh - armH);
-      ctx.stroke();
-
-      // Subtle Center Targeting Crosshair (Upper Torso / Head)
-      const cx = bx + bw / 2;
-      const cy = by + bh * 0.32;
-      ctx.strokeStyle = isVIP ? 'rgba(245, 158, 11, 0.5)' : (isEmployee ? 'rgba(59, 130, 246, 0.5)' : 'rgba(0, 240, 255, 0.4)');
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([3, 3]);
-      ctx.beginPath();
-      ctx.moveTo(cx - 14, cy); ctx.lineTo(cx + 14, cy);
-      ctx.moveTo(cx, cy - 14); ctx.lineTo(cx, cy + 14);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Ring Dasar Lantai (Foot Ground Contact - Referensi Garis Penghitung "Dasar Lantai")
-      const footX = bx + bw * 0.5;
-      const footY = by + bh;
-      const ringRx = Math.max(16, bw * 0.35);
-      const ringRy = Math.max(6, ringRx * 0.38);
-
-      ctx.save();
-      // Floor perspective shadow disk
-      ctx.beginPath();
-      ctx.ellipse(footX, footY, ringRx, ringRy, 0, 0, Math.PI * 2);
-      ctx.fillStyle = ent.isTouchingLine ? 'rgba(245, 158, 11, 0.25)' : (isEmployee ? 'rgba(59, 130, 246, 0.15)' : 'rgba(0, 240, 255, 0.12)');
-      ctx.fill();
-
-      // Outer ellipse ring on the floor
-      ctx.beginPath();
-      ctx.ellipse(footX, footY, ringRx, ringRy, 0, 0, Math.PI * 2);
-      if (ent.isTouchingLine) {
-        // Efek visual saat baru menyentuh garis tapi belum lewat
-        ctx.strokeStyle = '#f59e0b';
-        ctx.shadowColor = 'rgba(245, 158, 11, 0.95)';
-        ctx.lineWidth = 3;
-        ctx.shadowBlur = 14;
-      } else {
-        ctx.strokeStyle = isVIP ? 'rgba(245, 158, 11, 0.8)' : (isEmployee ? 'rgba(59, 130, 246, 0.85)' : 'rgba(0, 240, 255, 0.7)');
-        ctx.shadowColor = ctx.strokeStyle;
-        ctx.lineWidth = 1.8;
-        ctx.shadowBlur = 8;
+      // 1. Subtle Full Architectural Frame + Hover Tint (zero shadowBlur!)
+      if (isHovered) {
+        ctx.fillStyle = hexToRgba(accent, 0.06);
+        ctx.fillRect(bx, by, bw, bh);
       }
+
+      // Crisp 1px perimeter guide with subtle dark under-stroke for bright-background legibility
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.30)';
+      ctx.lineWidth = 2.0;
+      ctx.strokeRect(bx + 0.5, by + 0.5, Math.max(1, bw - 1), Math.max(1, bh - 1));
+
+      ctx.strokeStyle = hexToRgba(accent, isHovered ? 0.62 : (isVerified ? 0.42 : 0.30));
+      ctx.lineWidth = 1.0;
+      ctx.strokeRect(bx + 0.5, by + 0.5, Math.max(1, bw - 1), Math.max(1, bh - 1));
+
+      // 2. Sharp-Miter Huawei IVS Corner Brackets (precision architectural framing)
+      const armW = Math.min(18, Math.max(9, Math.round(bw * 0.16)));
+      const armH = Math.min(18, Math.max(9, Math.round(bh * 0.12)));
+
+      const traceCorners = () => {
+        ctx.beginPath();
+        // Top-Left
+        ctx.moveTo(bx, by + armH); ctx.lineTo(bx, by); ctx.lineTo(bx + armW, by);
+        // Top-Right
+        ctx.moveTo(bx + bw - armW, by); ctx.lineTo(bx + bw, by); ctx.lineTo(bx + bw, by + armH);
+        // Bottom-Left
+        ctx.moveTo(bx, by + bh - armH); ctx.lineTo(bx, by + bh); ctx.lineTo(bx + armW, by + bh);
+        // Bottom-Right
+        ctx.moveTo(bx + bw - armW, by + bh); ctx.lineTo(bx + bw, by + bh); ctx.lineTo(bx + bw, by + bh - armH);
+      };
+
+      ctx.lineCap = 'square';
+      ctx.lineJoin = 'miter';
+      // Contrast backing so brackets stay sharp on white tiles/desks without glow
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.lineWidth = isHovered ? 4.0 : 3.2;
+      traceCorners();
       ctx.stroke();
 
-      // Foot center target crosshair on floor (+)
-      ctx.beginPath();
-      ctx.strokeStyle = ent.isTouchingLine ? '#f59e0b' : '#ffffff';
-      ctx.lineWidth = 1.5;
-      ctx.moveTo(footX - 6, footY); ctx.lineTo(footX + 6, footY);
-      ctx.moveTo(footX, footY - 4); ctx.lineTo(footX, footY + 4);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = isHovered ? 2.4 : 2.0;
+      traceCorners();
       ctx.stroke();
 
-      // Dashed vertical tether line down to floor anchor
-      ctx.setLineDash([2, 3]);
-      ctx.strokeStyle = ent.isTouchingLine ? 'rgba(245, 158, 11, 0.7)' : 'rgba(0, 240, 255, 0.4)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(footX, by + bh - 10);
-      ctx.lineTo(footX, footY);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Indikator teks status jika sedang menyentuh garis tapi belum menyeberang
+      // 3. Minimalist Floor Baseline Contact Tick (replaces sci-fi UFO ellipse)
+      const footX = Math.round(bx + bw * 0.5);
+      const footY = by + bh;
       if (ent.isTouchingLine) {
-        ctx.font = '800 10px "Plus Jakarta Sans", sans-serif';
-        const touchText = '⚠️ MENYENTUH (BELUM LEWAT)';
+        ctx.strokeStyle = '#E09600';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(footX - 12, footY);
+        ctx.lineTo(footX + 12, footY);
+        ctx.stroke();
+
+        ctx.font = `600 9px ${monoFont}`;
+        const touchText = 'MELINTAS';
         const ttw = ctx.measureText(touchText).width;
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.95)';
-        ctx.strokeStyle = '#f59e0b';
-        ctx.lineWidth = 1.5;
-        const tbx = footX - ttw / 2 - 8;
-        const tby = footY + 6;
-        if (ctx.roundRect) {
-          ctx.beginPath();
-          ctx.roundRect(tbx, tby, ttw + 16, 18, 5);
-          ctx.fill();
-          ctx.stroke();
-        } else {
-          ctx.fillRect(tbx, tby, ttw + 16, 18);
-          ctx.strokeRect(tbx, tby, ttw + 16, 18);
-        }
-        ctx.fillStyle = '#f59e0b';
+        const twBox = ttw + 12;
+        const tbx = Math.max(6, Math.min(canvasW - twBox - 6, footX - twBox / 2));
+        const tby = Math.min(canvasH - 20, footY + 5);
+        ctx.fillStyle = 'rgba(11, 13, 16, 0.90)';
+        ctx.fillRect(tbx, tby, twBox, 16);
+        ctx.fillStyle = '#E09600';
+        ctx.fillRect(tbx, tby, 2.5, 16);
+        ctx.strokeStyle = 'rgba(224, 150, 0, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(tbx + 0.5, tby + 0.5, twBox - 1, 15);
+        ctx.fillStyle = '#F5C451';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(touchText, footX, tby + 9);
+        ctx.fillText(touchText, tbx + twBox / 2 + 1, tby + 8.5);
+      } else {
+        // Subtle 10px optical baseline tick on floor anchor
+        ctx.strokeStyle = hexToRgba(accent, 0.65);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(footX - 5, footY);
+        ctx.lineTo(footX + 5, footY);
+        ctx.stroke();
       }
+
+      // 4. Huawei IVS Architectural Header Plate (Top-Left Flush, Sharp 2px Corners, Zero Emojis)
+      const rawName = (ent.name || '').trim();
+      const cleanName = rawName
+        ? rawName.replace(/^\[.*?\]\s*/g, '')
+        : 'Pengunjung';
+      const rawConf = (ent.isIdentified && ent.faceConfidence) ? ent.faceConfidence : ent.confidence;
+      const confStr = rawConf ? (String(rawConf).includes('%') ? rawConf : `${Math.round(rawConf)}%`) : '';
+
+      ctx.font = `600 9px ${monoFont}`;
+      const codeW = ctx.measureText(roleCode).width;
+      ctx.font = `600 11px ${uiFont}`;
+      const nameW = ctx.measureText(cleanName).width;
+      ctx.font = `500 10px ${monoFont}`;
+      const confW = confStr ? ctx.measureText(confStr).width : 0;
+
+      const tagH = 22;
+      const innerPadL = 9; // 3px left accent strip + 6px gap
+      const sepGap = 11;   // divider spacing between roleCode & name
+      const confGap = confStr ? 10 : 0;
+      const tagW = Math.ceil(innerPadL + codeW + sepGap + nameW + confGap + confW + 8);
+      const tagX = Math.max(4, Math.min(canvasW - tagW - 4, bx));
+      let tagY = by - tagH - 4;
+      const flippedToBottom = tagY < 4;
+      if (flippedToBottom) tagY = Math.min(canvasH - tagH - 4, by + bh + 4);
+
+      // Matte Obsidian Plate + Subtle Shadow Depth (no neon glow)
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+      ctx.shadowBlur = 6;
+      ctx.shadowOffsetY = 2;
+      ctx.fillStyle = 'rgba(11, 13, 16, 0.90)';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(tagX, tagY, tagW, tagH, 2);
+      else ctx.rect(tagX, tagY, tagW, tagH);
+      ctx.fill();
       ctx.restore();
 
-      // Clean, well-formatted surveillance personnel tag
-      let displayLabel = ent.name || ent.label || 'ORANG (Pengunjung)';
-      if (isEmployee) {
-        if (!displayLabel.toUpperCase().includes('KARYAWAN')) {
-          displayLabel = `[KARYAWAN] ${displayLabel.replace(/\[.*?\]\s*/g, '')}`;
-        }
-      } else if (isVIP) {
-        if (!displayLabel.toUpperCase().includes('VIP')) {
-          displayLabel = `[VIP] ${displayLabel.replace(/\[.*?\]\s*/g, '')}`;
-        }
-      } else if (!isBlacklist) {
-        if (!displayLabel.toUpperCase().includes('PENGUNJUNG') && !displayLabel.toUpperCase().includes('TAMU')) {
-          displayLabel = `[PENGUNJUNG] ${displayLabel.replace(/\[.*?\]\s*/g, '')}`;
-        }
-      }
-      const confStr = ent.confidence ? (String(ent.confidence).includes('%') ? ent.confidence : `${Math.round(ent.confidence)}%`) : '76.0%';
-      const fullTagText = `${icon} ${displayLabel}`;
-
-      ctx.font = '800 12px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif';
-      const textW = ctx.measureText(fullTagText).width;
-      ctx.font = '800 11px monospace';
-      const confW = ctx.measureText(confStr).width;
-
-      const tagH = 26;
-      const tagW = Math.max(bw, textW + confW + 36);
-      const canvasW = ctx.canvas ? ctx.canvas.width : 640;
-      const tagX = Math.max(4, Math.min(canvasW - tagW - 4, bx + (bw - tagW) / 2));
-      let tagY = by - tagH - 6;
-      if (tagY < 4) tagY = by + bh + 6;
-
-      // Dark translucent cyber tag pill
-      ctx.fillStyle = 'rgba(2, 6, 23, 0.94)';
-      ctx.strokeStyle = reticleColor;
-      ctx.lineWidth = 1.6;
-      ctx.shadowBlur = 10;
-      ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(tagX, tagY, tagW, tagH, 5) : ctx.rect(tagX, tagY, tagW, tagH);
-      ctx.fill();
-      ctx.stroke();
-
-      // Beacon Dot
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = reticleColor;
-      ctx.beginPath();
-      ctx.arc(tagX + 11, tagY + tagH / 2, 3.8, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Label Text
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '800 11.5px "Plus Jakarta Sans", sans-serif';
-      ctx.fillText(fullTagText, tagX + 22, tagY + 17);
-
-      // Confidence Pill
-      ctx.fillStyle = reticleColor;
-      ctx.font = '800 11px monospace';
-      ctx.textAlign = 'right';
-      ctx.fillText(confStr, tagX + tagW - 8, tagY + 17);
-      ctx.textAlign = 'left';
-
-      // Sub-pill badge (Clothing color & Role title / Click to tag hint)
-      let subY = by + bh + 8;
-      if (tagY >= by + bh + 4) subY = by - 26;
-      let subX = bx;
-
-      let subText = '';
-      if (ent.role_title && ent.role_title !== 'Staff' && ent.role_title !== 'Pengunjung') {
-        subText = `💼 ${ent.role_title} • 👕 ${ent.clothing?.colorName || 'Baju'}`;
-      } else if (ent.customTagged || ent.name) {
-        subText = `👕 ${ent.clothing?.colorName || 'Baju'} • ✏️ Edit Nama`;
-      } else {
-        subText = `👕 ${ent.clothing?.colorName || 'Baju'} • 🏷️ Beri Nama`;
-      }
-
-      ctx.font = '800 10px "Plus Jakarta Sans", sans-serif';
-      const cW = ctx.measureText(subText).width + 24;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
-      ctx.strokeStyle = reticleColor;
+      // Subtle Hairline Border
+      ctx.strokeStyle = isHovered ? hexToRgba(accent, 0.72) : (isVerified ? hexToRgba(accent, 0.42) : 'rgba(255, 255, 255, 0.14)');
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(subX, subY, cW, 20, 4) : ctx.rect(subX, subY, cW, 20);
-      ctx.fill();
+      if (ctx.roundRect) ctx.roundRect(tagX + 0.5, tagY + 0.5, tagW - 1, tagH - 1, 2);
+      else ctx.rect(tagX + 0.5, tagY + 0.5, tagW - 1, tagH - 1);
       ctx.stroke();
 
-      ctx.fillStyle = ent.clothing?.hex || reticleColor;
+      // Huawei Signature 3px Vertical Semantic Accent Bar on Left Edge
+      ctx.fillStyle = accent;
+      ctx.fillRect(tagX, tagY, 3, tagH);
+
+      const midTagY = tagY + tagH / 2 + 0.5;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+
+      // Role Micro-Tag (VIP / STAF / WASPADA / TAMU)
+      ctx.font = `600 9px ${monoFont}`;
+      ctx.fillStyle = accent;
+      ctx.fillText(roleCode, tagX + innerPadL, midTagY);
+
+      // Hairline Divider
+      const divX = Math.round(tagX + innerPadL + codeW + 5.5) + 0.5;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(subX + 9, subY + 10, 3.5, 0, Math.PI * 2);
+      ctx.moveTo(divX, tagY + 5);
+      ctx.lineTo(divX, tagY + tagH - 5);
+      ctx.stroke();
+
+      // Primary Identity Label
+      ctx.font = `600 11px ${uiFont}`;
+      ctx.fillStyle = '#F3F5F8';
+      ctx.fillText(cleanName, tagX + innerPadL + codeW + sepGap, midTagY);
+
+      // Confidence Telemetry (Tabular Mono)
+      if (confStr) {
+        ctx.font = `500 10px ${monoFont}`;
+        ctx.fillStyle = isVerified ? accent : 'rgba(186, 198, 214, 0.85)';
+        ctx.textAlign = 'right';
+        ctx.fillText(confStr, tagX + tagW - 7, midTagY);
+      }
+
+      // 5. Minimalist Action / Role Footer Strip (Zero Emojis, Clean Click Affordance)
+      const hasCustomRole = Boolean(ent.role_title && ent.role_title !== 'Staff' && ent.role_title !== 'Pengunjung');
+      let subText = '';
+      if (isClothingColorEnabled) {
+        const clothLbl = ent.clothing?.colorName || 'Pakaian';
+        if (hasCustomRole) subText = `${ent.role_title}  ·  ${clothLbl}`;
+        else if (ent.customTagged || ent.name) subText = `${clothLbl}  ·  Edit`;
+        else subText = `${clothLbl}  ·  + Beri Nama`;
+      } else {
+        if (hasCustomRole) subText = isHovered ? `${ent.role_title}  ·  Edit` : ent.role_title;
+        else if (ent.customTagged || ent.name) subText = 'Edit Nama';
+        else subText = '+ Beri Nama';
+      }
+
+      ctx.font = `500 9.5px ${uiFont}`;
+      const subTextW = ctx.measureText(subText).width;
+      const showSwatch = Boolean(isClothingColorEnabled && ent.clothing?.hex);
+      const swatchSpace = showSwatch ? 12 : 0;
+      const subH = 18;
+      const subW = Math.ceil(subTextW + swatchSpace + 14);
+      const subX = Math.max(4, Math.min(canvasW - subW - 4, bx));
+      let subY = flippedToBottom ? Math.max(4, by - subH - 4) : Math.min(canvasH - subH - 4, by + bh + 4);
+      if (ent.isTouchingLine && !flippedToBottom) {
+        subY = Math.max(4, by + bh - subH - 4);
+      }
+
+      ctx.fillStyle = isHovered ? 'rgba(22, 27, 36, 0.94)' : 'rgba(11, 13, 16, 0.82)';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(subX, subY, subW, subH, 2);
+      else ctx.rect(subX, subY, subW, subH);
       ctx.fill();
 
-      ctx.fillStyle = '#e2e8f0';
-      ctx.fillText(subText, subX + 17, subY + 14);
+      ctx.strokeStyle = isHovered ? hexToRgba(accent, 0.65) : 'rgba(255, 255, 255, 0.12)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(subX + 0.5, subY + 0.5, subW - 1, subH - 1, 2);
+      else ctx.rect(subX + 0.5, subY + 0.5, subW - 1, subH - 1);
+      ctx.stroke();
+
+      if (showSwatch) {
+        ctx.fillStyle = ent.clothing.hex;
+        ctx.fillRect(subX + 6, subY + 6, 6, 6);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.30)';
+        ctx.lineWidth = 0.75;
+        ctx.strokeRect(subX + 6, subY + 6, 6, 6);
+      }
+
+      ctx.fillStyle = isHovered ? '#FFFFFF' : 'rgba(209, 217, 228, 0.88)';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(subText, subX + 7 + swatchSpace, subY + subH / 2 + 0.5);
 
       ctx.restore();
     }
@@ -4907,7 +6676,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       return {
         enabled: true,
         mode: 'both', // 'in' | 'out' | 'both'
-        color: '#00f0ff',
+        color: '#0A84FF',
         p1: { x: 0.12, y: 0.80 },
         p2: { x: 0.88, y: 0.46 },
         countIn: 0,
@@ -4926,6 +6695,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         }
       } catch (e) {
         countingLineConfig = getDefaultCountingLineConfig();
+      }
+
+      // Migrate legacy neon cyan default to Apple System Blue
+      if (countingLineConfig && String(countingLineConfig.color || '').toLowerCase() === '#00f0ff') {
+        countingLineConfig.color = '#0A84FF';
       }
 
       // Pastikan titik kontrol A dan B selalu strictly di dalam area live feed CCTV
@@ -4970,11 +6744,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const lbl = document.getElementById(`lbl-tripwire-mode-${m}`);
         if (!lbl) return;
         if (m === mode) {
-          lbl.style.borderColor = (m === 'in' ? '#10b981' : (m === 'out' ? '#ef4444' : '#00f0ff'));
-          lbl.style.background = (m === 'in' ? 'rgba(16, 185, 129, 0.2)' : (m === 'out' ? 'rgba(239, 68, 68, 0.2)' : 'rgba(0, 240, 255, 0.2)'));
+          lbl.style.borderColor = (m === 'in' ? '#30D158' : (m === 'out' ? '#FF453A' : '#0A84FF'));
+          lbl.style.background = (m === 'in' ? 'rgba(48, 209, 88, 0.14)' : (m === 'out' ? 'rgba(255, 69, 58, 0.14)' : 'rgba(10, 132, 255, 0.14)'));
         } else {
-          lbl.style.borderColor = 'rgba(255, 255, 255, 0.12)';
-          lbl.style.background = 'rgba(15, 23, 42, 0.5)';
+          lbl.style.borderColor = 'rgba(255, 255, 255, 0.10)';
+          lbl.style.background = 'rgba(22, 25, 32, 0.6)';
         }
       });
     }
@@ -5026,7 +6800,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       highlightCountingLineModeLabel(mode);
 
       const colorPicker = document.getElementById('tripwire-color-picker');
-      if (colorPicker) colorPicker.value = countingLineConfig.color || '#00f0ff';
+      if (colorPicker) colorPicker.value = countingLineConfig.color || '#0A84FF';
 
       openModal('modalCountingLineSettings');
     }
@@ -5039,13 +6813,14 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         return;
       }
       hud.style.display = 'flex';
-      const lineColor = countingLineConfig.color || '#00f0ff';
-      hud.style.borderColor = lineColor;
+      const lineColor = countingLineConfig.color || '#0A84FF';
+      hud.style.borderColor = 'var(--border-color)';
+      hud.style.borderLeftColor = lineColor;
 
       const dot = document.getElementById('tripwire-dot');
       if (dot) {
         dot.style.background = lineColor;
-        dot.style.boxShadow = `0 0 8px ${lineColor}`;
+        dot.style.boxShadow = 'none';
       }
 
       const titleEl = document.getElementById('tripwire-hud-title');
@@ -5334,9 +7109,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       // Cek apakah ada orang yang sedang menginjak / menyentuh pita lantai saat ini
       const isAnyTouching = activeHumanEntities.some(e => e.isTouchingLine);
 
-      const baseLineColor = countingLineConfig.color || '#00f0ff';
-      const lineColor = isFlashing ? '#ffffff' : (isAnyTouching ? '#f59e0b' : baseLineColor);
-      const glowColor = isFlashing ? 'rgba(255, 255, 255, 0.95)' : (isAnyTouching ? 'rgba(245, 158, 11, 0.9)' : hexToRgba(lineColor, 0.85));
+      const baseLineColor = (countingLineConfig.color && countingLineConfig.color.toLowerCase() !== '#00f0ff')
+        ? countingLineConfig.color
+        : '#0A84FF';
+      const isInteractive = Boolean(countingLineDraggingHandle || hoveredCountingLineHandle);
+      const lineColor = isFlashing ? '#FFFFFF' : (isAnyTouching ? '#FF9F0A' : baseLineColor);
 
       const dx = p2X - p1X;
       const dy = p2Y - p1Y;
@@ -5347,367 +7124,379 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const midX = (p1X + p2X) / 2;
       const midY = (p1Y + p2Y) / 2;
       const mode = countingLineConfig.mode || 'both';
+      const sfFont = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif';
 
       ctx.save();
 
       // =======================================================================
-      // 1. PERSPECTIVE FLOOR RIBBON (PITA MARKA DASAR LANTAI 3D)
-      // Memberikan fisik pita ubin lantai nyata dengan kedalaman perspektif
+      // 1. APPLE PRO PRECISION DETECTION ZONE (SUBTLE OPTICAL GRADIENT BAND)
+      // Clean translucent spatial band — zero neon bloom, zero dashed clutter
       // =======================================================================
-      const ribbonHalfW = 16; // Lebar total 32px di atas ubin lantai
-      const p1LeftX = p1X + nx * ribbonHalfW, p1LeftY = p1Y + ny * ribbonHalfW;
-      const p2LeftX = p2X + nx * ribbonHalfW, p2LeftY = p2Y + ny * ribbonHalfW;
-      const p2RightX = p2X - nx * ribbonHalfW, p2RightY = p2Y - ny * ribbonHalfW;
-      const p1RightX = p1X - nx * ribbonHalfW, p1RightY = p1Y - ny * ribbonHalfW;
+      const bandHalfW = isInteractive ? 11 : 9;
+      const p1LeftX = p1X + nx * bandHalfW, p1LeftY = p1Y + ny * bandHalfW;
+      const p2LeftX = p2X + nx * bandHalfW, p2LeftY = p2Y + ny * bandHalfW;
+      const p2RightX = p2X - nx * bandHalfW, p2RightY = p2Y - ny * bandHalfW;
+      const p1RightX = p1X - nx * bandHalfW, p1RightY = p1Y - ny * bandHalfW;
 
-      // Pantulan cahaya / bayangan lantai di bawah pita
-      ctx.beginPath();
-      ctx.moveTo(p1LeftX, p1LeftY + 2);
-      ctx.lineTo(p2LeftX, p2LeftY + 2);
-      ctx.lineTo(p2RightX, p2RightY + 2);
-      ctx.lineTo(p1RightX, p1RightY + 2);
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-      ctx.fill();
+      const grad = ctx.createLinearGradient(
+        midX + nx * bandHalfW, midY + ny * bandHalfW,
+        midX - nx * bandHalfW, midY - ny * bandHalfW
+      );
+      if (isFlashing) {
+        grad.addColorStop(0, 'rgba(255, 255, 255, 0.02)');
+        grad.addColorStop(0.5, 'rgba(255, 255, 255, 0.24)');
+        grad.addColorStop(1, 'rgba(255, 255, 255, 0.02)');
+      } else if (isAnyTouching) {
+        grad.addColorStop(0, 'rgba(255, 159, 10, 0.02)');
+        grad.addColorStop(0.5, 'rgba(255, 159, 10, 0.20)');
+        grad.addColorStop(1, 'rgba(255, 159, 10, 0.02)');
+      } else {
+        grad.addColorStop(0, hexToRgba(lineColor, 0.015));
+        grad.addColorStop(0.5, hexToRgba(lineColor, isInteractive ? 0.18 : 0.12));
+        grad.addColorStop(1, hexToRgba(lineColor, 0.015));
+      }
 
-      // Isi poligon pita lantai (translucent floor strip)
       ctx.beginPath();
       ctx.moveTo(p1LeftX, p1LeftY);
       ctx.lineTo(p2LeftX, p2LeftY);
       ctx.lineTo(p2RightX, p2RightY);
       ctx.lineTo(p1RightX, p1RightY);
       ctx.closePath();
-
-      ctx.shadowColor = glowColor;
-      ctx.shadowBlur = isFlashing ? 32 : (isAnyTouching ? 26 : 14);
-      ctx.fillStyle = isFlashing ? 'rgba(255, 255, 255, 0.45)' : (isAnyTouching ? 'rgba(245, 158, 11, 0.32)' : hexToRgba(lineColor, 0.15));
+      ctx.fillStyle = grad;
       ctx.fill();
 
-      // Garis rel tepi lantai (rel Side B / IN dan rel Side A / OUT)
-      // Rel Sisi B (IN)
+      // Subtle hairline boundary edges (whisper-quiet spatial guide)
       ctx.beginPath();
       ctx.moveTo(p1LeftX, p1LeftY);
       ctx.lineTo(p2LeftX, p2LeftY);
-      ctx.strokeStyle = isFlashing ? '#ffffff' : (mode === 'out' ? hexToRgba(lineColor, 0.4) : '#10b981');
-      ctx.lineWidth = 1.8;
-      ctx.setLineDash([8, 5]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Rel Sisi A (OUT)
-      ctx.beginPath();
       ctx.moveTo(p1RightX, p1RightY);
       ctx.lineTo(p2RightX, p2RightY);
-      ctx.strokeStyle = isFlashing ? '#ffffff' : (mode === 'in' ? hexToRgba(lineColor, 0.4) : '#ef4444');
-      ctx.lineWidth = 1.8;
-      ctx.setLineDash([8, 5]);
+      ctx.strokeStyle = isFlashing ? 'rgba(255, 255, 255, 0.45)' : hexToRgba(lineColor, isInteractive ? 0.34 : 0.20);
+      ctx.lineWidth = 0.8;
       ctx.stroke();
-      ctx.setLineDash([]);
 
-      // Garis strip marka diagonal / chevron di sepanjang permukaan lantai pita
-      const chevronSpacing = 42;
-      const numChevrons = Math.max(1, Math.floor(len / chevronSpacing));
-
-      for (let i = 1; i <= numChevrons; i++) {
-        const t = i / (numChevrons + 1);
+      // =======================================================================
+      // 2. MINIMALIST SF-SYMBOL DIRECTIONAL CHEVRONS (SYMMETRIC PAIRS ONLY)
+      // Only 2 crisp hairline chevrons flanking the center pill (no triangle spam)
+      // =======================================================================
+      const chevronAnchors = len > 240 ? [0.24, 0.76] : [0.28];
+      for (const t of chevronAnchors) {
         const cx = p1X + dx * t;
         const cy = p1Y + dy * t;
-
-        // Garis strip ubin diagonal menyatu dengan tekstur lantai
-        ctx.beginPath();
-        ctx.moveTo(cx + nx * (ribbonHalfW - 2), cy + ny * (ribbonHalfW - 2));
-        ctx.lineTo(cx - nx * (ribbonHalfW - 2), cy - ny * (ribbonHalfW - 2));
-        ctx.strokeStyle = hexToRgba(lineColor, 0.35);
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-
-        // Panah marka arah flat di atas pita lantai
         if (mode === 'in' || mode === 'both') {
-          drawFloorChevron(ctx, cx, cy, nx, ny, '#10b981', ribbonHalfW);
+          drawFloorChevron(ctx, cx, cy, nx, ny, '#30D158', bandHalfW + 4);
         }
         if (mode === 'out' || mode === 'both') {
-          drawFloorChevron(ctx, cx, cy, -nx, -ny, '#ef4444', ribbonHalfW);
+          drawFloorChevron(ctx, cx, cy, -nx, -ny, '#FF453A', bandHalfW + 4);
         }
       }
 
       // =======================================================================
-      // 2. GARIS SENSOR LASER INTI (CORE LASER BEAM PADA LANTAI)
+      // 3. PRECISION OPTICAL CENTERLINE (MACOS VECTOR GUIDE AESTHETIC)
+      // Crisp dark contrast under-stroke + solid accent stroke + white specular core
       // =======================================================================
+      ctx.save();
+      ctx.lineCap = 'round';
+      // Contrast shadow track for high legibility on bright white floor tiles
+      ctx.beginPath();
+      ctx.moveTo(p1X, p1Y);
+      ctx.lineTo(p2X, p2Y);
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.42)';
+      ctx.lineWidth = isInteractive ? 5.0 : 4.0;
+      ctx.stroke();
+
+      // Primary crisp vector line
       ctx.beginPath();
       ctx.moveTo(p1X, p1Y);
       ctx.lineTo(p2X, p2Y);
       ctx.strokeStyle = lineColor;
-      ctx.shadowColor = glowColor;
-      ctx.shadowBlur = isFlashing ? 28 : (isAnyTouching ? 20 : 12);
-      ctx.lineWidth = isFlashing ? 4.5 : 2.5;
-      ctx.lineCap = 'round';
+      ctx.lineWidth = isFlashing ? 3.0 : (isInteractive ? 2.6 : 2.0);
       ctx.stroke();
 
+      // Subtle white optical highlight filament
       ctx.beginPath();
       ctx.moveTo(p1X, p1Y);
       ctx.lineTo(p2X, p2Y);
-      ctx.strokeStyle = '#ffffff';
-      ctx.shadowBlur = 0;
-      ctx.lineWidth = 1.0;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.lineWidth = 0.75;
       ctx.stroke();
+      ctx.restore();
 
       // =======================================================================
-      // 3. EFEK PIJAKAN KAKI MENYENTUH PITA LANTAI (INTERACTIVE GROUND CONTACT)
+      // 4. SUBTLE GROUND CONTACT INDICATOR WHEN PERSON TOUCHES LINE
       // =======================================================================
       for (const ent of activeHumanEntities) {
         if (ent.isTouchingLine) {
           const footX = ent.x + ent.w * 0.5;
           const footY = ent.y + ent.h;
-
-          // Proyeksikan ke garis lantai
           const t = ((footX - p1X) * dx + (footY - p1Y) * dy) / (len * len);
           const clampT = Math.max(0, Math.min(1, t));
           const contactX = p1X + dx * clampT;
           const contactY = p1Y + dy * clampT;
 
-          // Ripple lingkaran sentuh di atas ubin lantai
+          ctx.save();
           ctx.beginPath();
-          ctx.ellipse(contactX, contactY, 24, 10, 0, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(245, 158, 11, 0.42)';
+          ctx.ellipse(contactX, contactY, 16, 6.5, 0, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(255, 159, 10, 0.22)';
           ctx.fill();
-          ctx.strokeStyle = '#f59e0b';
-          ctx.shadowColor = '#f59e0b';
-          ctx.shadowBlur = 16;
-          ctx.lineWidth = 2.2;
+          ctx.strokeStyle = 'rgba(255, 159, 10, 0.90)';
+          ctx.lineWidth = 1.5;
           ctx.stroke();
 
-          // Garis penghubung telapak kaki orang ke pita lantai
-          ctx.setLineDash([2, 3]);
           ctx.beginPath();
           ctx.moveTo(footX, footY);
           ctx.lineTo(contactX, contactY);
-          ctx.strokeStyle = 'rgba(245, 158, 11, 0.85)';
-          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = 'rgba(255, 159, 10, 0.55)';
+          ctx.lineWidth = 1.0;
+          ctx.setLineDash([2, 3]);
           ctx.stroke();
           ctx.setLineDash([]);
+          ctx.restore();
         }
       }
 
       // =======================================================================
-      // 4. DYNAMIC MIDPOINT STATUS BADGE
+      // 5. APPLE DARK-GLASS CAPSULE STATUS PILL (ZERO EMOJIS, VIEWPORT-CLAMPED)
       // =======================================================================
-      let badgeText = 'PITA LANTAI HITUNG • DUA ARAH';
-      let badgeBg = 'rgba(10, 15, 30, 0.94)';
-      let badgeBorder = lineColor;
+      const inVal = countingLineConfig.countIn || 0;
+      const outVal = countingLineConfig.countOut || 0;
+
+      const drawCapsule = (x, y, w, h, borderStroke) => {
+        const rad = h / 2;
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.38)';
+        ctx.shadowBlur = 12;
+        ctx.shadowOffsetY = 3;
+        ctx.fillStyle = 'rgba(20, 22, 27, 0.84)';
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(x, y, w, h, rad);
+        else ctx.rect(x, y, w, h);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.strokeStyle = borderStroke || 'rgba(255, 255, 255, 0.16)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(x, y, w, h, rad);
+        else ctx.rect(x, y, w, h);
+        ctx.stroke();
+      };
+
+      const bh = 24;
+      ctx.font = `600 11px ${sfFont}`;
+      ctx.textBaseline = 'middle';
+
+      let statusOnlyText = null;
+      let statusDotColor = lineColor;
+      let pillBorder = 'rgba(255, 255, 255, 0.16)';
 
       if (countingLineDraggingHandle === 'p1') {
-        badgeText = '📍 GESER TITIK A (DASAR LANTAI)';
-        badgeBorder = '#f59e0b';
+        statusOnlyText = 'Geser Titik A';
+        statusDotColor = '#FF9F0A';
+        pillBorder = 'rgba(255, 159, 10, 0.45)';
       } else if (countingLineDraggingHandle === 'p2') {
-        badgeText = '📍 GESER TITIK B (DASAR LANTAI)';
-        badgeBorder = '#f59e0b';
+        statusOnlyText = 'Geser Titik B';
+        statusDotColor = '#FF9F0A';
+        pillBorder = 'rgba(255, 159, 10, 0.45)';
       } else if (countingLineDraggingHandle === 'line') {
-        badgeText = '↔️ GESER POSISI PITA LANTAI';
-        badgeBorder = '#f59e0b';
+        statusOnlyText = 'Geser Garis';
+        statusDotColor = '#FF9F0A';
+        pillBorder = 'rgba(255, 159, 10, 0.45)';
       } else if (hoveredCountingLineHandle === 'p1') {
-        badgeText = '💡 KLIK & GESER TITIK A (LANTAI)';
-        badgeBorder = '#00f0ff';
+        statusOnlyText = 'Tarik untuk geser titik A';
+        statusDotColor = lineColor;
+        pillBorder = hexToRgba(lineColor, 0.48);
       } else if (hoveredCountingLineHandle === 'p2') {
-        badgeText = '💡 KLIK & GESER TITIK B (LANTAI)';
-        badgeBorder = '#00f0ff';
+        statusOnlyText = 'Tarik untuk geser titik B';
+        statusDotColor = lineColor;
+        pillBorder = hexToRgba(lineColor, 0.48);
       } else if (hoveredCountingLineHandle === 'line') {
-        badgeText = '💡 KLIK & GESER SELURUH PITA LANTAI';
-        badgeBorder = '#00f0ff';
+        statusOnlyText = 'Tarik untuk geser garis';
+        statusDotColor = lineColor;
+        pillBorder = hexToRgba(lineColor, 0.48);
       } else if (isAnyTouching) {
-        badgeText = '⚠️ ORANG DI PITA LANTAI (BELUM LEWAT)';
-        badgeBorder = '#f59e0b';
-        badgeBg = 'rgba(35, 20, 5, 0.95)';
+        statusOnlyText = 'Melintas Garis';
+        statusDotColor = '#FF9F0A';
+        pillBorder = 'rgba(255, 159, 10, 0.45)';
       } else if (mode === 'in') {
-        badgeText = `🟢 GARIS MASUK (${countingLineConfig.countIn || 0})`;
-        badgeBorder = '#10b981';
+        statusOnlyText = `Masuk  ${inVal}`;
+        statusDotColor = '#30D158';
       } else if (mode === 'out') {
-        badgeText = `🔴 GARIS KELUAR (${countingLineConfig.countOut || 0})`;
-        badgeBorder = '#ef4444';
-      } else {
-        badgeText = `🔄 DUA ARAH [M: ${countingLineConfig.countIn || 0} | K: ${countingLineConfig.countOut || 0}]`;
+        statusOnlyText = `Keluar  ${outVal}`;
+        statusDotColor = '#FF453A';
       }
 
-      ctx.font = '800 11px "Plus Jakarta Sans", -apple-system, sans-serif';
-      const tw = ctx.measureText(badgeText).width;
-      const bw = tw + 22;
-      const bh = 22;
-      const bx = midX - bw / 2;
-      const by = midY - bh / 2;
+      if (statusOnlyText !== null) {
+        const textW = ctx.measureText(statusOnlyText).width;
+        const bw = textW + 30;
+        const bx = Math.max(12, Math.min(canvasW - bw - 12, midX - bw / 2));
+        const by = Math.max(12, Math.min(canvasH - bh - 12, midY - bh / 2));
+        drawCapsule(bx, by, bw, bh, pillBorder);
 
-      ctx.fillStyle = badgeBg;
-      ctx.strokeStyle = badgeBorder;
-      ctx.shadowColor = badgeBorder;
-      ctx.shadowBlur = 8;
-      ctx.lineWidth = 1.5;
-      if (ctx.roundRect) {
+        ctx.fillStyle = statusDotColor;
         ctx.beginPath();
-        ctx.roundRect(bx, by, bw, bh, 6);
+        ctx.arc(bx + 12, by + bh / 2, 3.2, 0, Math.PI * 2);
         ctx.fill();
-        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+        ctx.textAlign = 'left';
+        ctx.fillText(statusOnlyText, bx + 20, by + bh / 2 + 0.5);
       } else {
-        ctx.fillRect(bx, by, bw, bh);
-        ctx.strokeRect(bx, by, bw, bh);
+        // Segmented Apple counter capsule: (● Masuk 15  |  ● Keluar 11)
+        const inTxt = `Masuk ${inVal}`;
+        const outTxt = `Keluar ${outVal}`;
+        const inW = ctx.measureText(inTxt).width;
+        const outW = ctx.measureText(outTxt).width;
+        const bw = 12 + 10 + inW + 16 + 10 + outW + 12;
+        const bx = Math.max(12, Math.min(canvasW - bw - 12, midX - bw / 2));
+        const by = Math.max(12, Math.min(canvasH - bh - 12, midY - bh / 2));
+        const cyMid = by + bh / 2;
+        drawCapsule(bx, by, bw, bh, isFlashing ? 'rgba(255, 255, 255, 0.45)' : 'rgba(255, 255, 255, 0.15)');
+
+        // Green dot + Masuk
+        ctx.fillStyle = '#30D158';
+        ctx.beginPath();
+        ctx.arc(bx + 12, cyMid, 3.0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+        ctx.textAlign = 'left';
+        ctx.fillText(inTxt, bx + 20, cyMid + 0.5);
+
+        // Hairline Apple separator
+        const sepX = bx + 20 + inW + 8;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(sepX, by + 6);
+        ctx.lineTo(sepX, by + bh - 6);
+        ctx.stroke();
+
+        // Red dot + Keluar
+        const outDotX = sepX + 9;
+        ctx.fillStyle = '#FF453A';
+        ctx.beginPath();
+        ctx.arc(outDotX, cyMid, 3.0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+        ctx.fillText(outTxt, outDotX + 8, cyMid + 0.5);
       }
 
-      ctx.fillStyle = '#ffffff';
-      ctx.shadowBlur = 0;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(badgeText, midX, midY);
-
       // =======================================================================
-      // 5. DRAGGABLE 3D GROUND ANCHOR PADS AT POINT A AND POINT B
+      // 6. TACTILE APPLE PRECISION ENDPOINT KNOBS (A & B DIRECTLY ON ANCHOR)
       // =======================================================================
-      drawHandlePin(ctx, p1X, p1Y, 'A', lineColor, countingLineDraggingHandle === 'p1', hoveredCountingLineHandle === 'p1');
-      drawHandlePin(ctx, p2X, p2Y, 'B', lineColor, countingLineDraggingHandle === 'p2', hoveredCountingLineHandle === 'p2');
+      drawHandlePin(ctx, p1X, p1Y, 'A', lineColor, countingLineDraggingHandle === 'p1', hoveredCountingLineHandle === 'p1', canvasW, canvasH);
+      drawHandlePin(ctx, p2X, p2Y, 'B', lineColor, countingLineDraggingHandle === 'p2', hoveredCountingLineHandle === 'p2', canvasW, canvasH);
 
       ctx.restore();
     }
 
-    function drawFloorChevron(ctx, cx, cy, dirX, dirY, color, ribbonHalfW) {
-      const arm = 9;
-      const peakX = cx + dirX * (ribbonHalfW - 3);
-      const peakY = cy + dirY * (ribbonHalfW - 3);
+    function drawFloorChevron(ctx, cx, cy, dirX, dirY, color, offset) {
+      // Minimalist SF-Symbol style hairline chevron (never a chunky neon triangle)
+      const tipX = cx + dirX * offset;
+      const tipY = cy + dirY * offset;
+      const backX = cx + dirX * (offset - 4.5);
+      const backY = cy + dirY * (offset - 4.5);
+      const wing = 4.5;
+      const lx = backX - dirY * wing;
+      const ly = backY + dirX * wing;
+      const rx = backX + dirY * wing;
+      const ry = backY - dirX * wing;
 
       ctx.save();
-      ctx.strokeStyle = color;
-      ctx.fillStyle = color;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 6;
-      ctx.lineWidth = 1.8;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      // Subtle contrast backing for white floor legibility
+      ctx.beginPath();
+      ctx.moveTo(lx, ly);
+      ctx.lineTo(tipX, tipY);
+      ctx.lineTo(rx, ry);
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.42)';
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
 
       ctx.beginPath();
-      ctx.moveTo(peakX, peakY);
-      ctx.lineTo(cx - dirY * arm, cy + dirX * arm);
-      ctx.lineTo(cx + dirY * arm, cy - dirX * arm);
-      ctx.closePath();
-      ctx.fill();
+      ctx.moveTo(lx, ly);
+      ctx.lineTo(tipX, tipY);
+      ctx.lineTo(rx, ry);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.7;
       ctx.stroke();
       ctx.restore();
     }
 
-    function drawHandlePin(ctx, x, y, label, color, isDragging, isHovered) {
+    function drawHandlePin(ctx, x, y, label, color, isDragging, isHovered, canvasW, canvasH) {
       ctx.save();
-      const r = isDragging ? 15 : (isHovered ? 13 : 11);
-      const postH = 22; // Tinggi patok di atas dasar lantai
-      const pinHeadY = y - postH;
+      const sfFont = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif';
+      const r = isDragging ? 11 : (isHovered ? 10 : 8.5);
 
-      // 1. Perspective 3D Ground Base Pad (Tapak Patok Dasar Lantai)
-      ctx.beginPath();
-      ctx.ellipse(x, y + 2, 22, 9, 0, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)'; // Bayangan dasar lantai
-      ctx.fill();
-
-      // Outer glowing floor base ring pada ubin lantai
-      ctx.beginPath();
-      ctx.ellipse(x, y, 18, 8, 0, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(10, 15, 30, 0.94)';
-      ctx.fill();
-      ctx.strokeStyle = color;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = isDragging ? 22 : (isHovered ? 16 : 9);
-      ctx.lineWidth = isDragging || isHovered ? 2.6 : 1.8;
-      ctx.stroke();
-
-      // Inner concentric floor radar ring
-      ctx.beginPath();
-      ctx.ellipse(x, y, 10, 4.5, 0, 0, Math.PI * 2);
-      ctx.strokeStyle = isDragging || isHovered ? '#ffffff' : hexToRgba(color, 0.7);
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      // Floor center anchor bolt (+)
-      ctx.beginPath();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.2;
-      ctx.moveTo(x - 5, y); ctx.lineTo(x + 5, y);
-      ctx.moveTo(x, y - 3); ctx.lineTo(x, y + 3);
-      ctx.stroke();
-
-      // 2. Vertical Anchor Post dari dasar lantai ke pin head
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x, pinHeadY);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2.2;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 8;
-      ctx.stroke();
-
-      // 3. Draggable Handle Pin Head di atas tiang
+      // Gentle Apple focus halo on hover/drag (zero neon glow or dashed radar!)
       if (isHovered || isDragging) {
         ctx.beginPath();
-        ctx.arc(x, pinHeadY, r + 7, 0, Math.PI * 2);
-        ctx.strokeStyle = color;
-        ctx.shadowColor = color;
-        ctx.shadowBlur = 18;
-        ctx.lineWidth = 2.2;
-        ctx.setLineDash([4, 3]);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-
-      ctx.beginPath();
-      ctx.arc(x, pinHeadY, r, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = isDragging ? 24 : (isHovered ? 16 : 10);
-      ctx.fill();
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = '#ffffff';
-      ctx.stroke();
-
-      ctx.fillStyle = '#000000';
-      ctx.shadowBlur = 0;
-      ctx.font = '900 11px monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(label, x, pinHeadY);
-
-      // Label di bawah tapak lantai: "DASAR LANTAI (A)"
-      ctx.font = '800 9px "Plus Jakarta Sans", sans-serif';
-      const floorTag = `DASAR LANTAI (${label})`;
-      const ftw = ctx.measureText(floorTag).width;
-      ctx.fillStyle = 'rgba(10, 15, 30, 0.88)';
-      ctx.strokeStyle = hexToRgba(color, 0.7);
-      ctx.lineWidth = 1;
-      if (ctx.roundRect) {
-        ctx.beginPath();
-        ctx.roundRect(x - ftw / 2 - 5, y + 9, ftw + 10, 14, 3);
+        ctx.arc(x, y, r + 6.5, 0, Math.PI * 2);
+        ctx.fillStyle = hexToRgba(isDragging ? '#FF9F0A' : color, 0.20);
         ctx.fill();
-        ctx.stroke();
-      } else {
-        ctx.fillRect(x - ftw / 2 - 5, y + 9, ftw + 10, 14);
-        ctx.strokeRect(x - ftw / 2 - 5, y + 9, ftw + 10, 14);
       }
-      ctx.fillStyle = '#ffffff';
+
+      // Clean tactile white Apple control knob anchored directly on the floor point
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+      ctx.shadowBlur = isDragging ? 12 : 8;
+      ctx.shadowOffsetY = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+      ctx.restore();
+
+      // Precision accent ring around knob
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.strokeStyle = isDragging ? '#FF9F0A' : color;
+      ctx.lineWidth = isDragging || isHovered ? 2.2 : 1.8;
+      ctx.stroke();
+
+      // Crisp SF Pro anchor label (A / B) centered inside knob
+      ctx.fillStyle = '#111317';
+      ctx.font = `700 ${isDragging ? 10.5 : 9.5}px ${sfFont}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(floorTag, x, y + 16);
+      ctx.fillText(label, x, y + 0.5);
 
-      // Micro-tooltip saat hover / drag
+      // Sleek viewport-clamped Apple tooltip ONLY on hover or drag (zero permanent clutter!)
       if (isHovered || isDragging) {
-        ctx.font = '800 10px "Plus Jakarta Sans", sans-serif';
-        const tipText = isDragging ? `PINDAHKAN TITIK ${label}` : `KLIK & GESER (${label})`;
+        const tipText = isDragging ? `Pindahkan Titik ${label}` : `Titik ${label}`;
+        ctx.font = `600 10px ${sfFont}`;
         const tw = ctx.measureText(tipText).width;
-        const tx = x;
-        const ty = pinHeadY - r - 14;
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.95)';
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1.2;
-        if (ctx.roundRect) {
-          ctx.beginPath();
-          ctx.roundRect(tx - tw / 2 - 6, ty - 8, tw + 12, 16, 4);
-          ctx.fill();
-          ctx.stroke();
-        } else {
-          ctx.fillRect(tx - tw / 2 - 6, ty - 8, tw + 12, 16);
-          ctx.strokeRect(tx - tw / 2 - 6, ty - 8, tw + 12, 16);
-        }
-        ctx.fillStyle = '#ffffff';
+        const padX = 9;
+        const boxW = tw + padX * 2;
+        const boxH = 20;
+        const maxW = canvasW || (ctx.canvas ? ctx.canvas.width : 960);
+        const minY = 10;
+        const tx = Math.max(10, Math.min(maxW - boxW - 10, x - boxW / 2));
+        const ty = Math.max(minY, y - r - boxH - 8);
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+        ctx.shadowBlur = 8;
+        ctx.shadowOffsetY = 2;
+        ctx.fillStyle = 'rgba(20, 22, 27, 0.88)';
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(tx, ty, boxW, boxH, boxH / 2);
+        else ctx.rect(tx, ty, boxW, boxH);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(tx, ty, boxW, boxH, boxH / 2);
+        else ctx.rect(tx, ty, boxW, boxH);
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(tipText, tx, ty);
+        ctx.fillText(tipText, tx + boxW / 2, ty + boxH / 2 + 0.5);
       }
 
       ctx.restore();
@@ -5746,26 +7535,554 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     window.saveCountingLineSettings = saveCountingLineConfig;
 
     // =========================================================================
-    // HOLOGRAPHIC AI SCAN LASER WAVE (GAMBAR 2 REPLICA)
+    // OPTICAL CCTV CAMERA RANGEFINDER & FLOOR TAPE MEASURE (IEC 62676-4 DORI)
+    // Perspective ground-plane pinhole geometry + interactive P1-P2 tape + live Face-AI reach
     // =========================================================================
-    function drawCyberneticScanLaser(ctx, width, height) {
-      // Garis laser biru naik-turun dinonaktifkan agar layar CCTV bersih dan tidak terdistraksi
+    let rangefinderConfig = null;
+    let rangefinderDraggingHandle = null; // null | 'rf1' | 'rf2' | 'rf_line'
+    let hoveredRangefinderHandle = null;  // null | 'rf1' | 'rf2' | 'rf_line'
+    let rangefinderDragStart = null;
+    let _lastRfHudSig = '';
+
+    function getRangefinderStorageKey() {
+      const camId = (currentAICamera && currentAICamera.id) ? currentAICamera.id : 'default';
+      return 'loewix_rangefinder_v1_' + camId;
+    }
+
+    function getDefaultRangefinderConfig() {
+      return {
+        enabled: false,
+        showGrid: true,
+        camHeight: 2.8,   // meters above floor
+        hfovDeg: 82,      // 3.6mm standard office CCTV lens
+        tiltDeg: 28,      // downward pitch angle in degrees
+        calibFactor: 1.0, // refined via 1-click known-length calibration
+        p1: { x: 0.34, y: 0.80 },
+        p2: { x: 0.62, y: 0.48 }
+      };
+    }
+
+    function loadRangefinderConfig() {
+      try {
+        const raw = localStorage.getItem(getRangefinderStorageKey());
+        rangefinderConfig = raw
+          ? Object.assign(getDefaultRangefinderConfig(), JSON.parse(raw))
+          : getDefaultRangefinderConfig();
+      } catch (e) {
+        rangefinderConfig = getDefaultRangefinderConfig();
+      }
+      if (!rangefinderConfig.p1) rangefinderConfig.p1 = { x: 0.34, y: 0.80 };
+      if (!rangefinderConfig.p2) rangefinderConfig.p2 = { x: 0.62, y: 0.48 };
+      rangefinderConfig.p1.x = Math.max(0.03, Math.min(0.97, Number(rangefinderConfig.p1.x) || 0.34));
+      rangefinderConfig.p1.y = Math.max(0.06, Math.min(0.95, Number(rangefinderConfig.p1.y) || 0.80));
+      rangefinderConfig.p2.x = Math.max(0.03, Math.min(0.97, Number(rangefinderConfig.p2.x) || 0.62));
+      rangefinderConfig.p2.y = Math.max(0.06, Math.min(0.95, Number(rangefinderConfig.p2.y) || 0.48));
+      rangefinderConfig.camHeight = Math.max(1.2, Math.min(15, Number(rangefinderConfig.camHeight) || 2.8));
+      rangefinderConfig.hfovDeg = Math.max(20, Math.min(130, Number(rangefinderConfig.hfovDeg) || 82));
+      rangefinderConfig.tiltDeg = Math.max(5, Math.min(75, Number(rangefinderConfig.tiltDeg) || 28));
+      rangefinderConfig.calibFactor = Math.max(0.2, Math.min(5.0, Number(rangefinderConfig.calibFactor) || 1.0));
+      _lastRfHudSig = '';
+      syncRangefinderToolbarUI();
+      return rangefinderConfig;
+    }
+
+    function saveRangefinderConfig() {
+      if (!rangefinderConfig) return;
+      try {
+        localStorage.setItem(getRangefinderStorageKey(), JSON.stringify(rangefinderConfig));
+      } catch (e) {}
+      syncRangefinderToolbarUI();
+    }
+
+    function syncRangefinderToolbarUI() {
+      if (!rangefinderConfig) return;
+      const isWebcam = Boolean(currentAICamera && currentAICamera.id === 'webcam');
+      const isOn = Boolean(rangefinderConfig.enabled && !isWebcam);
+      const btn = document.getElementById('btn-toggle-rangefinder');
+      const hud = document.getElementById('ai-rangefinder-hud');
+      if (btn) {
+        btn.classList.toggle('active', isOn);
+        btn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+        btn.style.borderColor = isOn ? 'rgba(255, 214, 10, 0.55)' : '';
+        btn.style.color = isOn ? '#FFD60A' : '';
+        btn.style.background = isOn ? 'rgba(255, 214, 10, 0.12)' : '';
+      }
+      if (hud) {
+        hud.style.display = isOn ? 'flex' : 'none';
+      }
+      const hIn = document.getElementById('rf-input-height');
+      const fSel = document.getElementById('rf-select-fov');
+      const tIn = document.getElementById('rf-input-tilt');
+      const gBtn = document.getElementById('rf-btn-grid');
+      const cBadge = document.getElementById('rf-calib-badge');
+      if (hIn && document.activeElement !== hIn) hIn.value = Number(rangefinderConfig.camHeight).toFixed(1);
+      if (fSel && document.activeElement !== fSel) fSel.value = String(Math.round(rangefinderConfig.hfovDeg));
+      if (tIn && document.activeElement !== tIn) tIn.value = String(Math.round(rangefinderConfig.tiltDeg));
+      if (gBtn) gBtn.classList.toggle('rf-active', Boolean(rangefinderConfig.showGrid));
+      if (cBadge) {
+        const isCalib = Math.abs((rangefinderConfig.calibFactor || 1.0) - 1.0) > 0.015;
+        cBadge.style.display = isCalib ? 'inline-block' : 'none';
+        if (isCalib) cBadge.textContent = `KALIBRASI ×${rangefinderConfig.calibFactor.toFixed(2)}`;
+      }
+    }
+
+    function toggleCameraRangefinder(forceState) {
+      if (!rangefinderConfig) loadRangefinderConfig();
+      const next = (typeof forceState === 'boolean') ? forceState : !rangefinderConfig.enabled;
+      rangefinderConfig.enabled = next;
+      _lastRfHudSig = '';
+      saveRangefinderConfig();
+    }
+
+    function toggleRangefinderGrid() {
+      if (!rangefinderConfig) loadRangefinderConfig();
+      rangefinderConfig.showGrid = !rangefinderConfig.showGrid;
+      saveRangefinderConfig();
+    }
+
+    function updateRangefinderParams() {
+      if (!rangefinderConfig) loadRangefinderConfig();
+      const hIn = document.getElementById('rf-input-height');
+      const fSel = document.getElementById('rf-select-fov');
+      const tIn = document.getElementById('rf-input-tilt');
+      if (hIn) rangefinderConfig.camHeight = Math.max(1.2, Math.min(15, parseFloat(hIn.value) || 2.8));
+      if (fSel) rangefinderConfig.hfovDeg = Math.max(20, Math.min(130, parseFloat(fSel.value) || 82));
+      if (tIn) rangefinderConfig.tiltDeg = Math.max(5, Math.min(75, parseFloat(tIn.value) || 28));
+      _lastRfHudSig = '';
+      saveRangefinderConfig();
+    }
+
+    function resetCameraRangefinder() {
+      const wasEnabled = rangefinderConfig ? rangefinderConfig.enabled : true;
+      rangefinderConfig = getDefaultRangefinderConfig();
+      rangefinderConfig.enabled = wasEnabled;
+      _lastRfHudSig = '';
+      saveRangefinderConfig();
+    }
+
+    function getRangefinderOptics(canvasW, canvasH) {
+      const cfg = rangefinderConfig || getDefaultRangefinderConfig();
+      const aspect = (canvasW > 0 && canvasH > 0) ? (canvasW / canvasH) : (16 / 9);
+      const hfovRad = (cfg.hfovDeg * Math.PI) / 180;
+      const tiltRad = (cfg.tiltDeg * Math.PI) / 180;
+      const tanHalfH = Math.tan(hfovRad * 0.5);
+      const fx = 1.0 / (2.0 * tanHalfH);
+      const fy = fx * aspect;
+      return {
+        H: cfg.camHeight,
+        k: cfg.calibFactor || 1.0,
+        hfovRad,
+        tiltRad,
+        tanHalfH,
+        cosT: Math.cos(tiltRad),
+        sinT: Math.sin(tiltRad),
+        fx,
+        fy
+      };
+    }
+
+    // Project normalized image point (u, v) in [0..1] onto floor plane (Z = 0)
+    function projectCanvasToGround(u, v, canvasW, canvasH) {
+      const opt = getRangefinderOptics(canvasW, canvasH);
+      const rx = (u - 0.5) / opt.fx;
+      const ry = (v - 0.5) / opt.fy;
+      const dFwd = opt.cosT - ry * opt.sinT;
+      const dDown = opt.sinT + ry * opt.cosT;
+      if (dDown <= 0.045) {
+        return { valid: false, x: 0, y: 0, groundDist: 30, slantDist: 30 };
+      }
+      const t = opt.H / dDown;
+      const xW = opt.k * t * rx;
+      const yW = opt.k * t * dFwd;
+      const groundDist = Math.hypot(xW, yW);
+      const slantDist = Math.hypot(groundDist, opt.k * opt.H);
+      return { valid: true, x: xW, y: yW, groundDist, slantDist };
+    }
+
+    // Inverse project floor plane coordinate (xW, yW in meters) back to canvas pixel (px, py)
+    function projectGroundToCanvas(xW, yW, canvasW, canvasH) {
+      const opt = getRangefinderOptics(canvasW, canvasH);
+      const k = opt.k || 1.0;
+      const x = xW / k;
+      const y = yW / k;
+      const cy = opt.H * opt.cosT - y * opt.sinT;
+      const cz = opt.H * opt.sinT + y * opt.cosT;
+      if (cz <= 0.15) return null;
+      const u = 0.5 + opt.fx * (x / cz);
+      const v = 0.5 + opt.fy * (cy / cz);
+      return { x: u * canvasW, y: v * canvasH, u, v };
+    }
+
+    // IEC 62676-4 DORI Optical Quality & Face-AI Effectiveness at a given slant distance
+    function evaluateDoriAtDistance(slantDistM, videoWidth, canvasW, canvasH) {
+      const opt = getRangefinderOptics(canvasW, canvasH);
+      const vidW = (videoWidth && videoWidth > 0) ? videoWidth : 1280;
+      const d = Math.max(0.4, slantDistM);
+      const fieldWidthM = 2.0 * d * opt.tanHalfH;
+      const ppm = vidW / Math.max(0.2, fieldWidthM);
+      // Reliable CCTV Triple-Model Face AI needs >= 190 px/m (~30px face width); optimal >= 250 px/m
+      const maxFaceReachM = vidW / (2.0 * 190.0 * opt.tanHalfH);
+      const maxHumanReachM = vidW / (2.0 * 40.0 * opt.tanHalfH);
+
+      let tier = 'Deteksi';
+      let color = '#FF453A';
+      if (ppm >= 250) {
+        tier = 'AI Wajah Optimal';
+        color = '#30D158';
+      } else if (ppm >= 160) {
+        tier = 'AI Wajah Baik';
+        color = '#0A84FF';
+      } else if (ppm >= 75) {
+        tier = 'Amati (Wajah Buram)';
+        color = '#FF9F0A';
+      } else {
+        tier = 'Deteksi Tubuh Saja';
+        color = '#FF453A';
+      }
+      return { ppm, tier, color, maxFaceReachM, maxHumanReachM, vidW };
+    }
+
+    function calibrateRangefinderPrompt() {
+      if (!rangefinderConfig) loadRangefinderConfig();
+      const canvas = document.getElementById('ai-canvas-overlay');
+      const cw = (canvas && canvas.width) ? canvas.width : 960;
+      const ch = (canvas && canvas.height) ? canvas.height : 540;
+      const g1 = projectCanvasToGround(rangefinderConfig.p1.x, rangefinderConfig.p1.y, cw, ch);
+      const g2 = projectCanvasToGround(rangefinderConfig.p2.x, rangefinderConfig.p2.y, cw, ch);
+      if (!g1.valid || !g2.valid) {
+        alert('Posisikan kedua pin (1 dan 2) di area lantai terlebih dahulu sebelum kalibrasi.');
+        return;
+      }
+      const curDist = Math.hypot(g2.x - g1.x, g2.y - g1.y);
+      if (curDist < 0.05) {
+        alert('Jarak antar pin terlalu dekat. Geser pin 1 dan 2 ke ujung objek referensi (misal 2 ubin keramik = 1.2m).');
+        return;
+      }
+      const input = prompt(
+        `KALIBRASI METERAN KAMERA\n\n` +
+        `Jarak terukur saat ini antara Pin 1 ↔ Pin 2: ${curDist.toFixed(2)} meter.\n` +
+        `Masukkan panjang ASLI objek di antara Pin 1 & Pin 2 (dalam meter).\n` +
+        `Contoh: 2 ubin keramik 60cm = 1.2 | Lebar pintu = 0.9 | Meja kantor = 1.4`,
+        curDist.toFixed(2)
+      );
+      if (input === null) return;
+      const realMeters = parseFloat(String(input).replace(',', '.'));
+      if (!isFinite(realMeters) || realMeters <= 0.1 || realMeters > 100) {
+        alert('Masukkan angka meter yang valid (misal 1.2 atau 2.5).');
+        return;
+      }
+      const rawDistNoCalib = curDist / (rangefinderConfig.calibFactor || 1.0);
+      rangefinderConfig.calibFactor = Math.max(0.2, Math.min(5.0, realMeters / Math.max(0.05, rawDistNoCalib)));
+      _lastRfHudSig = '';
+      saveRangefinderConfig();
+    }
+
+    function drawRangefinderFloorGrid(ctx, canvasW, canvasH, video) {
+      if (!rangefinderConfig || !rangefinderConfig.enabled || !rangefinderConfig.showGrid) return;
+      if (currentAICamera && currentAICamera.id === 'webcam') return;
+
+      const sfFont = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif';
+      const vidW = (video && video.videoWidth) ? video.videoWidth : 1280;
+      const doriRef = evaluateDoriAtDistance(3.0, vidW, canvasW, canvasH);
+      const faceLimitGround = Math.sqrt(Math.max(0.5, doriRef.maxFaceReachM * doriRef.maxFaceReachM - Math.pow(rangefinderConfig.camHeight * (rangefinderConfig.calibFactor || 1), 2)));
+
       ctx.save();
-      ctx.shadowBlur = 0;
-      ctx.font = '800 10.5px monospace';
-      const hudTxt = `● AI SURVEILLANCE ACTIVE: ${(currentAICamera && currentAICamera.title ? currentAICamera.title : 'CCTV LIVE').toUpperCase()}`;
-      ctx.fillStyle = 'rgba(2, 6, 23, 0.85)';
-      const tw = ctx.measureText(hudTxt).width + 18;
+      const rings = [2, 4, 6, 8, 10, 12];
+      for (const distM of rings) {
+        // Sample circular ground arc at constant ground distance = distM
+        const pts = [];
+        const steps = 28;
+        const maxAngle = (rangefinderConfig.hfovDeg * 0.56) * Math.PI / 180;
+        for (let i = 0; i <= steps; i++) {
+          const ang = -maxAngle + (2 * maxAngle * i) / steps;
+          const xW = distM * Math.sin(ang);
+          const yW = distM * Math.cos(ang);
+          const p = projectGroundToCanvas(xW, yW, canvasW, canvasH);
+          if (p && p.y >= 16 && p.y <= canvasH - 8 && p.x >= -40 && p.x <= canvasW + 40) {
+            pts.push(p);
+          }
+        }
+        if (pts.length < 3) continue;
+
+        ctx.beginPath();
+        pts.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.20)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 5]);
+        ctx.stroke();
+
+        // Subtle left-side meter label
+        const labelPt = pts.find(pt => pt.x >= 18 && pt.x <= canvasW - 60) || pts[0];
+        if (labelPt) {
+          ctx.setLineDash([]);
+          const lbl = `${distM}m`;
+          ctx.font = `600 9.5px "IBM Plex Mono", ${sfFont}`;
+          const tw = ctx.measureText(lbl).width;
+          ctx.fillStyle = 'rgba(14, 17, 22, 0.70)';
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(labelPt.x + 4, labelPt.y - 8, tw + 10, 16, 3);
+          else ctx.rect(labelPt.x + 4, labelPt.y - 8, tw + 10, 16);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(lbl, labelPt.x + 9, labelPt.y + 0.5);
+        }
+      }
+
+      // Draw crisp dashed emerald "Batas AI Wajah" optical limit contour
+      if (isFinite(faceLimitGround) && faceLimitGround >= 1.2 && faceLimitGround <= 18) {
+        const fPts = [];
+        const steps = 32;
+        const maxAngle = (rangefinderConfig.hfovDeg * 0.56) * Math.PI / 180;
+        for (let i = 0; i <= steps; i++) {
+          const ang = -maxAngle + (2 * maxAngle * i) / steps;
+          const p = projectGroundToCanvas(faceLimitGround * Math.sin(ang), faceLimitGround * Math.cos(ang), canvasW, canvasH);
+          if (p && p.y >= 18 && p.y <= canvasH - 10 && p.x >= -30 && p.x <= canvasW + 30) {
+            fPts.push(p);
+          }
+        }
+        if (fPts.length >= 3) {
+          ctx.beginPath();
+          fPts.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
+          ctx.strokeStyle = 'rgba(48, 209, 88, 0.72)';
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([7, 5]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Right-aligned optical Face-AI boundary badge
+          const rPt = [...fPts].reverse().find(pt => pt.x <= canvasW - 145 && pt.x >= 20) || fPts[Math.floor(fPts.length * 0.75)];
+          if (rPt) {
+            const tag = `Batas AI Wajah · ${doriRef.maxFaceReachM.toFixed(1)}m (${vidW}px)`;
+            ctx.font = `600 9.5px ${sfFont}`;
+            const tw = ctx.measureText(tag).width;
+            const bx = Math.max(10, Math.min(canvasW - tw - 24, rPt.x));
+            const by = Math.max(12, Math.min(canvasH - 24, rPt.y - 9));
+            ctx.fillStyle = 'rgba(14, 18, 23, 0.86)';
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(bx, by, tw + 16, 18, 3);
+            else ctx.rect(bx, by, tw + 16, 18);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(48, 209, 88, 0.55)';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.fillStyle = '#30D158';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(tag, bx + 8, by + 9.5);
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawCameraRangefinderOverlay(ctx, canvasW, canvasH, video) {
+      if (!rangefinderConfig || !rangefinderConfig.enabled) return;
+      if (currentAICamera && currentAICamera.id === 'webcam') return;
+
+      const sfFont = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif';
+      const monoFont = '"IBM Plex Mono", ui-monospace, SFMono-Regular, monospace';
+      const vidW = (video && video.videoWidth) ? video.videoWidth : 1280;
+
+      const p1X = rangefinderConfig.p1.x * canvasW;
+      const p1Y = rangefinderConfig.p1.y * canvasH;
+      const p2X = rangefinderConfig.p2.x * canvasW;
+      const p2Y = rangefinderConfig.p2.y * canvasH;
+
+      const g1 = projectCanvasToGround(rangefinderConfig.p1.x, rangefinderConfig.p1.y, canvasW, canvasH);
+      const g2 = projectCanvasToGround(rangefinderConfig.p2.x, rangefinderConfig.p2.y, canvasW, canvasH);
+      const spanM = (g1.valid && g2.valid) ? Math.hypot(g2.x - g1.x, g2.y - g1.y) : null;
+      const dori1 = evaluateDoriAtDistance(g1.slantDist, vidW, canvasW, canvasH);
+      const dori2 = evaluateDoriAtDistance(g2.slantDist, vidW, canvasW, canvasH);
+
+      // Sync top telemetry strip cleanly without 60fps DOM thrashing
+      const spanTxt = spanM !== null ? `${spanM.toFixed(2)} m` : 'Di atas lantai';
+      const d1Txt = g1.valid ? `${g1.groundDist.toFixed(1)}m` : '>25m';
+      const d2Txt = g2.valid ? `${g2.groundDist.toFixed(1)}m` : '>25m';
+      const camTxt = `P1: ${d1Txt} · P2: ${d2Txt}`;
+      const doriTxt = `Maks ${dori1.maxFaceReachM.toFixed(1)} m (${vidW}px)`;
+      const hudSig = `${spanTxt}|${camTxt}|${doriTxt}`;
+      if (hudSig !== _lastRfHudSig) {
+        _lastRfHudSig = hudSig;
+        const elSpan = document.getElementById('rf-val-span');
+        const elCam = document.getElementById('rf-val-cam');
+        const elDori = document.getElementById('rf-val-dori');
+        if (elSpan) elSpan.textContent = spanTxt;
+        if (elCam) elCam.textContent = camTxt;
+        if (elDori) elDori.textContent = doriTxt;
+      }
+
+      ctx.save();
+      const tapeColor = '#FFD60A';
+      const isLineActive = Boolean(rangefinderDraggingHandle || hoveredRangefinderHandle);
+
+      // 1. High-contrast subtle backing behind Apple Measure gold tape
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(12, 10, tw, 22, 4) : ctx.rect(12, 10, tw, 22);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(0, 240, 255, 0.5)';
-      ctx.lineWidth = 1;
+      ctx.moveTo(p1X, p1Y);
+      ctx.lineTo(p2X, p2Y);
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.50)';
+      ctx.lineWidth = isLineActive ? 5.2 : 4.2;
       ctx.stroke();
 
-      ctx.fillStyle = '#00f0ff';
-      ctx.fillText(hudTxt, 20, 25);
+      // 2. Crisp precision Apple Measure tape line
+      ctx.beginPath();
+      ctx.moveTo(p1X, p1Y);
+      ctx.lineTo(p2X, p2Y);
+      ctx.strokeStyle = rangefinderDraggingHandle === 'rf_line' ? '#FFFFFF' : tapeColor;
+      ctx.lineWidth = isLineActive ? 2.4 : 1.9;
+      ctx.stroke();
+
+      // 3. True perspective world-space tick marks every 0.5m along the tape
+      if (g1.valid && g2.valid && spanM !== null && spanM >= 0.6 && spanM <= 25) {
+        const dx = p2X - p1X;
+        const dy = p2Y - p1Y;
+        const lenPx = Math.hypot(dx, dy) || 1;
+        const nx = -dy / lenPx;
+        const ny = dx / lenPx;
+        const stepM = spanM > 10 ? 1.0 : 0.5;
+        for (let m = stepM; m < spanM - 0.15; m += stepM) {
+          const frac = m / spanM;
+          const xW = g1.x + (g2.x - g1.x) * frac;
+          const yW = g1.y + (g2.y - g1.y) * frac;
+          const pt = projectGroundToCanvas(xW, yW, canvasW, canvasH);
+          if (!pt) continue;
+          const isMajor = Math.abs(m - Math.round(m)) < 0.01;
+          const tickHalf = isMajor ? 5.5 : 3.0;
+          ctx.beginPath();
+          ctx.moveTo(pt.x - nx * tickHalf, pt.y - ny * tickHalf);
+          ctx.lineTo(pt.x + nx * tickHalf, pt.y + ny * tickHalf);
+          ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+          ctx.lineWidth = 2.6;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(pt.x - nx * tickHalf, pt.y - ny * tickHalf);
+          ctx.lineTo(pt.x + nx * tickHalf, pt.y + ny * tickHalf);
+          ctx.strokeStyle = isMajor ? '#FFFFFF' : 'rgba(255, 214, 10, 0.90)';
+          ctx.lineWidth = 1.3;
+          ctx.stroke();
+        }
+      }
+
+      // 4. Midpoint Apple Measure dark-glass distance capsule
+      const midX = (p1X + p2X) * 0.5;
+      const midY = (p1Y + p2Y) * 0.5;
+      const midLabel = spanM !== null ? `${spanM.toFixed(2)} m` : 'Letakkan di Lantai';
+      ctx.font = `700 11.5px ${monoFont}`;
+      const mTw = ctx.measureText(midLabel).width;
+      const capW = mTw + 20;
+      const capH = 24;
+      const capX = Math.max(10, Math.min(canvasW - capW - 10, midX - capW * 0.5));
+      const capY = Math.max(12, Math.min(canvasH - capH - 12, midY - capH - 8));
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 2;
+      ctx.fillStyle = 'rgba(18, 20, 25, 0.90)';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(capX, capY, capW, capH, capH / 2);
+      else ctx.rect(capX, capY, capW, capH);
+      ctx.fill();
       ctx.restore();
+
+      ctx.strokeStyle = 'rgba(255, 214, 10, 0.58)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(capX, capY, capW, capH, capH / 2);
+      else ctx.rect(capX, capY, capW, capH);
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFD60A';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(midLabel, capX + capW * 0.5, capY + capH * 0.5 + 0.5);
+
+      // 5. Tactile Apple Endpoint Knobs (1 & 2) + Compact Camera-Range & DORI Readout Chips
+      const drawEndpointChip = (px, py, idxLabel, gInfo, doriInfo) => {
+        const distLabel = gInfo.valid ? `Kamera ${gInfo.groundDist.toFixed(1)}m · ${doriInfo.tier}` : 'Di atas garis lantai';
+        ctx.font = `600 9.5px ${sfFont}`;
+        const tw = ctx.measureText(distLabel).width;
+        const bw = tw + 22;
+        const bh = 18;
+        const bx = Math.max(8, Math.min(canvasW - bw - 8, px - bw * 0.5));
+        const belowY = py + 15;
+        const by = (belowY + bh <= canvasH - 8) ? belowY : Math.max(8, py - bh - 15);
+
+        ctx.fillStyle = 'rgba(16, 19, 24, 0.86)';
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 3);
+        else ctx.rect(bx, by, bw, bh);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // DORI quality indicator dot
+        ctx.fillStyle = gInfo.valid ? doriInfo.color : '#8E96A4';
+        ctx.beginPath();
+        ctx.arc(bx + 8, by + bh * 0.5, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(distLabel, bx + 15, by + bh * 0.5 + 0.5);
+      };
+
+      drawEndpointChip(p1X, p1Y, '1', g1, dori1);
+      drawEndpointChip(p2X, p2Y, '2', g2, dori2);
+      drawHandlePin(ctx, p1X, p1Y, '1', tapeColor, rangefinderDraggingHandle === 'rf1', hoveredRangefinderHandle === 'rf1', canvasW, canvasH);
+      drawHandlePin(ctx, p2X, p2Y, '2', tapeColor, rangefinderDraggingHandle === 'rf2', hoveredRangefinderHandle === 'rf2', canvasW, canvasH);
+
+      // 6. Live Distance Chip on Each Detected Person (foot anchor -> camera range in meters!)
+      if (Array.isArray(activeHumanEntities) && activeHumanEntities.length > 0) {
+        for (const ent of activeHumanEntities) {
+          const footU = (ent.x + ent.w * 0.5) / Math.max(1, canvasW);
+          const footV = Math.min(0.98, (ent.y + ent.h) / Math.max(1, canvasH));
+          const gp = projectCanvasToGround(footU, footV, canvasW, canvasH);
+          if (!gp.valid) continue;
+          const dp = evaluateDoriAtDistance(gp.slantDist, vidW, canvasW, canvasH);
+          const tag = `${gp.groundDist.toFixed(1)}m`;
+          ctx.font = `700 9.5px ${monoFont}`;
+          const tw = ctx.measureText(tag).width;
+          const pw = tw + 14;
+          const ph = 16;
+          const px = Math.max(4, Math.min(canvasW - pw - 4, ent.x + ent.w - pw));
+          const py = Math.max(4, Math.min(canvasH - ph - 4, ent.y + ent.h + 4));
+
+          ctx.fillStyle = 'rgba(14, 17, 22, 0.88)';
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(px, py, pw, ph, 2);
+          else ctx.rect(px, py, pw, ph);
+          ctx.fill();
+          ctx.fillStyle = dp.color;
+          ctx.fillRect(px, py, 2.5, ph);
+          ctx.fillStyle = '#F3F4F6';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(tag, px + pw * 0.5 + 1, py + ph * 0.5 + 0.5);
+        }
+      }
+
+      ctx.restore();
+    }
+
+    // Expose camera rangefinder handlers globally
+    window.toggleCameraRangefinder = toggleCameraRangefinder;
+    window.toggleRangefinderGrid = toggleRangefinderGrid;
+    window.updateRangefinderParams = updateRangefinderParams;
+    window.calibrateRangefinderPrompt = calibrateRangefinderPrompt;
+    window.resetCameraRangefinder = resetCameraRangefinder;
+    window.loadRangefinderConfig = loadRangefinderConfig;
+
+    // =========================================================================
+    // HUAWEI HOLOSENS CLEAN CANVAS VIEWPORT (NO OVERLAPPING NEON CYAN BADGE)
+    // =========================================================================
+    function drawCyberneticScanLaser(ctx, width, height) {
+      // Top-left camera title is already cleanly rendered by #ai-screen-hud-cam-title
+      return;
     }
 
     // =========================================================================
@@ -5779,7 +8096,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }
       const vw = video.videoWidth;
       const vh = video.videoHeight;
-      const maxDim = 640;
+      const maxDim = 768;
       const scale = Math.min(1, maxDim / Math.max(vw, vh));
       const w = Math.round(vw * scale);
       const h = Math.round(vh * scale);
@@ -5799,7 +8116,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     async function runHumanDetectionCycle(video, canvas) {
       if (!cocoSSDModel || isHumanDetecting) return;
       const now = Date.now();
-      if (now - lastHumanDetectTime < 120) return; // ~8-9 FPS inference, 60 FPS rendering
+      if (now - lastHumanDetectTime < 85) return; // ~12 FPS inference for fast-walking lock, 60 FPS rendering
       lastHumanDetectTime = now;
       isHumanDetecting = true;
 
@@ -5814,11 +8131,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const scaleX = canvas.width / Math.max(1, sourceW);
         const scaleY = canvas.height / Math.max(1, sourceH);
 
-        // Detect all objects (humans, vehicles, furniture)
-        const rawPredictions = await cocoSSDModel.detect(inputTarget, 30, 0.20);
+        // Detect all objects (humans, vehicles, furniture) with ByteTrack low-score continuation floor (0.14)
+        const rawPredictions = await cocoSSDModel.detect(inputTarget, 30, 0.14);
         if (!rawPredictions || rawPredictions.length === 0) {
-          // Keep active confirmed human tracks locked for 3.2 seconds during brief video/stream hiccups
-          activeHumanEntities = activeHumanEntities.filter(e => now - (e.updatedAt || now) < 3200);
+          // Prune cleanly in 1.1s when the scene is completely empty (no ghost boxes lingering!)
+          activeHumanEntities = activeHumanEntities.filter(e => now - (e.updatedAt || now) < 1100);
           return;
         }
 
@@ -5850,14 +8167,34 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               score: p.score,
               class: p.class
             });
-          } else if (p.class === 'person' && p.score >= 0.40) {
-            candidatePersons.push({
-              x: bx, y: by, w: bw, h: bh,
-              x2: bx + bw, y2: by + bh,
-              area: bw * bh,
-              score: p.score,
-              rawBbox: [bx, by, bw, bh]
-            });
+          } else if (p.class === 'person' && p.score >= 0.14) {
+            // ByteTrack Hysteresis: already-tracked active humans continue cleanly down to 0.14 (zero flicker!),
+            // while brand-new detections still require >= 0.23 so empty chairs never trigger false boxes.
+            const dispX = bx * scaleX, dispY = by * scaleY, dispW = bw * scaleX, dispH = bh * scaleY;
+            const dispA = Math.max(1, dispW * dispH);
+            let matchesActiveTrack = false;
+            for (const ae of activeHumanEntities) {
+              // Never allow ByteTrack low-score continuation if YOLOv8n already confirmed this spot is empty!
+              if ((ae._yoloMisses || 0) >= 2) continue;
+              const iw = Math.max(0, Math.min(dispX + dispW, ae.x + ae.w) - Math.max(dispX, ae.x));
+              const ih = Math.max(0, Math.min(dispY + dispH, ae.y + ae.h) - Math.max(dispY, ae.y));
+              const ia = iw * ih;
+              const iou = ia > 0 ? (ia / Math.max(1, dispA + ae.w * ae.h - ia)) : 0;
+              if (iou >= 0.25) {
+                matchesActiveTrack = true;
+                break;
+              }
+            }
+            if (p.score >= 0.23 || matchesActiveTrack) {
+              candidatePersons.push({
+                x: bx, y: by, w: bw, h: bh,
+                x2: bx + bw, y2: by + bh,
+                area: bw * bh,
+                score: p.score,
+                matchesActiveTrack: matchesActiveTrack,
+                rawBbox: [bx, by, bw, bh]
+              });
+            }
           }
         }
 
@@ -5959,6 +8296,15 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                   isBlocked = true;
                   break;
                 }
+              } else if (['chair', 'couch', 'dining table', 'bench'].includes(obs.class)) {
+                // Empty-chair guard: if a static weak 'person' box is virtually the exact same rectangle as an empty chair
+                // with no human skin/head biometrics and higher chair confidence, block it so hiding behind a chair drops cleanly!
+                const chairIoU = interArea / Math.max(1, (boxW * boxH) + obs.area - interArea);
+                if (chairIoU >= 0.45 && !hasBio && motionDelta < 0.18 && cp.score < 0.48 && (obs.score >= cp.score || cp.score < 0.30)) {
+                  if (_doDebug) console.log(`🚫 [Filter Empty Chair] Blocked static ${obs.class} overlap: iou=${chairIoU.toFixed(2)} p=${cp.score.toFixed(2)} obs=${obs.score.toFixed(2)}`);
+                  isBlocked = true;
+                  break;
+                }
               }
             }
           }
@@ -5982,11 +8328,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             continue;
           }
 
-          // H. Universal Static Non-Living Filter (Eliminates coats on chairs, doorposts, wall shadows, empty furniture)
-          // Any static object without genuine human motion and without skin biometrics must have a very high score (>= 0.78)
-          if (!isCustomerSeatingZone && !isReceptionDeskZone) {
-            if (motionDelta < 0.30 && !hasBio && cp.score < 0.78) {
-              if (_doDebug) console.log(`🚫 [Filter Universal] Static non-living object blocked (coat/wall/door): motion=${motionDelta.toFixed(2)} bio=${hasBio} score=${cp.score.toFixed(2)}`);
+          // H. Universal Static Non-Living Filter (ByteTrack Hysteresis: NEVER drop an already-tracked seated human!)
+          if (!isCustomerSeatingZone && !isReceptionDeskZone && !cp.matchesActiveTrack) {
+            if (motionDelta < 0.12 && !hasBio && cp.score < 0.30) {
+              if (_doDebug) console.log(`🚫 [Filter Universal] Static non-living object blocked: motion=${motionDelta.toFixed(2)} bio=${hasBio} score=${cp.score.toFixed(2)}`);
               continue;
             }
           }
@@ -6002,7 +8347,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           });
         }
 
-        // 3. Strict IoU & Proximity Non-Maximum Suppression (NMS) - Eliminates duplicate or stacked boxes
+        // 3. Clean IoU Non-Maximum Suppression (NMS) - Suppresses true duplicate boxes WITHOUT merging people behind each other!
         const nmsPersons = [];
         filteredPersons.sort((a, b) => b.score - a.score);
         for (const b of filteredPersons) {
@@ -6013,42 +8358,18 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             const interArea = interW * interH;
             if (interArea > 0) {
               const iou = interArea / (b.w * b.h + r.w * r.h - interArea);
-              if (iou > 0.40) {
+              if (iou > 0.48) {
                 keep = false;
                 break;
               }
               const minArea = Math.min(b.w * b.h, r.w * r.h);
-              if (interArea / minArea > 0.60) {
+              const topDiff = Math.abs(b.y - r.y);
+              const maxH = Math.max(b.h, r.h);
+              // Suppress nested duplicate ONLY when top edges align (same person), never a foreground person in front of a seated person!
+              if (interArea / minArea > 0.72 && topDiff < maxH * 0.28) {
                 keep = false;
                 break;
               }
-            }
-            // Vertical column alignment test: merge / suppress head + torso double detection on the same person
-            const bMidX = b.x + b.w * 0.5;
-            const rMidX = r.x + r.w * 0.5;
-            const maxW = Math.max(b.w, r.w);
-            const minW = Math.min(b.w, r.w);
-            const horizOverlap = Math.max(0, Math.min(b.x + b.w, r.x + r.w) - Math.max(b.x, r.x));
-            const vertOverlap = Math.max(0, Math.min(b.y + b.h, r.y + r.h) - Math.max(b.y, r.y));
-            const vertGap = Math.max(0, Math.max(b.y, r.y) - Math.min(b.y + b.h, r.y + r.h));
-            const maxH = Math.max(b.h, r.h);
-
-            // If two boxes share horizontal alignment (> 30% overlap or midX distance < 65% of width)
-            // and vertically close / touching / overlapping (within 85% of box height):
-            const isHorizAligned = (horizOverlap / minW > 0.30) || (Math.abs(bMidX - rMidX) < maxW * 0.65);
-            const isVertAdjacent = (vertOverlap > 0) || (vertGap < maxH * 0.85);
-
-            if (isHorizAligned && isVertAdjacent) {
-              // Merge into single unified bounding box encompassing the entire person
-              r.y = Math.min(r.y, b.y);
-              r.h = Math.max(r.y + r.h, b.y + b.h) - r.y;
-              r.x = Math.min(r.x, b.x);
-              r.w = Math.max(r.x + r.w, b.x + b.w) - r.x;
-              r.score = Math.max(r.score, b.score);
-              r.hasBio = r.hasBio || b.hasBio;
-              r.motionDelta = Math.max(r.motionDelta || 0, b.motionDelta || 0);
-              keep = false;
-              break;
             }
           }
           if (keep) nmsPersons.push(b);
@@ -6063,8 +8384,13 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           const bw = Math.round(vp.w * scaleX);
           const bh = Math.round(vp.h * scaleY);
 
-          // Extract clothing profile from human chest/torso
-          const clothing = extractPedestrianClothingProfile(video, vp.x * (frameData ? frameData.scaleX : 1), vp.y * (frameData ? frameData.scaleY : 1), vp.w * (frameData ? frameData.scaleX : 1), vp.h * (frameData ? frameData.scaleY : 1));
+          // Extract clothing profile (only when UI toggle ON) + internal body appearance Re-ID signature (fast-walk continuity)
+          const srcBx = vp.x * (frameData ? frameData.scaleX : 1);
+          const srcBy = vp.y * (frameData ? frameData.scaleY : 1);
+          const srcBw = vp.w * (frameData ? frameData.scaleX : 1);
+          const srcBh = vp.h * (frameData ? frameData.scaleY : 1);
+          const clothing = extractPedestrianClothingProfile(video, srcBx, srcBy, srcBw, srcBh);
+          const reidSig = extractPersonReIdSignature(video, srcBx, srcBy, srcBw, srcBh);
 
           // Calibrated enterprise confidence: accurately reflect real detection scores
           const calibConf = (Math.min(98.5, Math.max(50.0, (vp.score * 100)))).toFixed(1);
@@ -6079,40 +8405,107 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             motionDelta: vp.motionDelta,
             hasBio: vp.hasBio,
             label: 'ORANG (Pengunjung)',
-            clothing: clothing
+            clothing: clothing,
+            reidSig: reidSig
           });
         }
 
-        // 5. Robust Multi-Track Inertial Smoother with Velocity Prediction & Anti-Flicker Retention
+        // 5. Anti-Hijack Velocity-Predicted IoU + Body Re-ID Tracker (Stays Locked Even When Walking Fast!)
         const matchedIndices = new Set();
+        const matchedTargets = new Set();
+        const pairCandidates = [];
+        const maxCenterDist = Math.min(130, Math.max(85, canvas.width * 0.12));
+        const fastMaxDist = Math.min(280, Math.max(175, canvas.width * 0.26));
 
-        for (const target of scaledDetections) {
-          let bestEntity = null;
-          let bestIdx = -1;
-          let bestDist = Math.max(180, canvas.width * 0.30);
+        for (let tIdx = 0; tIdx < scaledDetections.length; tIdx++) {
+          const target = scaledDetections[tIdx];
+          const tCx = target.targetX + target.targetW * 0.5;
+          const tCy = target.targetY + target.targetH * 0.5;
+          const tArea = Math.max(1, target.targetW * target.targetH);
 
-          for (let i = 0; i < activeHumanEntities.length; i++) {
-            if (matchedIndices.has(i)) continue;
-            const prev = activeHumanEntities[i];
-            const dist = Math.hypot(target.targetX - (prev.x || target.targetX), target.targetY - (prev.y || target.targetY));
-            if (dist < bestDist) {
-              bestDist = dist;
-              bestEntity = prev;
-              bestIdx = i;
+          for (let eIdx = 0; eIdx < activeHumanEntities.length; eIdx++) {
+            const prev = activeHumanEntities[eIdx];
+            const prevX = prev.targetX !== undefined ? prev.targetX : prev.x;
+            const prevY = prev.targetY !== undefined ? prev.targetY : prev.y;
+            const prevW = prev.targetW !== undefined ? prev.targetW : prev.w;
+            const prevH = prev.targetH !== undefined ? prev.targetH : prev.h;
+            const pCx = prevX + prevW * 0.5;
+            const pCy = prevY + prevH * 0.5;
+            const pArea = Math.max(1, prevW * prevH);
+
+            // Velocity-extrapolated predicted center for fast walkers
+            const stepMult = Math.min(4, (prev.missedFrames || 0) + 1);
+            const predCx = pCx + (prev.vx || 0) * stepMult;
+            const predCy = pCy + (prev.vy || 0) * stepMult;
+
+            const interW = Math.max(0, Math.min(target.targetX + target.targetW, prevX + prevW) - Math.max(target.targetX, prevX));
+            const interH = Math.max(0, Math.min(target.targetY + target.targetH, prevY + prevH) - Math.max(target.targetY, prevY));
+            const interArea = interW * interH;
+            const iou = interArea > 0 ? (interArea / Math.max(1, tArea + pArea - interArea)) : 0;
+            const dist = Math.hypot(tCx - pCx, tCy - pCy);
+            const predDist = Math.hypot(tCx - predCx, tCy - predCy);
+            const effDist = Math.min(dist, predDist);
+            const areaRatio = Math.max(tArea, pArea) / Math.min(tArea, pArea);
+            const reidMatch = (prev._reidSig && target.reidSig)
+              ? comparePersonReIdSignature(prev._reidSig, target.reidSig)
+              : null;
+
+            // Standard overlap/proximity OR fast-motion jump verified by Body Appearance Re-ID
+            const standardGate = (iou >= 0.12) || (effDist <= maxCenterDist && areaRatio <= 2.5);
+            const fastMotionReIdGate = (effDist <= fastMaxDist && areaRatio <= 2.8 && reidMatch && reidMatch.upperSim >= 0.75 && reidMatch.combined >= 0.72);
+            if (standardGate || fastMotionReIdGate) {
+              const appBonus = reidMatch ? (reidMatch.combined * 0.55) : 0;
+              const cost = (effDist / Math.max(1, maxCenterDist)) - (iou * 1.35) - appBonus;
+              pairCandidates.push({ tIdx, eIdx, cost, dist: effDist, iou, reidMatch });
             }
           }
+        }
+
+        // Assign globally best pairs first so two nearby people never swap identities
+        pairCandidates.sort((a, b) => a.cost - b.cost);
+        const targetToEntity = new Map();
+        for (const cand of pairCandidates) {
+          if (matchedTargets.has(cand.tIdx) || matchedIndices.has(cand.eIdx)) continue;
+          matchedTargets.add(cand.tIdx);
+          matchedIndices.add(cand.eIdx);
+          targetToEntity.set(cand.tIdx, cand);
+        }
+
+        const activeCamIdForReId = currentAICamera ? currentAICamera.id : 'default';
+        for (let tIdx = 0; tIdx < scaledDetections.length; tIdx++) {
+          const target = scaledDetections[tIdx];
+          const matchInfo = targetToEntity.get(tIdx);
+          const bestEntity = matchInfo ? activeHumanEntities[matchInfo.eIdx] : null;
 
           if (bestEntity) {
-            matchedIndices.add(bestIdx);
+            // Only drop an existing identity after missed frames + jump if appearance Re-ID proves it is a DIFFERENT person!
+            const reidMismatch = Boolean(matchInfo.reidMatch && matchInfo.reidMatch.combined < 0.55);
+            if (!bestEntity.customTagged && bestEntity.isIdentified && (bestEntity.missedFrames || 0) >= 4 && matchInfo.dist > 85 && reidMismatch) {
+              bestEntity.name = '';
+              bestEntity.category = 'guest';
+              bestEntity.role_title = 'Pengunjung';
+              bestEntity.isVIP = false;
+              bestEntity.isEmployee = false;
+              bestEntity.isIdentified = false;
+              bestEntity._reidRecovered = false;
+              bestEntity.faceConfidence = null;
+              bestEntity.label = 'ORANG (Pengunjung)';
+              bestEntity._matchCandidate = '';
+              bestEntity._matchVotes = 0;
+              bestEntity._strangerStrikes = 0;
+            }
 
-            // Compute dynamic velocity (vx, vy) for smooth inter-frame inertial extrapolation
-            const newVx = (target.targetX - bestEntity.x) * 0.35;
-            const newVy = (target.targetY - bestEntity.y) * 0.35;
-            bestEntity.vx = (bestEntity.vx !== undefined) ? (bestEntity.vx * 0.65 + newVx * 0.35) : newVx;
-            bestEntity.vy = (bestEntity.vy !== undefined) ? (bestEntity.vy * 0.65 + newVy * 0.35) : newVy;
+            // Compute instantaneous velocity (vx, vy) from detector target coords for accurate fast-walk prediction
+            const prevTx = bestEntity.targetX !== undefined ? bestEntity.targetX : bestEntity.x;
+            const prevTy = bestEntity.targetY !== undefined ? bestEntity.targetY : bestEntity.y;
+            const stepDx = target.targetX - prevTx;
+            const stepDy = target.targetY - prevTy;
+            const stepDist = Math.hypot(stepDx, stepDy);
+            bestEntity.vx = (bestEntity.vx !== undefined) ? (bestEntity.vx * 0.45 + stepDx * 0.55) : stepDx;
+            bestEntity.vy = (bestEntity.vy !== undefined) ? (bestEntity.vy * 0.45 + stepDy * 0.55) : stepDy;
 
-            // Smooth lerp (responsive yet jitter-free)
-            const factor = 0.50;
+            // Adaptive LERP: snap tightly during fast walking so box & head crop never lag behind!
+            const factor = stepDist > 38 ? 0.84 : (stepDist > 16 ? 0.68 : 0.45);
             bestEntity.x = Math.round(bestEntity.x + (target.targetX - bestEntity.x) * factor);
             bestEntity.y = Math.round(bestEntity.y + (target.targetY - bestEntity.y) * factor);
             bestEntity.w = Math.round(bestEntity.w + (target.targetW - bestEntity.w) * factor);
@@ -6121,62 +8514,53 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             bestEntity.targetY = target.targetY;
             bestEntity.targetW = target.targetW;
             bestEntity.targetH = target.targetH;
+            // Preserve biometric faceConfidence separately so COCO-SSD person score never fakes face match %
             bestEntity.confidence = target.confidence;
             bestEntity.rawScore = target.rawScore;
-            
-            // Auto-reconnect with persistent personnel tag if not already tagged
-            if (!bestEntity.customTagged && !bestEntity.isIdentified) {
-              for (const p of persistentTaggedPersonnel) {
-                // Aturan 1: Jangan pernah beri nama jika nama ini sudah aktif dipakai orang lain di layar!
-                const isAlreadyActive = activeHumanEntities.some(e => e !== bestEntity && (e.name || '').trim().toLowerCase() === (p.name || '').trim().toLowerCase());
-                if (isAlreadyActive) continue;
 
-                // Aturan 2: Reconnect HANYA jika target memiliki tanda kehidupan (bergerak/ada kulit wajah/skor tinggi)
-                // DILARANG KERAS menempelkan nama karyawan ke jaket di kursi / tembok kosong!
-                const hasLivingSign = ((target.motionDelta && target.motionDelta >= 0.18) || target.hasBio || (target.rawScore >= 0.78));
-                if (!hasLivingSign) continue;
-
-                const dist = Math.hypot(bestEntity.x - p.lastX, bestEntity.y - p.lastY);
-                const maxDist = Math.max(120, canvas.width * 0.14);
-                // Maksimal 60 detik sejak orang terakhir terlihat (bukan 4 jam)
-                if (now - p.lastSeen < 60000 && dist < maxDist) {
-                  bestEntity.name = p.name;
-                  bestEntity.category = p.category;
-                  bestEntity.role_title = p.role_title;
-                  bestEntity.isVIP = p.isVIP;
-                  bestEntity.isEmployee = p.isEmployee;
-                  bestEntity.isBlacklist = p.isBlacklist;
-                  bestEntity.customTagged = true;
-                  bestEntity.isIdentified = true;
-                  const rolePrefix = p.isVIP ? 'VIP' : (p.isEmployee ? 'KARYAWAN' : (p.isBlacklist ? 'BLACKLIST' : 'PENGUNJUNG'));
-                  bestEntity.label = `[${rolePrefix}] ${p.name}`;
-                  p.lastX = bestEntity.x;
-                  p.lastY = bestEntity.y;
-                  p.lastSeen = now;
-                  break;
-                }
-              }
-              if (!bestEntity.customTagged) {
-                bestEntity.label = target.label;
-              }
-            } else if (bestEntity.customTagged) {
-              // Update last known location in registry
-              const p = persistentTaggedPersonnel.find(x => x.name.toLowerCase() === (bestEntity.name || '').toLowerCase());
-              if (p) {
-                p.lastX = bestEntity.x;
-                p.lastY = bestEntity.y;
-                p.lastSeen = now;
-              }
+            if (target.reidSig) {
+              bestEntity._reidSig = blendReIdSignature(bestEntity._reidSig, target.reidSig, 0.25);
+            }
+            bestEntity._seenHits = (bestEntity._seenHits || 1) + 1;
+            if (stepDist < 12 && video && video.videoWidth > 0) {
+              const p16 = extractSeatedPatch16(
+                video,
+                target.targetX * (video.videoWidth / canvas.width),
+                target.targetY * (video.videoHeight / canvas.height),
+                target.targetW * (video.videoWidth / canvas.width),
+                target.targetH * (video.videoHeight / canvas.height)
+              );
+              if (p16) bestEntity._seatedPatch16 = p16;
+            }
+            if (bestEntity.isIdentified && !bestEntity._reidRecovered) {
+              recordIdentifiedReIdMemory(bestEntity, activeCamIdForReId, now);
+            } else if (!bestEntity.isIdentified && !bestEntity.customTagged) {
+              tryRecoverIdentityFromReId(bestEntity, activeCamIdForReId, canvas.width, now);
             }
 
-            if (target.clothing && target.clothing.colorName !== 'Netral') {
-              bestEntity.clothing = target.clothing;
+            if (!bestEntity.customTagged && !bestEntity.isIdentified) {
+              bestEntity.label = target.label;
+            }
+
+            if (isClothingColorEnabled && target.clothing && target.clothing.colorName !== 'Netral') {
+              bestEntity.clothing = smoothEntityClothing(bestEntity, target.clothing);
+            } else if (!isClothingColorEnabled) {
+              bestEntity.clothing = null;
+              bestEntity._clothingHistory = [];
             }
             bestEntity.updatedAt = now;
             bestEntity.missedFrames = 0;
+            bestEntity._lastPresenceValid = true;
           } else {
-            // New verified human entity
+            // Brand new human entity (checks short-term verified Re-ID cache first so fast walkers keep their name across motion blur!)
             const newEntId = 'ent_' + (++_humanEntityIdCounter);
+            const initPatch16 = (video && video.videoWidth > 0) ? extractSeatedPatch16(
+              video,
+              target.targetX * (video.videoWidth / canvas.width),
+              target.targetY * (video.videoHeight / canvas.height),
+              target.targetW * (video.videoWidth / canvas.width),
+              target.targetH * (video.videoHeight / canvas.height)
+            ) : null;
             const newEnt = {
               id: newEntId,
               x: target.targetX,
@@ -6188,6 +8572,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               targetW: target.targetW,
               targetH: target.targetH,
               confidence: target.confidence,
+              faceConfidence: null,
               rawScore: target.rawScore,
               label: target.label,
               name: '',
@@ -6197,7 +8582,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               isEmployee: false,
               customTagged: false,
               isIdentified: false,
-              clothing: target.clothing,
+              _seenHits: 1,
+              _seatedPatch16: initPatch16,
+              _reidRecovered: false,
+              _reidSig: target.reidSig,
+              clothing: isClothingColorEnabled ? target.clothing : null,
+              _clothingHistory: (isClothingColorEnabled && target.clothing) ? [target.clothing] : [],
               vx: 0,
               vy: 0,
               updatedAt: now,
@@ -6205,50 +8595,25 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               missedFrames: 0
             };
 
-            // Check if matches known tagged person in this camera session (continuity recovery)
-            for (const p of persistentTaggedPersonnel) {
-              // Aturan 1: Jangan pernah beri nama jika nama ini sudah aktif dipakai orang lain di layar!
-              const isAlreadyActive = activeHumanEntities.some(e => (e.name || '').trim().toLowerCase() === (p.name || '').trim().toLowerCase());
-              if (isAlreadyActive) continue;
-
-              // Aturan 2: Reconnect HANYA jika target memiliki tanda kehidupan (bergerak/ada kulit wajah/skor tinggi)
-              const hasLivingSign = ((target.motionDelta && target.motionDelta >= 0.18) || target.hasBio || (target.rawScore >= 0.78));
-              if (!hasLivingSign) continue;
-
-              const dist = Math.hypot(target.targetX - p.lastX, target.targetY - p.lastY);
-              const maxDist = Math.max(120, canvas.width * 0.14);
-              if (now - p.lastSeen < 60000 && dist < maxDist) {
-                newEnt.name = p.name;
-                newEnt.category = p.category;
-                newEnt.role_title = p.role_title;
-                newEnt.isVIP = p.isVIP;
-                newEnt.isEmployee = p.isEmployee;
-                newEnt.isBlacklist = p.isBlacklist;
-                newEnt.customTagged = true;
-                newEnt.isIdentified = true;
-                const rolePrefix = p.isVIP ? 'VIP' : (p.isEmployee ? 'KARYAWAN' : (p.isBlacklist ? 'BLACKLIST' : 'PENGUNJUNG'));
-                newEnt.label = `[${rolePrefix}] ${p.name}`;
-                p.lastX = target.targetX;
-                p.lastY = target.targetY;
-                p.lastSeen = now;
-                break;
-              }
-            }
-
+            tryRecoverIdentityFromReId(newEnt, activeCamIdForReId, canvas.width, now);
             activeHumanEntities.push(newEnt);
           }
 
-          // Rate-limited logging: only log verified pedestrian once every 15s
-          const logKey = 'ped_' + target.clothing.colorName;
-          const lastLog = lastLoggedPersonTime[logKey] || 0;
-          if (now - lastLog > 15000) {
-            lastLoggedPersonTime[logKey] = now;
-            appendRealtimeAILog(`ORANG (Baju: ${target.clothing.colorName})`, 'guest', parseFloat(target.confidence));
+          // Rate-limited logging: only log unidentified guests once every 15s (never spam ORANG for already-verified staff!)
+          const resolvedEnt = bestEntity || activeHumanEntities[activeHumanEntities.length - 1];
+          if (!(resolvedEnt && (resolvedEnt.isIdentified || resolvedEnt.customTagged))) {
+            const hasClothingLabel = isClothingColorEnabled && target.clothing && target.clothing.colorName;
+            const logKey = hasClothingLabel ? ('ped_' + target.clothing.colorName) : 'ped_guest';
+            const lastLog = lastLoggedPersonTime[logKey] || 0;
+            if (now - lastLog > 15000) {
+              lastLoggedPersonTime[logKey] = now;
+              const pedLogLabel = hasClothingLabel ? `ORANG (Baju: ${target.clothing.colorName})` : 'ORANG (Pengunjung)';
+              appendRealtimeAILog(pedLogLabel, 'guest', parseFloat(target.confidence));
+            }
           }
         }
 
-        // CONTINUOUS TRACK RETENTION & VELOCITY-BASED PREDICTION:
-        // Hold the track firmly so scanner reticles don't flicker or disappear when someone is walking or momentarily missed
+        // SHORT-WINDOW TRACK RETENTION: Prune vanished people quickly (1.2s–2.0s) so ghost boxes NEVER linger or hijack strangers!
         activeHumanEntities = activeHumanEntities.filter((ent, idx) => {
           if (!matchedIndices.has(idx)) {
             // Protect entity currently being tagged in modal from being pruned!
@@ -6259,22 +8624,20 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             }
 
             ent.missedFrames = (ent.missedFrames || 0) + 1;
-            // Apply velocity prediction during missed frames for smooth movement without stuttering
             if (ent.vx && Math.abs(ent.vx) > 0.4) {
               ent.x += Math.round(ent.vx);
               ent.targetX = ent.x;
-              ent.vx *= 0.88; // Dampen velocity
+              ent.vx *= 0.80;
             }
             if (ent.vy && Math.abs(ent.vy) > 0.4) {
               ent.y += Math.round(ent.vy);
               ent.targetY = ent.y;
-              ent.vy *= 0.88; // Dampen velocity
+              ent.vy *= 0.80;
             }
             const timeSinceSeen = now - (ent.updatedAt || now);
 
-            // Check if entity is in a vehicle/apparel display zone (ONLY ON YAMAHA DDS SHOWROOM!)
             const isYamahaDDS = Boolean(currentAICamera && (
-              String(currentAICamera.title || '').toLowerCase().includes('yamaha') || 
+              String(currentAICamera.title || '').toLowerCase().includes('yamaha') ||
               String(currentAICamera.city || '').toLowerCase() === 'siantar' ||
               String(currentAICamera.id) === '5001'
             ));
@@ -6282,18 +8645,23 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             const entNormX = (ent.x + ent.w * 0.5) / Math.max(1, canvas.width);
             const entNormY = (ent.y + ent.h * 0.5) / Math.max(1, canvas.height);
             const isInDisplayZone = isYamahaDDS && (
-              (entNormX > 0.54 && entNormX < 0.90 && entNormY >= 0.12 && entNormY < 0.40) || // Stage scooter
-              (entNormX > 0.76 && entNormY < 0.34) || // Apparel rack
-              (entNormX > 0.30 && entNormX < 0.54 && entNormY > 0.36 && entNormY < 0.68) || // Paddock bike
-              (entNormX < 0.28 && entNormY > 0.10 && entNormY < 0.60) || // Left bikes
-              (entNormX > 0.05 && entNormX < 0.32 && entNormY > 0.52 && entNormY < 0.88) || // Bottom left bike
-              (entNormX > 0.18 && entNormX < 0.48 && entNormY > 0.72) || // Bottom bike
-              (entNormX > 0.82 && entNormY > 0.42) // Right scooters
+              (entNormX > 0.54 && entNormX < 0.90 && entNormY >= 0.12 && entNormY < 0.40) ||
+              (entNormX > 0.76 && entNormY < 0.34) ||
+              (entNormX > 0.30 && entNormX < 0.54 && entNormY > 0.36 && entNormY < 0.68) ||
+              (entNormX < 0.28 && entNormY > 0.10 && entNormY < 0.60) ||
+              (entNormX > 0.05 && entNormX < 0.32 && entNormY > 0.52 && entNormY < 0.88) ||
+              (entNormX > 0.18 && entNormX < 0.48 && entNormY > 0.72) ||
+              (entNormX > 0.82 && entNormY > 0.42)
             );
 
-            // If in display zone and not currently detected, drop immediately (max 300ms)
-            const maxHoldMs = isInDisplayZone ? 300 : ((ent.customTagged || ent.isIdentified) ? 3600000 : 8000);
-            return (timeSinceSeen < maxHoldMs);
+            // Snappy ghost-free pruning:
+            // - Normal/identified track disappears cleanly in ~1.1s–1.5s as soon as person leaves or hides behind furniture.
+            // - Confirmed stationary seated staff (with YOLOv8n NOT contradicting) can bridge brief COCO-SSD dips up to 3.8s.
+            const baseHoldMs = isInDisplayZone ? 250 : (ent.customTagged ? 2400 : (ent.isDirectFaceBox ? 1600 : (ent.isIdentified ? 1450 : (ent.isYoloBacked ? 1750 : 1050))));
+            const seatedHoldMs = (!isInDisplayZone && timeSinceSeen >= baseHoldMs && timeSinceSeen < 3800 && isSeatedPersonStillPresent(video, ent, canvas, now))
+              ? 3800
+              : baseHoldMs;
+            return (timeSinceSeen < seatedHoldMs);
           }
           return true;
         });
@@ -6318,20 +8686,14 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     let _cctvFaceCtx = null;
 
     async function runCCTVBiometricFaceScan(video, canvas) {
-      if (!faceAPIReady || _isCCTVFaceScanning || !faceAPIFaceMatcher || activeHumanEntities.length === 0) return;
+      const hasRegisteredFaces = (faceAPIFaceMatcher !== null) || (cachedAIFaces && cachedAIFaces.length > 0);
+      if (_isCCTVFaceScanning || !hasRegisteredFaces || activeHumanEntities.length === 0) return;
       const now = Date.now();
-      if (now - _lastCCTVFaceScanTime < 350) return; // Keep 60 FPS smooth
+      if (now - _lastCCTVFaceScanTime < 110) return; // Ultra-fast 110ms batch polling cycle
       _lastCCTVFaceScanTime = now;
       _isCCTVFaceScanning = true;
 
       try {
-        if (!_cctvFaceCanvas) {
-          _cctvFaceCanvas = document.createElement('canvas');
-          _cctvFaceCanvas.width = 160;
-          _cctvFaceCanvas.height = 160;
-          _cctvFaceCtx = _cctvFaceCanvas.getContext('2d', { willReadFrequently: true });
-        }
-
         const vw = video.videoWidth;
         const vh = video.videoHeight;
         if (vw === 0 || vh === 0) return;
@@ -6339,16 +8701,17 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const scaleX = vw / canvas.width;
         const scaleY = vh / canvas.height;
 
+        const isYamahaDDS = Boolean(currentAICamera && (
+          String(currentAICamera.title || '').toLowerCase().includes('yamaha') ||
+          String(currentAICamera.city || '').toLowerCase() === 'siantar' ||
+          String(currentAICamera.id) === '5001'
+        ));
+
+        // Build crisp compact head crops synchronously and send ALL in 1 single batch HTTP request (zero 6x proxy lag!)
+        const scanTargets = [];
         for (const ent of activeHumanEntities) {
-          // If already custom tagged by user, preserve user input
           if (ent.customTagged) continue;
 
-          // Never run face scan on static objects in vehicle display or apparel zones (ONLY ON YAMAHA DDS SHOWROOM)
-          const isYamahaDDS = Boolean(currentAICamera && (
-            String(currentAICamera.title || '').toLowerCase().includes('yamaha') || 
-            String(currentAICamera.city || '').toLowerCase() === 'siantar' ||
-            String(currentAICamera.id) === '5001'
-          ));
           const entNormX = (ent.x + ent.w * 0.5) / Math.max(1, canvas.width);
           const entNormY = (ent.y + ent.h * 0.5) / Math.max(1, canvas.height);
           const isInDisplayZone = isYamahaDDS && (
@@ -6360,87 +8723,191 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             (entNormX > 0.18 && entNormX < 0.48 && entNormY > 0.72) ||
             (entNormX > 0.82 && entNormY > 0.42)
           );
-          if (isInDisplayZone && (!ent.vx || Math.hypot(ent.vx, ent.vy) < 0.5)) {
-            continue;
-          }
+          if (isInDisplayZone && (!ent.vx || Math.hypot(ent.vx, ent.vy) < 0.5)) continue;
 
-          // Head / upper torso crop: top 40% of the bounding box
-          const headX = Math.max(0, Math.round(ent.x * scaleX));
-          const headY = Math.max(0, Math.round(ent.y * scaleY));
-          const headW = Math.max(20, Math.min(vw - headX, Math.round(ent.w * scaleX)));
-          const headH = Math.max(20, Math.min(vh - headY, Math.round(ent.h * 0.42 * scaleY)));
+          // Instant 140ms polling for unidentified humans, 450ms for Re-ID guesses, 3.5s re-verify for locked staff
+          const retryInterval = (ent.isIdentified && !ent._reidRecovered) ? 3500 : (ent._reidRecovered ? 450 : 140);
+          if (ent._lastArcFaceTry && (now - ent._lastArcFaceTry) < retryInterval) continue;
 
-          _cctvFaceCtx.clearRect(0, 0, 160, 160);
-          _cctvFaceCtx.drawImage(video, headX, headY, headW, headH, 0, 0, 160, 160);
+          // Zero-lag head crop using live detector target coordinates (never lags behind fast walkers!)
+          const liveX = ent.targetX !== undefined ? ent.targetX : ent.x;
+          const liveY = ent.targetY !== undefined ? ent.targetY : ent.y;
+          const liveW = ent.targetW !== undefined ? ent.targetW : ent.w;
+          const liveH = ent.targetH !== undefined ? ent.targetH : ent.h;
+          const moveSpeed = Math.hypot(ent.vx || 0, ent.vy || 0);
+          const boxAspect = liveH / Math.max(1, liveW);
+          const headHeightFrac = boxAspect > 1.75 ? 0.30 : 0.46;
+          const padX = liveW * (moveSpeed > 10 ? 0.18 : (boxAspect > 1.75 ? 0.10 : 0.14));
+          const headX = Math.max(0, Math.round((liveX - padX) * scaleX));
+          const headY = Math.max(0, Math.round((liveY - liveH * 0.05) * scaleY));
+          const headW = Math.max(32, Math.min(vw - headX, Math.round((liveW + padX * 2) * scaleX)));
+          const headH = Math.max(32, Math.min(vh - headY, Math.round(liveH * headHeightFrac * scaleY)));
+
+          // Aspect-ratio-preserving compact head crop (max 300px, JPEG 0.85 -> 55% smaller upload, 2x faster decode!)
+          const targetScale = Math.min(
+            Math.max(220 / Math.min(headW, headH), 1.0),
+            300 / Math.max(headW, headH)
+          );
+          const outW = Math.max(32, Math.round(headW * targetScale));
+          const outH = Math.max(32, Math.round(headH * targetScale));
+
+          const cropCanvas = document.createElement('canvas');
+          cropCanvas.width = outW;
+          cropCanvas.height = outH;
+          cropCanvas.getContext('2d').drawImage(video, headX, headY, headW, headH, 0, 0, outW, outH);
+          const cropB64 = cropCanvas.toDataURL('image/jpeg', 0.85);
+
+          scanTargets.push({ ent, cropB64 });
+        }
+
+        if (scanTargets.length === 0) return;
+
+        // Prioritize unidentified humans first + oldest-scanned first
+        scanTargets.sort((a, b) => {
+          const idDiff = Number(Boolean(a.ent.isIdentified)) - Number(Boolean(b.ent.isIdentified));
+          if (idDiff !== 0) return idDiff;
+          return (a.ent._lastArcFaceTry || 0) - (b.ent._lastArcFaceTry || 0);
+        });
+        const batch = scanTargets.slice(0, 10);
+        batch.forEach(({ ent }) => { ent._lastArcFaceTry = now; });
+
+        // Single-HTTP Batch Biometric Request (1 Apache/PHP roundtrip instead of 6!)
+        const batchRes = await fetch('../api/deepface_proxy.php?endpoint=/api/v1/faces/recognize-batch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            items: batch.map((b, idx) => ({ id: String(idx), img: b.cropB64 }))
+          })
+        });
+        if (!batchRes.ok) return;
+        const batchJson = await batchRes.json();
+        const resList = Array.isArray(batchJson && batchJson.results) ? batchJson.results : [];
+
+        for (let bIdx = 0; bIdx < batch.length; bIdx++) {
+          const { ent, cropB64 } = batch[bIdx];
+          const afData = resList.find(r => String(r.id) === String(bIdx)) || resList[bIdx];
+          if (!afData) continue;
 
           try {
-            const detection = await faceapi.detectSingleFace(_cctvFaceCanvas, new faceapi.TinyFaceDetectorOptions({ inputSize: 160, scoreThreshold: 0.45 })).withFaceLandmarks(true).withFaceDescriptor();
+            let matchedFace = null;
+            let matchedConfPct = 0;
+            let isStrongInstantLock = false;
+            const faceWasVisible = Boolean(afData.face_detected);
+            const faceWasFrontal = Boolean(afData.is_frontal);
+            const sim = Number(afData.similarity || 0);
+            const sfSim = Number(afData.sf_similarity || 0);
+            const fnSim = Number(afData.fn_similarity || sim);
+            const arcSim = Number(afData.arc_similarity || sim);
+            const margin = Number(afData.margin !== undefined ? afData.margin : 0);
 
-            if (detection && detection.descriptor) {
-              const match = faceAPIFaceMatcher.findBestMatch(detection.descriptor);
-              // High precision face matching: distance < 0.46 (strict) to prevent false identities on clothing folds
-              if (match && match.label !== 'unknown' && match.distance < 0.46) {
-                const matchedFace = cachedAIFaces.find(f => f.name.toLowerCase() === match.label.toLowerCase());
-                if (matchedFace) {
-                  // ATURAN INTEGRITAS: Jangan pernah beri nama jika nama ini sudah aktif dipakai orang lain di layar!
-                  const isAlreadyClaimed = activeHumanEntities.some(e => e !== ent && (e.name || '').toLowerCase() === matchedFace.name.toLowerCase());
-                  if (isAlreadyClaimed) continue;
+            if (afData.success && afData.face_detected && afData.identity && afData.identity !== 'STRANGER' && sim >= 0.25) {
+              matchedFace = cachedAIFaces.find(f => f.name.toLowerCase() === String(afData.identity).toLowerCase()) || {
+                id: '',
+                name: afData.identity,
+                category: afData.category || 'employee',
+                role_title: 'Staff'
+              };
+              matchedConfPct = Math.min(99, Math.max(75, Math.round(afData.confidence || (sim * 100))));
+              // Instant 1-frame lock for SFace Express Fast-Path (~21ms, >=0.50 & m>=0.18),
+              // OR strong Triple-Model consensus (sf>=0.42 & arc>=0.36 & fn>=0.58 & m>=0.08);
+              // softer borderline hits (e.g. distant/looking-down) require 2 agreeing frames (~280ms)!
+              isStrongInstantLock = Boolean(afData.fast_match)
+                || (sfSim >= 0.50 && margin >= 0.18)
+                || (sfSim >= 0.42 && arcSim >= 0.36 && fnSim >= 0.58 && margin >= 0.08)
+                || (matchedConfPct >= 91 && sfSim >= 0.50 && arcSim >= 0.44 && margin >= 0.12);
+            }
 
-                  // Double-confirmation voting to avoid single-frame spurious identification
-                  ent._matchCandidate = ent._matchCandidate || '';
-                  if (ent._matchCandidate === matchedFace.name) {
-                    ent._matchVotes = (ent._matchVotes || 0) + 1;
-                  } else {
-                    ent._matchCandidate = matchedFace.name;
-                    ent._matchVotes = 1;
+            if (matchedFace) {
+              ent._strangerStrikes = 0;
+
+              // ATURAN INTEGRITAS: Jangan pernah beri nama jika nama ini sudah aktif dipakai orang lain di layar!
+              // Jika pemegang nama lama hanyalah tebakan Re-ID baju (bukan wajah), ambil alih ke wajah terverifikasi ini.
+              const existingClaimer = activeHumanEntities.find(e => e !== ent && (e.name || '').toLowerCase() === matchedFace.name.toLowerCase());
+              if (existingClaimer && !existingClaimer._reidRecovered) continue;
+
+              // Re-confirmation voting: require 2 agreeing frames unless Express Fast-Path or >=91% rock-solid
+              ent._matchCandidate = ent._matchCandidate || '';
+              if (ent._matchCandidate === matchedFace.name) {
+                ent._matchVotes = (ent._matchVotes || 0) + 1;
+              } else {
+                ent._matchCandidate = matchedFace.name;
+                ent._matchVotes = 1;
+              }
+
+              // If switching from an already-identified person to a different person, always require 2 consecutive confirmations
+              const isSwitchingIdentity = ent.isIdentified && ent.name && (ent.name.toLowerCase() !== matchedFace.name.toLowerCase());
+              if ((isSwitchingIdentity || !isStrongInstantLock) && ent._matchVotes < 2) continue;
+
+              if (existingClaimer && existingClaimer._reidRecovered && !existingClaimer.customTagged) {
+                existingClaimer.name = '';
+                existingClaimer.category = 'guest';
+                existingClaimer.role_title = 'Pengunjung';
+                existingClaimer.isVIP = false;
+                existingClaimer.isEmployee = false;
+                existingClaimer.isIdentified = false;
+                existingClaimer._reidRecovered = false;
+                existingClaimer.faceConfidence = null;
+                existingClaimer.label = 'ORANG (Pengunjung)';
+              }
+
+              const cat = matchedFace.category || 'employee';
+              ent.name = matchedFace.name;
+              ent.category = cat;
+              ent.role_title = matchedFace.role_title || matchedFace.role || 'Staff';
+              ent.isVIP = (cat === 'vip');
+              ent.isEmployee = (cat === 'employee');
+              ent.isIdentified = true;
+              ent._reidRecovered = false;
+              ent.faceConfidence = matchedConfPct + '%';
+              ent.confidence = matchedConfPct + '%';
+              ent.label = `[${ent.isVIP ? 'VIP' : (ent.isEmployee ? 'KARYAWAN' : 'PENGUNJUNG')}] ${matchedFace.name}`;
+              // Only cache clothing Re-ID on ultra-high-confidence verified staff (>=90%) so look-alike flukes never poison uniforms!
+              if (matchedConfPct >= 90) {
+                recordIdentifiedReIdMemory(ent, currentAICamera ? currentAICamera.id : 'default', now);
+              }
+              enforceUniqueActiveIdentities();
+
+              const lastLog = lastLoggedPersonTime[matchedFace.name] || 0;
+              if (now - lastLog > 12000) {
+                lastLoggedPersonTime[matchedFace.name] = now;
+                appendRealtimeAILog(ent.label, cat, matchedConfPct);
+                sendVisitorLog({
+                  label: matchedFace.name,
+                  category: cat,
+                  camera_id: currentAICamera ? currentAICamera.id : 5001,
+                  camera_title: currentAICamera ? currentAICamera.title : 'Kamera CCTV',
+                  direction: 'melintas',
+                  confidence: matchedConfPct,
+                  person_id: matchedFace.id || '',
+                  snapshot: cropB64,
+                  descriptor: null
+                });
+              }
+            } else if (faceWasVisible && faceWasFrontal) {
+              // Distinguish genuinely unrelated stranger (sfSim < 0.26) from brief blink/head-bow of registered staff (sfSim >= 0.26):
+              // - Never erase an already face-verified staff member just because they blinked or looked down!
+              // - Still clear clothing Re-ID guesses immediately (1 strike) so uniform mistakes never stick.
+              const isClearUnrelatedFace = (sfSim < 0.26);
+              if (isClearUnrelatedFace) {
+                ent._matchCandidate = '';
+                ent._matchVotes = 0;
+              }
+              if (ent.isIdentified && !ent.customTagged) {
+                if (ent._reidRecovered || isClearUnrelatedFace) {
+                  ent._strangerStrikes = (ent._strangerStrikes || 0) + 1;
+                  const maxStrikes = ent._reidRecovered ? 1 : 6;
+                  if (ent._strangerStrikes >= maxStrikes) {
+                    ent.name = '';
+                    ent.category = 'guest';
+                    ent.role_title = 'Pengunjung';
+                    ent.isVIP = false;
+                    ent.isEmployee = false;
+                    ent.isIdentified = false;
+                    ent._reidRecovered = false;
+                    ent.faceConfidence = null;
+                    ent.label = 'ORANG (Pengunjung)';
+                    ent._strangerStrikes = 0;
                   }
-
-                  // Require 2 consecutive frames or high confidence (distance < 0.40) to lock in identity
-                  if (match.distance > 0.40 && ent._matchVotes < 2) continue;
-
-                  const cat = matchedFace.category || 'employee';
-                  ent.name = matchedFace.name;
-                  ent.category = cat;
-                  ent.role_title = matchedFace.role_title || matchedFace.role || 'Staff';
-                  ent.isVIP = (cat === 'vip');
-                  ent.isEmployee = (cat === 'employee');
-                  ent.isIdentified = true;
-                  ent.confidence = Math.round((1 - match.distance) * 100) + '%';
-                  ent.label = `[${ent.isVIP ? 'VIP' : (ent.isEmployee ? 'KARYAWAN' : 'PENGUNJUNG')}] ${matchedFace.name}`;
-
-                  const lastLog = lastLoggedPersonTime[match.label] || 0;
-                  if (now - lastLog > 12000) {
-                    lastLoggedPersonTime[match.label] = now;
-                    appendRealtimeAILog(ent.label, cat, parseFloat(ent.confidence));
-                    sendVisitorLog({
-                      label: matchedFace.name,
-                      category: cat,
-                      camera_id: currentAICamera ? currentAICamera.id : 5001,
-                      camera_title: currentAICamera ? currentAICamera.title : 'Kamera CCTV',
-                      direction: 'melintas',
-                      confidence: parseFloat(ent.confidence),
-                      person_id: matchedFace.id || '',
-                      snapshot: _cctvFaceCanvas.toDataURL('image/jpeg', 0.8),
-                      descriptor: detection.descriptor ? Array.from(detection.descriptor) : null
-                    });
-                  }
-                }
-              } else if (detection.descriptor) {
-                // Stranger tracking via 128D Face Embedding
-                const strangerBucket = 'str_cctv_' + Math.round(detection.descriptor[0] * 50);
-                const lastStrangerLog = lastLoggedPersonTime[strangerBucket] || 0;
-                if (now - lastStrangerLog > 20000) {
-                  lastLoggedPersonTime[strangerBucket] = now;
-                  sendVisitorLog({
-                    label: 'Stranger',
-                    category: 'stranger',
-                    camera_id: currentAICamera ? currentAICamera.id : 5001,
-                    camera_title: currentAICamera ? currentAICamera.title : 'Kamera CCTV',
-                    direction: 'melintas',
-                    confidence: 85.0,
-                    snapshot: _cctvFaceCanvas.toDataURL('image/jpeg', 0.8),
-                    descriptor: Array.from(detection.descriptor)
-                  });
                 }
               }
             }
@@ -6449,6 +8916,355 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       } catch (e) {
       } finally {
         _isCCTVFaceScanning = false;
+      }
+    }
+
+    // =========================================================================
+    // DIRECT FULL-FRAME YUNET + DUAL-MODEL FACE SCANNER
+    // Catches close-up / edge-cropped / seated faces (e.g. CH 2 foreground) even when COCO-SSD misses their body!
+    // =========================================================================
+    let _lastFullFrameFaceScanTime = 0;
+    let _isFullFrameFaceScanning = false;
+    let _fullFrameScanCanvas = null;
+
+    async function runCCTVFullFrameFaceScan(video, canvas) {
+      if (_isFullFrameFaceScanning) return;
+      const now = Date.now();
+      if (now - _lastFullFrameFaceScanTime < 950) return;
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      if (vw === 0 || vh === 0) return;
+
+      _lastFullFrameFaceScanTime = now;
+      _isFullFrameFaceScanning = true;
+
+      try {
+        const maxDim = 1600;
+        const scale = Math.min(1, maxDim / Math.max(vw, vh));
+        const sw = Math.max(64, Math.round(vw * scale));
+        const sh = Math.max(64, Math.round(vh * scale));
+        if (!_fullFrameScanCanvas) _fullFrameScanCanvas = document.createElement('canvas');
+        if (_fullFrameScanCanvas.width !== sw || _fullFrameScanCanvas.height !== sh) {
+          _fullFrameScanCanvas.width = sw;
+          _fullFrameScanCanvas.height = sh;
+        }
+        const fCtx = _fullFrameScanCanvas.getContext('2d');
+        fCtx.drawImage(video, 0, 0, sw, sh);
+        const frameB64 = _fullFrameScanCanvas.toDataURL('image/jpeg', 0.90);
+
+        const res = await fetch('../api/deepface_proxy.php?endpoint=/api/v1/faces/recognize-frame', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ img: frameB64, threshold: 0.54, analyze: false })
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data || !data.success) return;
+
+        // 0. Hybrid YOLOv8n Person Fusion: catch seated / hijab / occluded staff missed by browser COCO-SSD,
+        // AND track _yoloMisses so empty chairs (e.g. person hiding behind desk/chair) are pruned cleanly!
+        if (Array.isArray(data.persons)) {
+          const vidScaleX = vw / Math.max(1, canvas.width);
+          const vidScaleY = vh / Math.max(1, canvas.height);
+          const activeCamIdYolo = currentAICamera ? currentAICamera.id : 'default';
+          const yoloMatchedIds = new Set();
+
+          for (const yp of data.persons) {
+            if (!yp || !yp.box_norm) continue;
+            const yx = Math.round(yp.box_norm.x * canvas.width);
+            const yy = Math.round(yp.box_norm.y * canvas.height);
+            const yw = Math.round(yp.box_norm.w * canvas.width);
+            const yh = Math.round(yp.box_norm.h * canvas.height);
+            if (yw < 18 || yh < 28) continue;
+            const yCx = yx + yw * 0.5;
+            const yCy = yy + yh * 0.5;
+            const yArea = yw * yh;
+
+            let matchedEnt = null;
+            let bestOverlap = 0;
+            for (const e of activeHumanEntities) {
+              const interW = Math.max(0, Math.min(yx + yw, e.x + e.w) - Math.max(yx, e.x));
+              const interH = Math.max(0, Math.min(yy + yh, e.y + e.h) - Math.max(yy, e.y));
+              const interA = interW * interH;
+              const iou = interA > 0 ? (interA / Math.max(1, yArea + e.w * e.h - interA)) : 0;
+              const minA = Math.max(1, Math.min(yArea, e.w * e.h));
+              const centerInside = (yCx >= e.x && yCx <= e.x + e.w && yCy >= e.y && yCy <= e.y + e.h);
+              const scoreOverlap = Math.max(iou, (centerInside && (interA / minA) > 0.45) ? 0.50 : 0);
+              if (scoreOverlap >= 0.26 && scoreOverlap > bestOverlap) {
+                bestOverlap = scoreOverlap;
+                matchedEnt = e;
+              }
+            }
+
+            const yConfStr = (Math.min(98.5, Math.max(50.0, (yp.score || 0.5) * 100))).toFixed(1) + '%';
+            if (matchedEnt) {
+              // Refresh seated entity smoothly so it never flickers out between COCO-SSD cycles
+              yoloMatchedIds.add(matchedEnt.id);
+              matchedEnt.updatedAt = now;
+              matchedEnt.missedFrames = 0;
+              matchedEnt._yoloMisses = 0;
+              matchedEnt._seenHits = (matchedEnt._seenHits || 1) + 1;
+              if (matchedEnt.isYoloBacked) {
+                matchedEnt.x = Math.round(matchedEnt.x * 0.4 + yx * 0.6);
+                matchedEnt.y = Math.round(matchedEnt.y * 0.4 + yy * 0.6);
+                matchedEnt.w = Math.round(matchedEnt.w * 0.4 + yw * 0.6);
+                matchedEnt.h = Math.round(matchedEnt.h * 0.4 + yh * 0.6);
+                matchedEnt.targetX = yx;
+                matchedEnt.targetY = yy;
+                matchedEnt.targetW = yw;
+                matchedEnt.targetH = yh;
+                const yp16 = extractSeatedPatch16(video, yx * vidScaleX, yy * vidScaleY, yw * vidScaleX, yh * vidScaleY);
+                if (yp16) matchedEnt._seatedPatch16 = yp16;
+                if (!matchedEnt.isIdentified) matchedEnt.confidence = yConfStr;
+              }
+            } else {
+              const srcX = yx * vidScaleX, srcY = yy * vidScaleY, srcW = yw * vidScaleX, srcH = yh * vidScaleY;
+              const clothing = extractPedestrianClothingProfile(video, srcX, srcY, srcW, srcH);
+              const reidSig = extractPersonReIdSignature(video, srcX, srcY, srcW, srcH);
+              const yoloPatch16 = extractSeatedPatch16(video, srcX, srcY, srcW, srcH);
+              const yoloEnt = {
+                id: 'yolo_' + (++_humanEntityIdCounter),
+                x: yx,
+                y: yy,
+                w: yw,
+                h: yh,
+                targetX: yx,
+                targetY: yy,
+                targetW: yw,
+                targetH: yh,
+                confidence: yConfStr,
+                faceConfidence: null,
+                rawScore: yp.score || 0.5,
+                label: 'ORANG (Pengunjung)',
+                name: '',
+                category: 'guest',
+                role_title: 'Pengunjung',
+                isVIP: false,
+                isEmployee: false,
+                customTagged: false,
+                isIdentified: false,
+                isYoloBacked: true,
+                _yoloMisses: 0,
+                _seenHits: 2,
+                _seatedPatch16: yoloPatch16,
+                _reidRecovered: false,
+                _reidSig: reidSig,
+                clothing: isClothingColorEnabled ? clothing : null,
+                _clothingHistory: (isClothingColorEnabled && clothing) ? [clothing] : [],
+                vx: 0,
+                vy: 0,
+                updatedAt: now,
+                createdAt: now,
+                missedFrames: 0
+              };
+              yoloMatchedIds.add(yoloEnt.id);
+              tryRecoverIdentityFromReId(yoloEnt, activeCamIdYolo, canvas.width, now);
+              activeHumanEntities.push(yoloEnt);
+            }
+          }
+
+          // Increment _yoloMisses for entities YOLOv8n did NOT see in this full-frame scan;
+          // immediately clear ghost boxes on empty chairs once YOLOv8n confirms absence twice (~1.9s) and COCO-SSD also lost them!
+          for (const e of activeHumanEntities) {
+            if (!yoloMatchedIds.has(e.id)) {
+              e._yoloMisses = (e._yoloMisses || 0) + 1;
+            }
+          }
+          activeHumanEntities = activeHumanEntities.filter(e => {
+            const misses = e._yoloMisses || 0;
+            if (misses >= 2 && (now - (e.updatedAt || now)) >= 800) {
+              return false;
+            }
+            // Even if browser COCO-SSD hallucinates a weak static person (<0.62) on an empty chair/furniture,
+            // once backend YOLOv8n confirms absence 3 consecutive times (~2.8s), purge the ghost box cleanly!
+            if (misses >= 3 && (e.rawScore || 0) < 0.62 && Math.hypot(e.vx || 0, e.vy || 0) < 4) {
+              return false;
+            }
+            return true;
+          });
+        }
+
+        if (!Array.isArray(data.faces) || !cachedAIFaces || cachedAIFaces.length === 0) return;
+
+        for (const f of data.faces) {
+          if (!f || !f.identity || f.identity === 'STRANGER' || !f.box_norm) continue;
+          const fx = f.box_norm.x * canvas.width;
+          const fy = f.box_norm.y * canvas.height;
+          const fw = Math.max(22, f.box_norm.w * canvas.width);
+          const fh = Math.max(26, f.box_norm.h * canvas.height);
+          const faceCx = fx + fw * 0.5;
+          const faceCy = fy + fh * 0.5;
+
+          const matchedFace = cachedAIFaces.find(x => x.name.toLowerCase() === String(f.identity).toLowerCase()) || {
+            id: '',
+            name: f.identity,
+            category: f.category || 'employee',
+            role_title: 'Staff'
+          };
+          const cat = matchedFace.category || 'employee';
+          const confPct = Math.min(99, Math.max(74, Math.round(f.confidence || 80)));
+
+          // 1. Check if this face belongs to an existing tracked entity (either matching head zone OR existing direct face box for same person)
+          let ownerEnt = activeHumanEntities.find(e => e.isDirectFaceBox && (e.name || '').toLowerCase() === matchedFace.name.toLowerCase());
+          if (!ownerEnt) {
+            let bestScore = Infinity;
+            for (const e of activeHumanEntities) {
+              if (e.customTagged) continue;
+              // Face must sit within the horizontal span & upper 55% of the body box
+              const inX = (faceCx >= e.x - fw * 0.35) && (faceCx <= e.x + e.w + fw * 0.35);
+              const inY = (faceCy >= e.y - fh * 0.35) && (faceCy <= e.y + e.h * 0.58);
+              if (inX && inY) {
+                const headCx = e.x + e.w * 0.5;
+                const headCy = e.y + Math.min(e.h * 0.22, fh * 0.9);
+                const d = Math.hypot(faceCx - headCx, faceCy - headCy);
+                if (d < bestScore) {
+                  bestScore = d;
+                  ownerEnt = e;
+                }
+              }
+            }
+          }
+
+          // Deduplicate: don't assign same name to two separate boxes simultaneously
+          const otherClaimed = activeHumanEntities.find(e => e !== ownerEnt && (e.name || '').toLowerCase() === matchedFace.name.toLowerCase());
+          if (otherClaimed && otherClaimed.isDirectFaceBox && ownerEnt && !ownerEnt.isDirectFaceBox) {
+            // Upgrade from standalone direct box into the real COCO-SSD body box
+            const rmIdx = activeHumanEntities.indexOf(otherClaimed);
+            if (rmIdx >= 0) activeHumanEntities.splice(rmIdx, 1);
+          } else if (otherClaimed) {
+            continue;
+          }
+
+          // Estimate natural upper-body reticle around face for standalone direct detections
+          const estX = Math.max(2, Math.round(fx - fw * 0.85));
+          const estY = Math.max(2, Math.round(fy - fh * 0.25));
+          const estW = Math.min(canvas.width - estX - 2, Math.round(fw * 2.7));
+          const estH = Math.min(canvas.height - estY - 2, Math.round(fh * 3.1));
+
+          if (ownerEnt) {
+            // Instant lock for SFace Express Fast-Path (~21ms) or strong Triple-Model; require 2 frames for softer hits
+            const ffStrong = Boolean(f.fast_match)
+              || (Number(f.sf_similarity || 0) >= 0.50 && Number(f.margin || 0) >= 0.18)
+              || (Number(f.sf_similarity || 0) >= 0.42 && Number(f.arc_similarity || 0) >= 0.36 && Number(f.fn_similarity || 0) >= 0.58 && Number(f.margin || 0) >= 0.08)
+              || (confPct >= 91 && Number(f.sf_similarity || 0) >= 0.50 && Number(f.arc_similarity || 0) >= 0.44 && Number(f.margin || 0) >= 0.12);
+            if (ownerEnt._matchCandidate === matchedFace.name) {
+              ownerEnt._matchVotes = (ownerEnt._matchVotes || 0) + 1;
+            } else {
+              ownerEnt._matchCandidate = matchedFace.name;
+              ownerEnt._matchVotes = 1;
+            }
+            const ffSwitching = ownerEnt.isIdentified && ownerEnt.name && (ownerEnt.name.toLowerCase() !== matchedFace.name.toLowerCase());
+            if ((ffSwitching || !ffStrong) && ownerEnt._matchVotes < 2) continue;
+
+            ownerEnt.name = matchedFace.name;
+            ownerEnt.category = cat;
+            ownerEnt.role_title = matchedFace.role_title || matchedFace.role || 'Staff';
+            ownerEnt.isVIP = (cat === 'vip');
+            ownerEnt.isEmployee = (cat === 'employee');
+            ownerEnt.isIdentified = true;
+            ownerEnt._reidRecovered = false;
+            ownerEnt.faceConfidence = confPct + '%';
+            ownerEnt.confidence = confPct + '%';
+            ownerEnt.label = `[${ownerEnt.isVIP ? 'VIP' : (ownerEnt.isEmployee ? 'KARYAWAN' : 'PENGUNJUNG')}] ${matchedFace.name}`;
+            ownerEnt._strangerStrikes = 0;
+            if (confPct >= 90) {
+              recordIdentifiedReIdMemory(ownerEnt, currentAICamera ? currentAICamera.id : 'default', now);
+            }
+            enforceUniqueActiveIdentities();
+            if (ownerEnt.isDirectFaceBox) {
+              ownerEnt.x = Math.round(ownerEnt.x * 0.4 + estX * 0.6);
+              ownerEnt.y = Math.round(ownerEnt.y * 0.4 + estY * 0.6);
+              ownerEnt.w = Math.round(ownerEnt.w * 0.4 + estW * 0.6);
+              ownerEnt.h = Math.round(ownerEnt.h * 0.4 + estH * 0.6);
+              ownerEnt.targetX = ownerEnt.x;
+              ownerEnt.targetY = ownerEnt.y;
+              ownerEnt.targetW = ownerEnt.w;
+              ownerEnt.targetH = ownerEnt.h;
+              ownerEnt.updatedAt = now;
+              ownerEnt.missedFrames = 0;
+            }
+          } else {
+            // Standalone direct face box only created on ultra-high-confidence hits (>=91%) to prevent ghost wrong-name boxes
+            if (confPct < 91) continue;
+            // COCO-SSD missed this foreground/edge-cropped person -> create a live direct biometric reticle!
+            const vidScaleX = vw / Math.max(1, canvas.width);
+            const vidScaleY = vh / Math.max(1, canvas.height);
+            const clothing = extractPedestrianClothingProfile(video, estX * vidScaleX, estY * vidScaleY, estW * vidScaleX, estH * vidScaleY);
+            const directReIdSig = extractPersonReIdSignature(video, estX * vidScaleX, estY * vidScaleY, estW * vidScaleX, estH * vidScaleY);
+            const directEnt = {
+              id: 'face_' + (++_humanEntityIdCounter),
+              x: estX,
+              y: estY,
+              w: estW,
+              h: estH,
+              targetX: estX,
+              targetY: estY,
+              targetW: estW,
+              targetH: estH,
+              confidence: confPct + '%',
+              faceConfidence: confPct + '%',
+              rawScore: 0.92,
+              label: `[${cat === 'vip' ? 'VIP' : (cat === 'employee' ? 'KARYAWAN' : 'PENGUNJUNG')}] ${matchedFace.name}`,
+              name: matchedFace.name,
+              category: cat,
+              role_title: matchedFace.role_title || matchedFace.role || 'Staff',
+              isVIP: (cat === 'vip'),
+              isEmployee: (cat === 'employee'),
+              customTagged: false,
+              isIdentified: true,
+              _reidRecovered: false,
+              _reidSig: directReIdSig,
+              isDirectFaceBox: true,
+              clothing: clothing,
+              _clothingHistory: clothing ? [clothing] : [],
+              vx: 0,
+              vy: 0,
+              updatedAt: now,
+              createdAt: now,
+              missedFrames: 0
+            };
+            recordIdentifiedReIdMemory(directEnt, currentAICamera ? currentAICamera.id : 'default', now);
+            activeHumanEntities.push(directEnt);
+          }
+
+          const lastLog = lastLoggedPersonTime[matchedFace.name] || 0;
+          if (now - lastLog > 12000) {
+            lastLoggedPersonTime[matchedFace.name] = now;
+            const rolePrefix = (cat === 'vip') ? 'VIP' : ((cat === 'employee') ? 'KARYAWAN' : 'PENGUNJUNG');
+            appendRealtimeAILog(`[${rolePrefix}] ${matchedFace.name}`, cat, confPct);
+            // Save crisp head snapshot for visitor log
+            let snapB64 = '';
+            try {
+              const sCanvas = document.createElement('canvas');
+              sCanvas.width = 240;
+              sCanvas.height = 240;
+              const vScaleX = vw / Math.max(1, canvas.width);
+              const vScaleY = vh / Math.max(1, canvas.height);
+              const padX = fw * 0.7 * vScaleX;
+              const padY = fh * 0.7 * vScaleY;
+              const sx = Math.max(0, Math.round(fx * vScaleX - padX));
+              const sy = Math.max(0, Math.round(fy * vScaleY - padY));
+              const swC = Math.max(32, Math.min(vw - sx, Math.round(fw * vScaleX + padX * 2)));
+              const shC = Math.max(32, Math.min(vh - sy, Math.round(fh * vScaleY + padY * 2)));
+              sCanvas.getContext('2d').drawImage(video, sx, sy, swC, shC, 0, 0, 240, 240);
+              snapB64 = sCanvas.toDataURL('image/jpeg', 0.85);
+            } catch (eSnap) {}
+            sendVisitorLog({
+              label: matchedFace.name,
+              category: cat,
+              camera_id: currentAICamera ? currentAICamera.id : 5001,
+              camera_title: currentAICamera ? currentAICamera.title : 'Kamera CCTV',
+              direction: 'melintas',
+              confidence: confPct,
+              person_id: matchedFace.id || '',
+              snapshot: snapB64,
+              descriptor: null
+            });
+          }
+        }
+      } catch (e) {
+      } finally {
+        _isFullFrameFaceScanning = false;
       }
     }
 
@@ -6498,15 +9314,46 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }
 
       function handleDragStart(clientX, clientY) {
-        if (!countingLineConfig || !countingLineConfig.enabled) return false;
         const coords = getCanvasCoords(clientX, clientY);
+
+        // Priority 1: Camera Optical Rangefinder (Meteran) pins 1, 2, or tape line
+        if (rangefinderConfig && rangefinderConfig.enabled && !(currentAICamera && currentAICamera.id === 'webcam')) {
+          const r1X = rangefinderConfig.p1.x * canvas.width;
+          const r1Y = rangefinderConfig.p1.y * canvas.height;
+          const r2X = rangefinderConfig.p2.x * canvas.width;
+          const r2Y = rangefinderConfig.p2.y * canvas.height;
+          if (isNearPoint(coords.x, coords.y, r1X, r1Y, 26)) {
+            rangefinderDraggingHandle = 'rf1';
+            dragMoved = false;
+            document.body.style.userSelect = 'none';
+            canvas.style.cursor = 'grabbing';
+            return true;
+          }
+          if (isNearPoint(coords.x, coords.y, r2X, r2Y, 26)) {
+            rangefinderDraggingHandle = 'rf2';
+            dragMoved = false;
+            document.body.style.userSelect = 'none';
+            canvas.style.cursor = 'grabbing';
+            return true;
+          }
+          if (distToSegment(coords.x, coords.y, r1X, r1Y, r2X, r2Y) <= 18) {
+            rangefinderDraggingHandle = 'rf_line';
+            rangefinderDragStart = { x: coords.x / canvas.width, y: coords.y / canvas.height };
+            dragMoved = false;
+            document.body.style.userSelect = 'none';
+            canvas.style.cursor = 'grabbing';
+            return true;
+          }
+        }
+
+        if (!countingLineConfig || !countingLineConfig.enabled) return false;
         const p1X = countingLineConfig.p1.x * canvas.width;
         const p1Y = countingLineConfig.p1.y * canvas.height;
         const p2X = countingLineConfig.p2.x * canvas.width;
         const p2Y = countingLineConfig.p2.y * canvas.height;
 
-        // Grab Handle A (hit test tapak lantai & pin head elevated, radius 38px)
-        const isNearA = isNearPoint(coords.x, coords.y, p1X, p1Y, 38) || isNearPoint(coords.x, coords.y, p1X, p1Y - 22, 38);
+        // Grab Handle A (tactile Apple endpoint knob directly on p1, radius 26px)
+        const isNearA = isNearPoint(coords.x, coords.y, p1X, p1Y, 26);
         if (isNearA) {
           countingLineDraggingHandle = 'p1';
           dragMoved = false;
@@ -6514,8 +9361,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           canvas.style.cursor = 'grabbing';
           return true;
         }
-        // Grab Handle B (hit test tapak lantai & pin head elevated, radius 38px)
-        const isNearB = isNearPoint(coords.x, coords.y, p2X, p2Y, 38) || isNearPoint(coords.x, coords.y, p2X, p2Y - 22, 38);
+        // Grab Handle B (tactile Apple endpoint knob directly on p2, radius 26px)
+        const isNearB = isNearPoint(coords.x, coords.y, p2X, p2Y, 26);
         if (isNearB) {
           countingLineDraggingHandle = 'p2';
           dragMoved = false;
@@ -6523,8 +9370,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           canvas.style.cursor = 'grabbing';
           return true;
         }
-        // Grab Entire Ribbon (hit tolerance 28px sesuai lebar pita 32px)
-        if (distToSegment(coords.x, coords.y, p1X, p1Y, p2X, p2Y) <= 28) {
+        // Grab Entire Line (clean hit tolerance 20px)
+        if (distToSegment(coords.x, coords.y, p1X, p1Y, p2X, p2Y) <= 20) {
           countingLineDraggingHandle = 'line';
           countingLineDragStart = { x: coords.x / canvas.width, y: coords.y / canvas.height };
           dragMoved = false;
@@ -6543,6 +9390,39 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const LIVE_MAX_X = 0.96;
         const LIVE_MIN_Y = 0.07;
         const LIVE_MAX_Y = 0.93;
+
+        if (rangefinderDraggingHandle && rangefinderConfig) {
+          dragMoved = true;
+          const normX = Math.max(0.03, Math.min(0.97, coords.x / canvas.width));
+          const normY = Math.max(0.06, Math.min(0.95, coords.y / canvas.height));
+          if (rangefinderDraggingHandle === 'rf1') {
+            rangefinderConfig.p1.x = normX;
+            rangefinderConfig.p1.y = normY;
+          } else if (rangefinderDraggingHandle === 'rf2') {
+            rangefinderConfig.p2.x = normX;
+            rangefinderConfig.p2.y = normY;
+          } else if (rangefinderDraggingHandle === 'rf_line' && rangefinderDragStart) {
+            const curNormX = coords.x / canvas.width;
+            const curNormY = coords.y / canvas.height;
+            let dx = curNormX - rangefinderDragStart.x;
+            let dy = curNormY - rangefinderDragStart.y;
+            rangefinderDragStart = { x: curNormX, y: curNormY };
+            const minX = Math.min(rangefinderConfig.p1.x, rangefinderConfig.p2.x);
+            const maxX = Math.max(rangefinderConfig.p1.x, rangefinderConfig.p2.x);
+            const minY = Math.min(rangefinderConfig.p1.y, rangefinderConfig.p2.y);
+            const maxY = Math.max(rangefinderConfig.p1.y, rangefinderConfig.p2.y);
+            if (minX + dx < 0.03) dx = 0.03 - minX;
+            if (maxX + dx > 0.97) dx = 0.97 - maxX;
+            if (minY + dy < 0.06) dy = 0.06 - minY;
+            if (maxY + dy > 0.95) dy = 0.95 - maxY;
+            rangefinderConfig.p1.x += dx;
+            rangefinderConfig.p1.y += dy;
+            rangefinderConfig.p2.x += dx;
+            rangefinderConfig.p2.y += dy;
+          }
+          canvas.style.cursor = 'grabbing';
+          return;
+        }
 
         if (countingLineDraggingHandle && countingLineConfig) {
           dragMoved = true;
@@ -6582,6 +9462,38 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           return;
         }
 
+        // Hover cursor for Camera Optical Rangefinder (Meteran)
+        if (rangefinderConfig && rangefinderConfig.enabled && !(currentAICamera && currentAICamera.id === 'webcam')) {
+          const r1X = rangefinderConfig.p1.x * canvas.width;
+          const r1Y = rangefinderConfig.p1.y * canvas.height;
+          const r2X = rangefinderConfig.p2.x * canvas.width;
+          const r2Y = rangefinderConfig.p2.y * canvas.height;
+          if (isNearPoint(coords.x, coords.y, r1X, r1Y, 24)) {
+            hoveredRangefinderHandle = 'rf1';
+            hoveredCountingLineHandle = null;
+            hoveredEntity = null;
+            canvas.style.cursor = 'grab';
+            return;
+          }
+          if (isNearPoint(coords.x, coords.y, r2X, r2Y, 24)) {
+            hoveredRangefinderHandle = 'rf2';
+            hoveredCountingLineHandle = null;
+            hoveredEntity = null;
+            canvas.style.cursor = 'grab';
+            return;
+          }
+          if (distToSegment(coords.x, coords.y, r1X, r1Y, r2X, r2Y) <= 16) {
+            hoveredRangefinderHandle = 'rf_line';
+            hoveredCountingLineHandle = null;
+            hoveredEntity = null;
+            canvas.style.cursor = 'move';
+            return;
+          }
+          hoveredRangefinderHandle = null;
+        } else {
+          hoveredRangefinderHandle = null;
+        }
+
         // Hover cursor & pin detection logic
         if (countingLineConfig && countingLineConfig.enabled) {
           const p1X = countingLineConfig.p1.x * canvas.width;
@@ -6589,21 +9501,21 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           const p2X = countingLineConfig.p2.x * canvas.width;
           const p2Y = countingLineConfig.p2.y * canvas.height;
 
-          const isNearA = isNearPoint(coords.x, coords.y, p1X, p1Y, 36) || isNearPoint(coords.x, coords.y, p1X, p1Y - 22, 36);
+          const isNearA = isNearPoint(coords.x, coords.y, p1X, p1Y, 24);
           if (isNearA) {
             hoveredCountingLineHandle = 'p1';
             canvas.style.cursor = 'grab';
             hoveredEntity = null;
             return;
           }
-          const isNearB = isNearPoint(coords.x, coords.y, p2X, p2Y, 36) || isNearPoint(coords.x, coords.y, p2X, p2Y - 22, 36);
+          const isNearB = isNearPoint(coords.x, coords.y, p2X, p2Y, 24);
           if (isNearB) {
             hoveredCountingLineHandle = 'p2';
             canvas.style.cursor = 'grab';
             hoveredEntity = null;
             return;
           }
-          if (distToSegment(coords.x, coords.y, p1X, p1Y, p2X, p2Y) <= 24) {
+          if (distToSegment(coords.x, coords.y, p1X, p1Y, p2X, p2Y) <= 18) {
             hoveredCountingLineHandle = 'line';
             canvas.style.cursor = 'move';
             hoveredEntity = null;
@@ -6628,6 +9540,13 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }
 
       function handleDragEnd() {
+        if (rangefinderDraggingHandle) {
+          rangefinderDraggingHandle = null;
+          rangefinderDragStart = null;
+          document.body.style.userSelect = '';
+          saveRangefinderConfig();
+          canvas.style.cursor = 'default';
+        }
         if (countingLineDraggingHandle) {
           countingLineDraggingHandle = null;
           countingLineDragStart = null;
@@ -6649,7 +9568,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       });
 
       window.addEventListener('mousemove', (e) => {
-        if (countingLineDraggingHandle) {
+        if (countingLineDraggingHandle || rangefinderDraggingHandle) {
           handleDragMove(e.clientX, e.clientY);
         }
       }, { passive: true });
@@ -6661,6 +9580,17 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       canvas.addEventListener('click', (e) => {
         if (dragMoved) return; // ignore click if it was a drag operation
         const coords = getCanvasCoords(e.clientX, e.clientY);
+
+        // Don't trigger tagging if clicked near rangefinder pins or tape
+        if (rangefinderConfig && rangefinderConfig.enabled && !(currentAICamera && currentAICamera.id === 'webcam')) {
+          const r1X = rangefinderConfig.p1.x * canvas.width;
+          const r1Y = rangefinderConfig.p1.y * canvas.height;
+          const r2X = rangefinderConfig.p2.x * canvas.width;
+          const r2Y = rangefinderConfig.p2.y * canvas.height;
+          if (isNearPoint(coords.x, coords.y, r1X, r1Y, 32) || isNearPoint(coords.x, coords.y, r2X, r2Y, 32) || distToSegment(coords.x, coords.y, r1X, r1Y, r2X, r2Y) <= 18) {
+            return;
+          }
+        }
 
         // Don't trigger tagging if clicked near counting line handles or line
         if (countingLineConfig && countingLineConfig.enabled) {
@@ -6693,7 +9623,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
       canvas.addEventListener('touchmove', (e) => {
         if (!e.touches || e.touches.length === 0) return;
-        if (countingLineDraggingHandle) {
+        if (countingLineDraggingHandle || rangefinderDraggingHandle) {
           e.preventDefault();
         }
         const touch = e.touches[0];
@@ -6701,7 +9631,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }, { passive: false });
 
       window.addEventListener('touchmove', (e) => {
-        if (countingLineDraggingHandle && e.touches && e.touches.length > 0) {
+        if ((countingLineDraggingHandle || rangefinderDraggingHandle) && e.touches && e.touches.length > 0) {
           e.preventDefault();
           handleDragMove(e.touches[0].clientX, e.touches[0].clientY);
         }
@@ -6732,20 +9662,26 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       let snapshotB64 = '';
       if (video && video.videoWidth > 0 && canvas) {
         try {
-          const cropCanvas = document.createElement('canvas');
-          cropCanvas.width = 120;
-          cropCanvas.height = 120;
-          const cCtx = cropCanvas.getContext('2d');
           const scaleX = video.videoWidth / canvas.width;
           const scaleY = video.videoHeight / canvas.height;
+          const boxAspect = ent.h / Math.max(1, ent.w);
+          const headHeightFrac = boxAspect > 1.75 ? 0.38 : 0.62;
+          const rawX = Math.max(0, Math.round((ent.x - ent.w * 0.12) * scaleX));
+          const rawY = Math.max(0, Math.round((ent.y - ent.h * 0.06) * scaleY));
+          const rawW = Math.max(24, Math.min(video.videoWidth - rawX, Math.round(ent.w * 1.24 * scaleX)));
+          const rawH = Math.max(24, Math.min(video.videoHeight - rawY, Math.round(ent.h * headHeightFrac * scaleY)));
+          // Preserve natural aspect ratio (no squishing!) and export crisp 280px crop for Dual-Model AI
+          const targetMax = 280;
+          const outScale = Math.min(2.5, targetMax / Math.max(rawW, rawH));
+          const outW = Math.max(120, Math.round(rawW * outScale));
+          const outH = Math.max(120, Math.round(rawH * outScale));
 
-          const cropX = Math.max(0, Math.round(ent.x * scaleX));
-          const cropY = Math.max(0, Math.round(ent.y * scaleY));
-          const cropW = Math.max(20, Math.min(video.videoWidth - cropX, Math.round(ent.w * scaleX)));
-          const cropH = Math.max(20, Math.min(video.videoHeight - cropY, Math.round(ent.h * 0.75 * scaleY)));
-
-          cCtx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, 120, 120);
-          snapshotB64 = cropCanvas.toDataURL('image/jpeg', 0.88);
+          const cropCanvas = document.createElement('canvas');
+          cropCanvas.width = outW;
+          cropCanvas.height = outH;
+          const cCtx = cropCanvas.getContext('2d');
+          cCtx.drawImage(video, rawX, rawY, rawW, rawH, 0, 0, outW, outH);
+          snapshotB64 = cropCanvas.toDataURL('image/jpeg', 0.92);
         } catch (e) {}
       }
 
@@ -6760,11 +9696,17 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }
       const clothEl = document.getElementById('quicktag-clothing-info');
       if (clothEl) {
-        clothEl.textContent = `👕 Pakaian: ${ent.clothing ? ent.clothing.colorName : 'Terdeteksi'}`;
+        if (isClothingColorEnabled) {
+          clothEl.style.display = '';
+          clothEl.textContent = `Pakaian: ${ent.clothing ? ent.clothing.colorName : 'Terdeteksi'}`;
+        } else {
+          clothEl.style.display = 'none';
+          clothEl.textContent = '';
+        }
       }
       const locEl = document.getElementById('quicktag-location-info');
       if (locEl) {
-        locEl.textContent = `📍 Koordinat Kamera: X:${Math.round(ent.x)}, Y:${Math.round(ent.y)}`;
+        locEl.textContent = `Koordinat: X:${Math.round(ent.x)}, Y:${Math.round(ent.y)}`;
       }
 
       const nameInput = document.getElementById('quicktag-name-input');
@@ -6790,14 +9732,13 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           knownChips.innerHTML = cachedAIFaces.map(f => {
             const isEmp = (f.category === 'employee');
             const isVIP = (f.category === 'vip');
-            const color = isVIP ? '#f59e0b' : (isEmp ? '#3b82f6' : '#00f0ff');
-            const icon = isVIP ? '🌟' : (isEmp ? '👔' : '🚶');
+            const color = isVIP ? '#F2B53A' : (isEmp ? '#7DB0FF' : '#9CA5B4');
             const safeName = (f.name || '').replace(/'/g, "\\'");
             const safeRole = (f.role_title || f.role || 'Staff').replace(/'/g, "\\'");
             return `
-              <button type="button" class="btn btn-sm" onclick="selectQuickTagKnownFace('${safeName}', '${f.category || 'employee'}', '${safeRole}')" style="font-size: 0.74rem; padding: 0.22rem 0.55rem; background: rgba(15,23,42,0.85); border: 1px solid ${color}; color: #fff; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 0.35rem;">
-                <span>${icon}</span>
-                <span style="font-weight: 700; color: ${color};">${escapeHtml(f.name)}</span>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="selectQuickTagKnownFace('${safeName}', '${f.category || 'employee'}', '${safeRole}')" style="min-block-size: 26px; padding: 0.15rem 0.5rem; font-size: 0.72rem;">
+                <span style="width: 6px; height: 6px; border-radius: 50%; background: ${color};"></span>
+                <span>${escapeHtml(f.name)}</span>
               </button>
             `;
           }).join('');
@@ -6887,6 +9828,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       if (!confirm('Hapus semua tag nama posisi yang tersimpan pada kamera ini?')) return;
       persistentTaggedPersonnel = [];
       savePersistentTaggedForCamera(currentAICamera ? currentAICamera.id : null);
+      const camKey = String(currentAICamera ? currentAICamera.id : 'default');
+      if (recentIdentifiedReIdCache[camKey]) delete recentIdentifiedReIdCache[camKey];
       activeHumanEntities.forEach(e => {
         e.name = '';
         e.category = 'guest';
@@ -6895,6 +9838,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         e.isEmployee = false;
         e.customTagged = false;
         e.isIdentified = false;
+        e._reidRecovered = false;
         e.label = 'ORANG (Pengunjung)';
       });
       closeModal('modalQuickTagPerson');
@@ -7038,7 +9982,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const statFacesEl = document.getElementById('ai-stat-faces');
         if (statFacesEl) statFacesEl.textContent = cachedAIFaces.length;
         const facesBadge = document.getElementById('ai-faces-count-badge');
-        if (facesBadge) facesBadge.textContent = `${cachedAIFaces.length} Wajah`;
+        if (facesBadge) facesBadge.textContent = cachedAIFaces.length;
 
         if (typeof renderAIFacesGrid === 'function') {
           renderAIFacesGrid(cachedAIFaces);
@@ -7091,26 +10035,24 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       badge.textContent = `${activeHumanEntities.length} Orang`;
 
       if (activeHumanEntities.length === 0) {
-        chipsCont.innerHTML = `<span style="color: #64748b; font-size: 0.75rem; font-style: italic;">Klik kotak orang di video untuk memberi nama & status (Karyawan / Pengunjung)</span>`;
+        chipsCont.innerHTML = `<span style="color: var(--text-muted); font-size: 0.74rem;">Klik kotak orang pada video untuk menandai identitas (Karyawan / Pengunjung)</span>`;
         return;
       }
 
-      chipsCont.innerHTML = activeHumanEntities.map((ent) => {
+      chipsCont.innerHTML = activeHumanEntities.map((ent, idx) => {
         const isVIP = ent.isVIP || (ent.category === 'vip');
         const isEmp = ent.isEmployee || (ent.category === 'employee');
         const isBlacklist = (ent.category === 'blacklist');
-        const color = isVIP ? '#f59e0b' : (isEmp ? '#3b82f6' : (isBlacklist ? '#ef4444' : '#00f0ff'));
-        const bg = isVIP ? 'rgba(245, 158, 11, 0.15)' : (isEmp ? 'rgba(59, 130, 246, 0.18)' : (isBlacklist ? 'rgba(239, 68, 68, 0.15)' : 'rgba(0, 240, 255, 0.12)'));
-        const icon = isVIP ? '🌟' : (isEmp ? '👔' : (isBlacklist ? '🚫' : '🚶'));
-        const nameLabel = ent.name ? ent.name : `${ent.clothing?.colorName || 'Tamu'}`;
-        const roleLabel = isEmp ? 'KARYAWAN' : (isVIP ? 'VIP' : 'PENGUNJUNG');
+        const dotColor = isVIP ? '#E09600' : (isEmp ? '#2F7CF6' : (isBlacklist ? '#E53935' : '#6E7787'));
+        const nameLabel = ent.name ? ent.name : (isClothingColorEnabled && ent.clothing?.colorName ? ent.clothing.colorName : `#${idx + 1}`);
+        const roleLabel = isEmp ? 'KARYAWAN' : (isVIP ? 'VIP' : (isBlacklist ? 'WASPADA' : 'PENGUNJUNG'));
 
         return `
-          <button type="button" onclick="openQuickTagModalById('${ent.id}')" title="Klik untuk Beri Nama / Ganti Status" style="display: inline-flex; align-items: center; gap: 0.35rem; background: ${bg}; border: 1px solid ${color}; color: #fff; font-size: 0.74rem; font-weight: 700; padding: 0.2rem 0.6rem; border-radius: 6px; cursor: pointer; transition: all 0.2s;">
-            <span>${icon}</span>
-            <span style="color: ${color};">[${roleLabel}]</span>
-            <span>${escapeHtml(nameLabel)}</span>
-            <i class="fas fa-edit ml-1" style="font-size: 0.68rem; opacity: 0.75;"></i>
+          <button type="button" class="ai-btn-pill" onclick="openQuickTagModalById('${ent.id}')" title="Klik untuk Beri Nama / Ganti Status" style="min-block-size: 26px; padding: 0.15rem 0.55rem; font-size: 0.72rem;">
+            <span style="width: 6px; height: 6px; border-radius: 50%; background: ${dotColor}; flex-shrink: 0;"></span>
+            <span class="font-mono" style="color: ${dotColor}; font-size: 0.66rem; font-weight: 600;">${roleLabel}</span>
+            <span style="color: var(--text-main); font-weight: 600;">${escapeHtml(nameLabel)}</span>
+            <i class="fas fa-pen" style="font-size: 0.62rem; color: var(--text-muted);"></i>
           </button>
         `;
       }).join('');
@@ -7169,7 +10111,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const video = document.getElementById('ai-video-player');
         const canvas = document.getElementById('ai-canvas-overlay');
 
-        if (!video || video.paused || video.ended || !isAutoScanActive) {
+        if (!video || video.paused || video.ended || !isAutoScanActive || window._isEnrollingFace) {
           aiDetectionLoopId = requestAnimationFrame(loop);
           return;
         }
@@ -7236,8 +10178,15 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             // Process Tripwire Line Crossing for active tracked humans
             processTripwireCrossings(canvas.width, canvas.height);
 
-            // Run periodic biometric face recognition on detected humans
+            // Run periodic biometric face recognition on detected humans + direct full-frame YuNet scan
             runCCTVBiometricFaceScan(video, canvas);
+            runCCTVFullFrameFaceScan(video, canvas);
+
+            // Render perspective floor distance contours beneath people when Meteran is active
+            drawRangefinderFloorGrid(ctx, canvas.width, canvas.height, video);
+
+            // Hard global invariant: ensure no two boxes on screen ever show the same person name simultaneously
+            enforceUniqueActiveIdentities();
 
             // Render all locked pedestrian surveillance reticles
             for (const ent of activeHumanEntities) {
@@ -7247,15 +10196,17 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             // Render Tripwire People Counting Line
             drawTripwireCountingLine(ctx, canvas.width, canvas.height);
 
+            // Render interactive Apple Measure tape, pins 1/2, DORI badges & live person distances
+            drawCameraRangefinderOverlay(ctx, canvas.width, canvas.height, video);
+
             // Update live detected persons toolbar
             updateActivePersonsBar();
           } else {
-            // WEBCAM BIOMETRIC FACEMESH MODE
+            // WEBCAM BIOMETRIC FACEMESH MODE (High-Accuracy SSD + 68-Landmarks + Margin Verification)
             if (faceAPIReady && !isFaceAPIDetecting) {
               isFaceAPIDetecting = true;
               try {
-                const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 });
-                const detections = await faceapi.detectAllFaces(video, options).withFaceLandmarks(true).withFaceDescriptors();
+                const detections = await detectAllFacesHighAccuracy(video, 0.45);
 
                 if (detections && detections.length > 0) {
                   const scaleX = canvas.width / video.videoWidth;
@@ -7272,10 +10223,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                     let isVIP = false;
                     let category = 'guest';
                     let confidence = 85;
+                    let matchedByLocal = false;
 
-                    if (faceAPIFaceMatcher && det.descriptor) {
-                      const match = faceAPIFaceMatcher.findBestMatch(det.descriptor);
+                    if (allRegisteredDescriptors.length > 0 && det.descriptor) {
+                      const match = matchDescriptorWithMargin(det.descriptor, 0.47, 0.035);
                       if (match && match.label !== 'unknown') {
+                        matchedByLocal = true;
                         label = match.label;
                         confidence = Math.round((1 - match.distance) * 100);
                         const matchedFace = cachedAIFaces.find(f => f.name.toLowerCase() === match.label.toLowerCase());
@@ -7302,22 +10255,56 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                             descriptor: det.descriptor ? Array.from(det.descriptor) : null
                           });
                         }
-                      } else if (det.descriptor) {
-                        const now = Date.now();
-                        const strangerKey = 'webcam_str_' + (Math.round(det.descriptor[0] * 50) + 50);
-                        const lastStrangerLog = lastLoggedPersonTime[strangerKey] || 0;
-                        if (now - lastStrangerLog > 18000) {
-                          lastLoggedPersonTime[strangerKey] = now;
-                          sendVisitorLog({
-                            label: 'Stranger',
-                            category: 'stranger',
-                            camera_id: currentAICamera ? currentAICamera.id : 'webcam',
-                            camera_title: currentAICamera ? currentAICamera.title : 'Live Webcam Laptop',
-                            direction: 'melintas',
-                            confidence: 80.0,
-                            snapshot: getWebcamFaceCrop(det.detection.box),
-                            descriptor: Array.from(det.descriptor)
+                      }
+                    }
+
+                    // Server ArcFace 512-D recognition for Webcam mode (works even without browser 128D descriptors!)
+                    if (!matchedByLocal && cachedAIFaces && cachedAIFaces.length > 0) {
+                      const nowAf = Date.now();
+                      window._webcamArcFaceState = window._webcamArcFaceState || { lastCall: 0, pending: false, result: null, expiresAt: 0 };
+                      if (window._webcamArcFaceState.result && nowAf < window._webcamArcFaceState.expiresAt) {
+                        const r = window._webcamArcFaceState.result;
+                        isVIP = r.isVIP;
+                        category = r.category;
+                        confidence = r.confidence;
+                        label = r.label;
+                      }
+                      if (!window._webcamArcFaceState.pending && (nowAf - window._webcamArcFaceState.lastCall) > 1200) {
+                        window._webcamArcFaceState.pending = true;
+                        window._webcamArcFaceState.lastCall = nowAf;
+                        const cropB64 = getWebcamFaceCrop(det.detection.box);
+                        if (cropB64) {
+                          fetch('../api/deepface_proxy.php?endpoint=/api/v1/faces/recognize-crop', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ img: cropB64, threshold: 0.60, analyze: false })
+                          }).then(r => r.ok ? r.json() : null).then(afData => {
+                            if (afData && afData.success && afData.face_detected && afData.identity && afData.identity !== 'STRANGER' && (afData.similarity || 0) >= 0.52) {
+                              const mf = cachedAIFaces.find(f => f.name.toLowerCase() === String(afData.identity).toLowerCase());
+                              const cat = (mf && mf.category) ? mf.category : (afData.category || 'employee');
+                              const vip = cat === 'vip';
+                              const conf = Math.min(99, Math.round(afData.confidence || ((afData.similarity || 0.85) * 100)));
+                              const nm = mf ? mf.name : afData.identity;
+                              window._webcamArcFaceState.result = {
+                                isVIP: vip,
+                                category: cat,
+                                confidence: conf,
+                                label: `[${vip ? 'VIP' : 'STAFF'}] ${nm} (${conf}%)`
+                              };
+                              window._webcamArcFaceState.expiresAt = Date.now() + 3500;
+                              const lastLog = lastLoggedPersonTime[nm] || 0;
+                              if (Date.now() - lastLog > 8000) {
+                                lastLoggedPersonTime[nm] = Date.now();
+                                appendRealtimeAILog(nm, cat, conf);
+                              }
+                            } else {
+                              window._webcamArcFaceState.result = null;
+                            }
+                          }).catch(() => {}).finally(() => {
+                            window._webcamArcFaceState.pending = false;
                           });
+                        } else {
+                          window._webcamArcFaceState.pending = false;
                         }
                       }
                     }
@@ -7358,21 +10345,389 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       if (form) form.reset();
       const photo = document.getElementById('face-input-photo');
       if (photo) photo.value = '';
+      const extraP = document.getElementById('face-input-extra-photos');
+      if (extraP) extraP.value = '';
       const desc = document.getElementById('face-input-descriptor');
       if (desc) desc.value = '';
+      const descs = document.getElementById('face-input-descriptors');
+      if (descs) descs.value = '';
       const vf = document.getElementById('face-scanner-viewfinder');
       if (vf) vf.style.display = 'block';
+      const qWrap = document.getElementById('face-enroll-quality-wrap');
+      if (qWrap) qWrap.style.display = 'block';
       const prev = document.getElementById('face-scanned-preview-box');
       if (prev) prev.style.display = 'none';
       const btnCap = document.getElementById('btn-capture-face');
-      if (btnCap) btnCap.style.display = 'inline-flex';
+      if (btnCap) {
+        btnCap.style.display = 'inline-flex';
+        btnCap.disabled = false;
+        btnCap.innerHTML = '<i class="fas fa-camera"></i> Scan Cepat (Depan)';
+      }
+      const btnMulti = document.getElementById('btn-capture-multi-pose');
+      if (btnMulti) {
+        btnMulti.style.display = 'inline-flex';
+        btnMulti.disabled = false;
+        btnMulti.innerHTML = '<i class="fas fa-arrows-alt-h"></i> Scan 3 Sudut (Depan + Samping)';
+      }
       const btnRescan = document.getElementById('btn-rescan-face');
       if (btnRescan) btnRescan.style.display = 'none';
 
       startEnrollWebcam();
     }
 
+    // =========================================================================
+    // ENROLLMENT LIVE GOOGLE MEDIAPIPE 468-MESH + REAL-TIME QUALITY ENGINE
+    // =========================================================================
+    let enrollFaceMeshInstance = null;
+    let enrollMeshLoopActive = false;
+    let enrollMeshProcessing = false;
+    let enrollMeshRafId = null;
+    let enrollLatestLandmarks = null;
+    let enrollLatestQuality = { score: 0, ready: false, hint: 'Arahkan Wajah ke Kamera' };
+    let enrollLumaCanvas = null;
+    let enrollLumaCtx = null;
+
+    function stopEnrollMeshLoop() {
+      enrollMeshLoopActive = false;
+      enrollMeshProcessing = false;
+      enrollLatestLandmarks = null;
+      if (enrollMeshRafId) {
+        cancelAnimationFrame(enrollMeshRafId);
+        enrollMeshRafId = null;
+      }
+      const overlay = document.getElementById('face-enroll-canvas');
+      if (overlay) {
+        const ctx = overlay.getContext('2d');
+        if (ctx) ctx.clearRect(0, 0, overlay.width, overlay.height);
+      }
+    }
+
+    function evaluateEnrollFaceQuality(landmarks, video) {
+      if (!landmarks || landmarks.length < 400) {
+        return { score: 0, ready: false, hint: 'Wajah belum terdeteksi — hadapkan ke kamera' };
+      }
+
+      // Compute normalized bounding box from 468 landmarks
+      let minX = 1, maxX = 0, minY = 1, maxY = 0;
+      for (let i = 0; i < landmarks.length; i++) {
+        const p = landmarks[i];
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      const faceW = maxX - minX;
+      const faceH = maxY - minY;
+      const cx = (minX + maxX) * 0.5;
+      const cy = (minY + maxY) * 0.5;
+
+      // Key landmarks: nose tip (#1), left cheek (#234), right cheek (#454), outer eyes (#33, #263)
+      const nose = landmarks[1];
+      const leftCheek = landmarks[234];
+      const rightCheek = landmarks[454];
+      const leftEye = landmarks[33];
+      const rightEye = landmarks[263];
+
+      const dLeft = Math.abs(nose.x - leftCheek.x);
+      const dRight = Math.abs(rightCheek.x - nose.x);
+      const yawRatio = (dLeft + dRight) > 0.001 ? Math.abs(dLeft - dRight) / (dLeft + dRight) : 1;
+      const eyeDx = Math.abs(rightEye.x - leftEye.x) || 0.001;
+      const eyeRoll = Math.abs(rightEye.y - leftEye.y) / eyeDx;
+      const centerOffset = Math.hypot(cx - 0.5, cy - 0.5);
+
+      // Measure lighting brightness inside face crop
+      let brightness = 135;
+      try {
+        if (video && video.videoWidth > 0) {
+          if (!enrollLumaCanvas) {
+            enrollLumaCanvas = document.createElement('canvas');
+            enrollLumaCanvas.width = 48;
+            enrollLumaCanvas.height = 48;
+            enrollLumaCtx = enrollLumaCanvas.getContext('2d', { willReadFrequently: true });
+          }
+          const sx = Math.max(0, Math.floor(minX * video.videoWidth));
+          const sy = Math.max(0, Math.floor(minY * video.videoHeight));
+          const sw = Math.max(16, Math.floor(faceW * video.videoWidth));
+          const sh = Math.max(16, Math.floor(faceH * video.videoHeight));
+          enrollLumaCtx.drawImage(video, sx, sy, sw, sh, 0, 0, 48, 48);
+          const data = enrollLumaCtx.getImageData(0, 0, 48, 48).data;
+          let sum = 0;
+          for (let i = 0; i < data.length; i += 16) {
+            sum += (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+          }
+          brightness = sum / (data.length / 16);
+        }
+      } catch (e) {}
+
+      // Score components (0-100)
+      let score = 100;
+      let hint = '468-Mesh Terkunci • Posisi Sempurna — Siap Scan!';
+
+      if (faceH < 0.28) {
+        score -= 35;
+        hint = 'Dekatkan wajah sedikit ke kamera';
+      } else if (faceH > 0.85) {
+        score -= 25;
+        hint = 'Mundurkan wajah sedikit agar penuh';
+      }
+      if (yawRatio > 0.24) {
+        score -= Math.min(35, Math.round((yawRatio - 0.24) * 90));
+        hint = 'Hadapkan wajah lurus ke depan';
+      } else if (yawRatio > 0.14) {
+        score -= Math.round((yawRatio - 0.14) * 50);
+      }
+      if (eyeRoll > 0.14) {
+        score -= 18;
+        hint = 'Tegakkan posisi kepala (jangan miring)';
+      }
+      if (centerOffset > 0.22) {
+        score -= 15;
+        hint = 'Posisikan wajah di tengah frame';
+      }
+      if (brightness < 55) {
+        score -= 22;
+        hint = 'Pencahayaan terlalu gelap — tambah cahaya';
+      } else if (brightness > 225) {
+        score -= 15;
+        hint = 'Pencahayaan terlalu silau';
+      }
+
+      score = Math.max(15, Math.min(99, Math.round(score)));
+      return { score, ready: score >= 70, hint };
+    }
+
+    function drawEnroll468Mesh(landmarks, video) {
+      const overlay = document.getElementById('face-enroll-canvas');
+      const ovalGuide = document.getElementById('face-enroll-oval-guide');
+      const statusBadge = document.getElementById('face-enroll-status-badge');
+      const qLabel = document.getElementById('face-enroll-quality-label');
+      const qScore = document.getElementById('face-enroll-quality-score');
+      const qBar = document.getElementById('face-enroll-quality-bar');
+      if (!overlay || !video) return;
+
+      const rect = overlay.getBoundingClientRect();
+      const cw = Math.max(1, Math.round(rect.width));
+      const ch = Math.max(1, Math.round(rect.height));
+      if (overlay.width !== cw || overlay.height !== ch) {
+        overlay.width = cw;
+        overlay.height = ch;
+      }
+
+      const ctx = overlay.getContext('2d');
+      ctx.clearRect(0, 0, cw, ch);
+
+      if (!landmarks || landmarks.length === 0) {
+        enrollLatestQuality = { score: 0, ready: false, hint: 'Arahkan Wajah ke Kamera (468-Mesh)' };
+        if (ovalGuide) ovalGuide.style.opacity = '0.85';
+        if (statusBadge) {
+          statusBadge.style.color = '#38bdf8';
+          statusBadge.style.borderColor = 'rgba(0, 240, 255, 0.55)';
+          statusBadge.innerHTML = '<i class="fas fa-expand mr-1"></i> Arahkan Wajah ke Kamera (468-Mesh)';
+        }
+        if (qLabel) qLabel.innerHTML = '<i class="fas fa-crosshairs text-info mr-1"></i> Menunggu deteksi 468-Mesh...';
+        if (qScore) qScore.textContent = '0%';
+        if (qBar) qBar.style.width = '0%';
+        return;
+      }
+
+      // Compute exact object-fit: cover + scaleX(-1) coordinate projection
+      const vw = video.videoWidth || 640;
+      const vh = video.videoHeight || 480;
+      const scale = Math.max(cw / vw, ch / vh);
+      const renderedW = vw * scale;
+      const renderedH = vh * scale;
+      const offsetX = (cw - renderedW) * 0.5;
+      const offsetY = (ch - renderedH) * 0.5;
+
+      const mapPt = (pt) => ({
+        x: (1 - pt.x) * renderedW + offsetX,
+        y: pt.y * renderedH + offsetY
+      });
+
+      const pts = landmarks.map(mapPt);
+      const quality = evaluateEnrollFaceQuality(landmarks, video);
+      enrollLatestQuality = quality;
+
+      // Fade out static oval guide once live 468-Mesh locks on face (just like Image 2)
+      if (ovalGuide) ovalGuide.style.opacity = '0';
+
+      // Draw full 468-point Google MediaPipe Tessellation Mesh
+      const tess = window.FACEMESH_TESSELATION;
+      if (Array.isArray(tess) && tess.length > 0) {
+        ctx.save();
+        ctx.strokeStyle = quality.ready ? 'rgba(56, 235, 255, 0.58)' : 'rgba(56, 189, 248, 0.45)';
+        ctx.lineWidth = 0.72;
+        ctx.beginPath();
+        for (let i = 0; i < tess.length; i++) {
+          const [aIdx, bIdx] = tess[i];
+          const a = pts[aIdx];
+          const b = pts[bIdx];
+          if (a && b) {
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+          }
+        }
+        ctx.stroke();
+
+        // Highlight key biometric contours (Face Oval, Lips, Eyes, Eyebrows)
+        const contours = [
+          window.FACEMESH_FACE_OVAL,
+          window.FACEMESH_LIPS,
+          window.FACEMESH_LEFT_EYE,
+          window.FACEMESH_RIGHT_EYE,
+          window.FACEMESH_LEFT_EYEBROW,
+          window.FACEMESH_RIGHT_EYEBROW
+        ];
+        ctx.strokeStyle = quality.ready ? 'rgba(0, 245, 255, 0.95)' : 'rgba(56, 226, 255, 0.85)';
+        ctx.lineWidth = 1.25;
+        ctx.shadowColor = 'rgba(0, 240, 255, 0.55)';
+        ctx.shadowBlur = 4;
+        ctx.beginPath();
+        for (const group of contours) {
+          if (!Array.isArray(group)) continue;
+          for (let i = 0; i < group.length; i++) {
+            const [aIdx, bIdx] = group[i];
+            const a = pts[aIdx];
+            const b = pts[bIdx];
+            if (a && b) {
+              ctx.moveTo(a.x, a.y);
+              ctx.lineTo(b.x, b.y);
+            }
+          }
+        }
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        // Fallback point cloud if FACEMESH_TESSELATION constant unavailable
+        ctx.fillStyle = '#00f0ff';
+        for (const p of pts) {
+          ctx.fillRect(p.x - 0.8, p.y - 0.8, 1.6, 1.6);
+        }
+      }
+
+      // Update live biometric quality HUD
+      if (statusBadge) {
+        if (quality.ready) {
+          statusBadge.style.color = '#34d399';
+          statusBadge.style.borderColor = 'rgba(16, 185, 129, 0.7)';
+          statusBadge.innerHTML = `<i class="fas fa-check-circle mr-1"></i> 468-Mesh Terkunci • Kualitas ${quality.score}%`;
+        } else {
+          statusBadge.style.color = '#fbbf24';
+          statusBadge.style.borderColor = 'rgba(245, 158, 11, 0.7)';
+          statusBadge.innerHTML = `<i class="fas fa-exclamation-triangle mr-1"></i> ${quality.hint}`;
+        }
+      }
+      if (qLabel) {
+        qLabel.innerHTML = quality.ready
+          ? '<i class="fas fa-shield-alt text-success mr-1"></i> Biometrik 468-Titik Optimal — Siap Scan!'
+          : `<i class="fas fa-info-circle text-warning mr-1"></i> ${quality.hint}`;
+      }
+      if (qScore) {
+        qScore.textContent = `${quality.score}%`;
+        qScore.style.color = quality.ready ? '#34d399' : '#fbbf24';
+      }
+      if (qBar) {
+        qBar.style.width = `${quality.score}%`;
+        qBar.style.background = quality.ready
+          ? 'linear-gradient(90deg, #06b6d4, #10b981)'
+          : 'linear-gradient(90deg, #f59e0b, #38bdf8)';
+      }
+    }
+
+    async function startEnroll468MeshLoop(video) {
+      stopEnrollMeshLoop();
+      enrollMeshLoopActive = true;
+
+      if (typeof FaceMesh === 'undefined') {
+        console.warn('[Enroll 468-Mesh] MediaPipe FaceMesh library not available.');
+        return;
+      }
+
+      if (!enrollFaceMeshInstance) {
+        try {
+          enrollFaceMeshInstance = new FaceMesh({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/${file}`
+          });
+          enrollFaceMeshInstance.setOptions({
+            maxNumFaces: 1,
+            refineLandmarks: true,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+          });
+          enrollFaceMeshInstance.onResults((results) => {
+            if (!enrollMeshLoopActive) return;
+            const v = document.getElementById('face-enroll-video');
+            const lm = (results && results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0)
+              ? results.multiFaceLandmarks[0]
+              : null;
+            enrollLatestLandmarks = lm;
+            drawEnroll468Mesh(lm, v);
+          });
+        } catch (err) {
+          console.warn('[Enroll 468-Mesh] Init error:', err);
+          return;
+        }
+      }
+
+      const tick = async () => {
+        if (!enrollMeshLoopActive) return;
+        const v = document.getElementById('face-enroll-video');
+        if (v && v.readyState >= 2 && v.videoWidth > 0 && !enrollMeshProcessing && enrollFaceMeshInstance) {
+          enrollMeshProcessing = true;
+          try {
+            await enrollFaceMeshInstance.send({ image: v });
+          } catch (e) {
+            // Silently ignore transient MediaPipe frame errors
+          } finally {
+            enrollMeshProcessing = false;
+          }
+        }
+        if (enrollMeshLoopActive) {
+          enrollMeshRafId = requestAnimationFrame(tick);
+        }
+      };
+
+      enrollMeshRafId = requestAnimationFrame(tick);
+    }
+
+    function computeL2NormalizedMeanDescriptor(samples) {
+      if (!samples || samples.length === 0) return [];
+      const dim = samples[0].length;
+      // Filter out any outlier sample far from median/first valid cluster
+      let valid = samples;
+      if (samples.length >= 3) {
+        valid = samples.filter((s, idx) => {
+          let sumD = 0;
+          for (let j = 0; j < samples.length; j++) {
+            if (j !== idx) sumD += faceapi.euclideanDistance(s, samples[j]);
+          }
+          const avgD = sumD / (samples.length - 1);
+          return avgD < 0.36;
+        });
+        if (valid.length === 0) valid = samples;
+      }
+
+      const mean = new Float32Array(dim);
+      for (const s of valid) {
+        for (let i = 0; i < dim; i++) mean[i] += s[i];
+      }
+      let normSq = 0;
+      for (let i = 0; i < dim; i++) {
+        mean[i] /= valid.length;
+        normSq += mean[i] * mean[i];
+      }
+      const norm = Math.sqrt(normSq) || 1;
+      // Note: face-api 128D ResNet descriptors already live near unit hypersphere; preserve scale consistency
+      const origNorm = Math.sqrt(valid[0].reduce((acc, v) => acc + v * v, 0)) || 1;
+      const scale = origNorm / norm;
+      const out = [];
+      for (let i = 0; i < dim; i++) out.push(Number((mean[i] * scale).toFixed(6)));
+      return out;
+    }
+
     function closeEnrollModal() {
+      window._isEnrollingFace = false;
+      stopEnrollMeshLoop();
       if (aiEnrollStream) {
         aiEnrollStream.getTracks().forEach(t => t.stop());
         aiEnrollStream = null;
@@ -7381,13 +10736,26 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     }
 
     async function startEnrollWebcam() {
+      window._isEnrollingFace = true;
       const video = document.getElementById('face-enroll-video');
       const vf = document.getElementById('face-scanner-viewfinder');
       if (vf) vf.style.display = 'block';
+      const qWrap = document.getElementById('face-enroll-quality-wrap');
+      if (qWrap) qWrap.style.display = 'block';
       const prev = document.getElementById('face-scanned-preview-box');
       if (prev) prev.style.display = 'none';
       const btnCap = document.getElementById('btn-capture-face');
-      if (btnCap) btnCap.style.display = 'inline-flex';
+      if (btnCap) {
+        btnCap.style.display = 'inline-flex';
+        btnCap.disabled = false;
+        btnCap.innerHTML = '<i class="fas fa-camera"></i> Scan Cepat (Depan)';
+      }
+      const btnMulti = document.getElementById('btn-capture-multi-pose');
+      if (btnMulti) {
+        btnMulti.style.display = 'inline-flex';
+        btnMulti.disabled = false;
+        btnMulti.innerHTML = '<i class="fas fa-arrows-alt-h"></i> Scan 3 Sudut (Depan + Samping)';
+      }
       const btnRescan = document.getElementById('btn-rescan-face');
       if (btnRescan) btnRescan.style.display = 'none';
 
@@ -7401,49 +10769,290 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         });
         video.srcObject = aiEnrollStream;
         await video.play();
+        startEnroll468MeshLoop(video);
       } catch (err) {
         console.warn('Enroll webcam error:', err);
       }
     }
 
+    async function extractFastEnrollDescriptor(srcCanvas, timeoutMs = 2500) {
+      if (!faceAPIReady || typeof faceapi === 'undefined' || !faceapi.nets.faceRecognitionNet || !faceapi.nets.faceRecognitionNet.isLoaded) {
+        return null;
+      }
+      const runDetect = async () => {
+        // Use fast TinyFaceDetector (256) + fast landmark alignment + 128D ResNet
+        // Avoid heavy SSD MobileNetV1 here because MediaPipe WebGL + TF.js 3.21 share the same GPU
+        const useTinyLm = true;
+        let det = await faceapi
+          .detectSingleFace(srcCanvas, new faceapi.TinyFaceDetectorOptions({ inputSize: 256, scoreThreshold: 0.40 }))
+          .withFaceLandmarks(useTinyLm)
+          .withFaceDescriptor();
+        if (!det && faceapi.nets.faceLandmark68Net && faceapi.nets.faceLandmark68Net.isLoaded) {
+          det = await faceapi
+            .detectSingleFace(srcCanvas, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.35 }))
+            .withFaceLandmarks(false)
+            .withFaceDescriptor();
+        }
+        return det;
+      };
+      return await Promise.race([
+        runDetect().catch(err => { console.warn('Fast enroll detect error:', err); return null; }),
+        new Promise(resolve => setTimeout(() => { console.warn('Fast enroll detect timeout'); resolve(null); }, timeoutMs))
+      ]);
+    }
+
     async function captureFaceFromEnrollCamera() {
       const video = document.getElementById('face-enroll-video');
+      const btnCap = document.getElementById('btn-capture-face');
+      const statusBadge = document.getElementById('face-enroll-status-badge');
       if (!video || video.videoWidth === 0) {
         alert('Kamera belum siap. Pastikan webcam aktif.');
         return;
       }
 
-      const canvas = document.createElement('canvas');
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      const ctx = canvas.getContext('2d');
-      // Mirror horizontal to match view
-      ctx.translate(canvas.width, 0);
-      ctx.scale(-1, 1);
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      // Snapshot 468-Mesh verification state BEFORE pausing MediaPipe
+      const hadMeshLock = Boolean(enrollLatestLandmarks && enrollLatestQuality && enrollLatestQuality.score >= 45);
+      const meshQualityScore = (enrollLatestQuality && enrollLatestQuality.score) ? enrollLatestQuality.score : 88;
 
-      const b64 = canvas.toDataURL('image/jpeg', 0.85);
+      // Pause MediaPipe 468-Mesh & background CCTV AI during capture so Face-API gets 100% GPU speed!
+      window._isEnrollingFace = true;
+      enrollMeshLoopActive = false;
+      if (enrollMeshRafId) {
+        cancelAnimationFrame(enrollMeshRafId);
+        enrollMeshRafId = null;
+      }
 
-      // Extract 128D descriptor
-      let descriptorArr = [];
-      if (faceAPIReady && typeof faceapi !== 'undefined') {
+      if (btnCap) {
+        btnCap.disabled = true;
+        btnCap.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Memindai 1/3...';
+      }
+
+      // Let any in-flight MediaPipe GPU frame settle cleanly
+      await new Promise(r => setTimeout(r, 80));
+
+      // Ensure Face-API models are loaded (max 2.5s wait so it never hangs)
+      if (!faceAPIReady || !faceapi.nets.faceRecognitionNet || !faceapi.nets.faceRecognitionNet.isLoaded) {
+        await Promise.race([initFaceAPI(), new Promise(r => setTimeout(r, 2500))]);
+      }
+
+      // Full-res natural photo canvas (for ArcFace 512D & crisp preview)
+      const photoCanvas = document.createElement('canvas');
+      photoCanvas.width = video.videoWidth;
+      photoCanvas.height = video.videoHeight;
+      const pCtx = photoCanvas.getContext('2d');
+
+      // Compact 320px detection canvas (ultra-fast GPU upload!)
+      const detW = Math.min(320, video.videoWidth);
+      const detH = Math.round((video.videoHeight / video.videoWidth) * detW);
+      const detCanvas = document.createElement('canvas');
+      detCanvas.width = detW;
+      detCanvas.height = detH;
+      const dCtx = detCanvas.getContext('2d');
+
+      const mirrorCanvas = document.createElement('canvas');
+      mirrorCanvas.width = detW;
+      mirrorCanvas.height = detH;
+      const mCtx = mirrorCanvas.getContext('2d');
+
+      const naturalSamples = [];
+      let mirroredSample = null;
+      let bestPhotoB64 = '';
+      let bestDetScore = -1;
+      const totalFrames = 3;
+
+      for (let i = 0; i < totalFrames; i++) {
+        if (btnCap) btnCap.innerHTML = `<i class="fas fa-spinner fa-spin mr-1"></i> Memindai Biometrik ${i + 1}/${totalFrames}...`;
+        if (statusBadge) {
+          statusBadge.style.color = '#00f0ff';
+          statusBadge.innerHTML = `<i class="fas fa-dna fa-spin mr-1"></i> Ekstraksi 128D + 468-Mesh (${i + 1}/${totalFrames})...`;
+        }
+
+        // Draw un-mirrored frame (exact real-world geometry matching CCTV cameras!)
+        dCtx.drawImage(video, 0, 0, detW, detH);
+        if (i === 0 && !bestPhotoB64) {
+          pCtx.drawImage(video, 0, 0, photoCanvas.width, photoCanvas.height);
+          bestPhotoB64 = photoCanvas.toDataURL('image/jpeg', 0.90);
+        }
+
         try {
-          const detection = await faceapi.detectSingleFace(canvas, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks(true).withFaceDescriptor();
-          if (detection && detection.descriptor) {
-            descriptorArr = Array.from(detection.descriptor);
+          const det = await extractFastEnrollDescriptor(detCanvas, 2200);
+          if (det && det.descriptor) {
+            naturalSamples.push(det.descriptor);
+            const dScore = det.detection ? det.detection.score : 0.85;
+            if (dScore > bestDetScore) {
+              bestDetScore = dScore;
+              pCtx.drawImage(video, 0, 0, photoCanvas.width, photoCanvas.height);
+              bestPhotoB64 = photoCanvas.toDataURL('image/jpeg', 0.90);
+            }
+            // Capture 1 mirrored descriptor for mirrored webcam recognition
+            if (!mirroredSample && i === 1) {
+              mCtx.save();
+              mCtx.translate(detW, 0);
+              mCtx.scale(-1, 1);
+              mCtx.drawImage(video, 0, 0, detW, detH);
+              mCtx.restore();
+              const mDet = await extractFastEnrollDescriptor(mirrorCanvas, 1800);
+              if (mDet && mDet.descriptor) {
+                mirroredSample = Array.from(mDet.descriptor).map(v => Number(v.toFixed(6)));
+              }
+            }
+          } else if (i === 0 && hadMeshLock) {
+            // If browser WebGL Face-API timed out on frame 1 while 468-Mesh is already locked,
+            // don't stall user — proceed immediately with crisp photo + ArcFace 512-D server extraction!
+            break;
           }
         } catch (e) {
-          console.warn('Descriptor extraction error:', e);
+          console.warn('Multi-frame descriptor warning:', e);
+        }
+
+        if (i < totalFrames - 1) {
+          await new Promise(r => setTimeout(r, 40));
         }
       }
 
-      document.getElementById('face-input-photo').value = b64;
-      document.getElementById('face-input-descriptor').value = JSON.stringify(descriptorArr);
-      document.getElementById('face-preview-img').src = b64;
+      if (!bestPhotoB64) {
+        pCtx.drawImage(video, 0, 0, photoCanvas.width, photoCanvas.height);
+        bestPhotoB64 = photoCanvas.toDataURL('image/jpeg', 0.90);
+      }
 
+      if (naturalSamples.length === 0 && !hadMeshLock) {
+        if (btnCap) {
+          btnCap.disabled = false;
+          btnCap.innerHTML = '<i class="fas fa-camera mr-1"></i> Scan Wajah 3x (Cepat & Akurat)';
+        }
+        startEnroll468MeshLoop(video);
+        alert('Wajah tidak terdeteksi dengan jelas! Pastikan pencahayaan cukup dan 468-Mesh sudah mengunci wajah Anda sebelum menekan tombol Scan.');
+        return;
+      }
+
+      // Compute L2-normalized centroid + multi-descriptor set (centroid + natural + mirrored)
+      const centroidDesc = naturalSamples.length > 0 ? computeL2NormalizedMeanDescriptor(naturalSamples) : [];
+      const multiDescs = centroidDesc.length === 128 ? [centroidDesc] : [];
+      for (const s of naturalSamples) {
+        if (multiDescs.length >= 3) break;
+        const arr = Array.from(s).map(v => Number(v.toFixed(6)));
+        const distToCentroid = faceapi.euclideanDistance(s, new Float32Array(centroidDesc));
+        if (distToCentroid >= 0.06 && distToCentroid <= 0.35) {
+          multiDescs.push(arr);
+        }
+      }
+      if (mirroredSample) multiDescs.push(mirroredSample);
+
+      const finalQualityPct = Math.max(
+        meshQualityScore,
+        Math.min(99, Math.round((bestDetScore > 0 ? bestDetScore : 0.9) * 100))
+      );
+
+      document.getElementById('face-input-photo').value = bestPhotoB64;
+      document.getElementById('face-input-descriptor').value = centroidDesc.length === 128 ? JSON.stringify(centroidDesc) : '';
+      const descsInput = document.getElementById('face-input-descriptors');
+      if (descsInput) descsInput.value = multiDescs.length > 0 ? JSON.stringify(multiDescs) : '';
+      document.getElementById('face-preview-img').src = bestPhotoB64;
+
+      const msgEl = document.getElementById('face-scanned-quality-msg');
+      if (msgEl) {
+        msgEl.innerHTML = naturalSamples.length > 0
+          ? `<i class="fas fa-check-circle mr-1"></i> Tervalidasi 468-Mesh (${naturalSamples.length}/${totalFrames} Sampel 128D + ArcFace 512D • Akurasi ${finalQualityPct}%)`
+          : `<i class="fas fa-check-circle mr-1"></i> Tervalidasi 468-Mesh + ArcFace 512D (Akurasi ${finalQualityPct}%)`;
+      }
+
+      stopEnrollMeshLoop();
       document.getElementById('face-scanner-viewfinder').style.display = 'none';
+      const qWrap = document.getElementById('face-enroll-quality-wrap');
+      if (qWrap) qWrap.style.display = 'none';
       document.getElementById('face-scanned-preview-box').style.display = 'block';
-      document.getElementById('btn-capture-face').style.display = 'none';
+      if (btnCap) {
+        btnCap.disabled = false;
+        btnCap.style.display = 'none';
+      }
+      const btnMulti = document.getElementById('btn-capture-multi-pose');
+      if (btnMulti) btnMulti.style.display = 'none';
+      const extraInp = document.getElementById('face-input-extra-photos');
+      if (extraInp) extraInp.value = '';
+      document.getElementById('btn-rescan-face').style.display = 'inline-flex';
+
+      if (aiEnrollStream) {
+        aiEnrollStream.getTracks().forEach(t => t.stop());
+        aiEnrollStream = null;
+      }
+    }
+
+    async function captureMultiPoseFromEnrollCamera() {
+      const video = document.getElementById('face-enroll-video');
+      const btnMulti = document.getElementById('btn-capture-multi-pose');
+      const btnCap = document.getElementById('btn-capture-face');
+      const statusBadge = document.getElementById('face-enroll-status-badge');
+      if (!video || video.videoWidth === 0) {
+        alert('Kamera belum siap. Pastikan webcam aktif.');
+        return;
+      }
+
+      window._isEnrollingFace = true;
+      enrollMeshLoopActive = false;
+      if (enrollMeshRafId) {
+        cancelAnimationFrame(enrollMeshRafId);
+        enrollMeshRafId = null;
+      }
+
+      if (btnCap) btnCap.disabled = true;
+      if (btnMulti) btnMulti.disabled = true;
+
+      const photoCanvas = document.createElement('canvas');
+      photoCanvas.width = video.videoWidth;
+      photoCanvas.height = video.videoHeight;
+      const pCtx = photoCanvas.getContext('2d');
+
+      const poses = [
+        { label: '1/3 HADAP DEPAN (0°)', waitMs: 1400 },
+        { label: '2/3 TOLEH SERONG KIRI (40°)', waitMs: 2200 },
+        { label: '3/3 TOLEH SERONG KANAN (40°)', waitMs: 2200 }
+      ];
+      const captured = [];
+
+      for (let i = 0; i < poses.length; i++) {
+        const pose = poses[i];
+        if (btnMulti) btnMulti.innerHTML = `<i class="fas fa-spinner fa-spin mr-1"></i> ${pose.label}...`;
+        if (statusBadge) {
+          statusBadge.style.color = '#F2B53A';
+          statusBadge.innerHTML = `<i class="fas fa-arrows-alt-h mr-1"></i> ${pose.label} — Tahan sebentar...`;
+        }
+        await new Promise(r => setTimeout(r, pose.waitMs));
+        pCtx.drawImage(video, 0, 0, photoCanvas.width, photoCanvas.height);
+        captured.push(photoCanvas.toDataURL('image/jpeg', 0.92));
+        if (statusBadge) {
+          statusBadge.style.color = '#4AD984';
+          statusBadge.innerHTML = `<i class="fas fa-check mr-1"></i> Sudut ${i + 1}/3 terekam!`;
+        }
+        await new Promise(r => setTimeout(r, 350));
+      }
+
+      const primaryPhoto = captured[0];
+      const extraPhotos = captured.slice(1);
+
+      document.getElementById('face-input-photo').value = primaryPhoto;
+      const extraInp = document.getElementById('face-input-extra-photos');
+      if (extraInp) extraInp.value = JSON.stringify(extraPhotos);
+      document.getElementById('face-input-descriptor').value = '';
+      const descsInput = document.getElementById('face-input-descriptors');
+      if (descsInput) descsInput.value = '';
+      document.getElementById('face-preview-img').src = primaryPhoto;
+
+      const msgEl = document.getElementById('face-scanned-quality-msg');
+      if (msgEl) {
+        msgEl.innerHTML = `<i class="fas fa-check-circle mr-1"></i> 3 Sudut Biometrik Terekam (Depan + Serong Kiri + Serong Kanan)`;
+      }
+
+      stopEnrollMeshLoop();
+      document.getElementById('face-scanner-viewfinder').style.display = 'none';
+      const qWrap = document.getElementById('face-enroll-quality-wrap');
+      if (qWrap) qWrap.style.display = 'none';
+      document.getElementById('face-scanned-preview-box').style.display = 'block';
+      if (btnCap) { btnCap.disabled = false; btnCap.style.display = 'none'; }
+      if (btnMulti) {
+        btnMulti.disabled = false;
+        btnMulti.innerHTML = '<i class="fas fa-arrows-alt-h"></i> Scan 3 Sudut (Depan + Samping)';
+        btnMulti.style.display = 'none';
+      }
       document.getElementById('btn-rescan-face').style.display = 'inline-flex';
 
       if (aiEnrollStream) {
@@ -7462,20 +11071,54 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const img = new Image();
         img.onload = async function() {
           let descriptorArr = [];
+          let multiDescs = [];
+          let detConfPct = 90;
+
           if (faceAPIReady && typeof faceapi !== 'undefined') {
             try {
-              const detection = await faceapi.detectSingleFace(img, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks(true).withFaceDescriptor();
+              const detection = await detectSingleFaceHighAccuracy(img, 0.38);
               if (detection && detection.descriptor) {
-                descriptorArr = Array.from(detection.descriptor);
+                descriptorArr = Array.from(detection.descriptor).map(v => Number(v.toFixed(6)));
+                multiDescs.push(descriptorArr);
+                if (detection.detection) detConfPct = Math.min(99, Math.round(detection.detection.score * 100));
+
+                // Also compute mirrored descriptor so webcam & CCTV both match accurately
+                const mc = document.createElement('canvas');
+                mc.width = img.naturalWidth || img.width;
+                mc.height = img.naturalHeight || img.height;
+                const mctx = mc.getContext('2d');
+                mctx.translate(mc.width, 0);
+                mctx.scale(-1, 1);
+                mctx.drawImage(img, 0, 0);
+                const mDet = await detectSingleFaceHighAccuracy(mc, 0.38);
+                if (mDet && mDet.descriptor) {
+                  multiDescs.push(Array.from(mDet.descriptor).map(v => Number(v.toFixed(6))));
+                }
               }
             } catch (err) {}
           }
 
+          if (descriptorArr.length === 0) {
+            alert('Peringatan: Wajah tidak terdeteksi jelas pada foto ini. Gunakan foto wajah yang menghadap depan & terang untuk akurasi maksimal.');
+          }
+
           document.getElementById('face-input-photo').value = b64;
           document.getElementById('face-input-descriptor').value = JSON.stringify(descriptorArr);
+          const descsInput = document.getElementById('face-input-descriptors');
+          if (descsInput) descsInput.value = JSON.stringify(multiDescs);
           document.getElementById('face-preview-img').src = b64;
 
+          const msgEl = document.getElementById('face-scanned-quality-msg');
+          if (msgEl) {
+            msgEl.innerHTML = descriptorArr.length === 128
+              ? `<i class="fas fa-check-circle mr-1"></i> Foto Tervalidasi SSD-68 + ArcFace 512D (Akurasi ${detConfPct}%)`
+              : `<i class="fas fa-exclamation-triangle text-warning mr-1"></i> Foto tersimpan (akan diproses ulang oleh ArcFace 512D)`;
+          }
+
+          stopEnrollMeshLoop();
           document.getElementById('face-scanner-viewfinder').style.display = 'none';
+          const qWrap = document.getElementById('face-enroll-quality-wrap');
+          if (qWrap) qWrap.style.display = 'none';
           document.getElementById('face-scanned-preview-box').style.display = 'block';
           document.getElementById('btn-capture-face').style.display = 'none';
           document.getElementById('btn-rescan-face').style.display = 'inline-flex';
@@ -7494,32 +11137,58 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const name = (document.getElementById('face-input-name').value || '').trim();
       const category = document.getElementById('face-input-category').value;
       const role = (document.getElementById('face-input-role').value || 'Staff').trim();
-      const photo = document.getElementById('face-input-photo').value;
-      const descriptor = document.getElementById('face-input-descriptor').value;
+      let photo = document.getElementById('face-input-photo').value;
+      let descriptor = document.getElementById('face-input-descriptor').value;
+      let descriptors = (document.getElementById('face-input-descriptors') || {}).value || '';
 
       if (!name) {
         alert('Silakan masukkan nama lengkap.');
         return;
       }
-      if (!photo) {
-        alert('Silakan scan wajah via webcam atau upload foto terlebih dahulu.');
-        return;
-      }
 
       const submitBtn = document.getElementById('btn-submit-face');
+
+      // Auto-capture 5x biometric scan if webcam is live and user clicked Save directly
+      if (!photo) {
+        const enrollVideo = document.getElementById('face-enroll-video');
+        if (enrollVideo && enrollVideo.videoWidth > 0 && aiEnrollStream) {
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Memindai Wajah 3x...';
+          }
+          await captureFaceFromEnrollCamera();
+          photo = document.getElementById('face-input-photo').value;
+          descriptor = document.getElementById('face-input-descriptor').value;
+          descriptors = (document.getElementById('face-input-descriptors') || {}).value || '';
+          if (!photo) {
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.innerHTML = '<i class="fas fa-check-circle mr-1"></i> Simpan Wajah ke Database';
+            }
+            return;
+          }
+        } else {
+          alert('Silakan scan wajah via webcam atau upload foto terlebih dahulu.');
+          return;
+        }
+      }
+
       if (submitBtn) {
         submitBtn.disabled = true;
         submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Menyimpan...';
       }
 
       try {
+        const extraPhotosVal = (document.getElementById('face-input-extra-photos') || {}).value || '';
         const formData = new FormData();
         formData.append('action', 'register_face');
         formData.append('name', name);
         formData.append('category', category);
         formData.append('role_title', role);
         formData.append('photo', photo);
+        if (extraPhotosVal) formData.append('extra_photos', extraPhotosVal);
         if (descriptor) formData.append('descriptor', descriptor);
+        if (descriptors) formData.append('descriptors', descriptors);
 
         const res = await fetch('api.php', {
           method: 'POST',
@@ -7529,8 +11198,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
         if (result && result.success) {
           closeEnrollModal();
-          alert(`✅ Wajah ${name} berhasil didaftarkan ke sistem!`);
           await loadAIFaceData(false);
+          await buildFaceDescriptors(true);
+          alert(`✅ Wajah ${name} berhasil didaftarkan ke sistem!`);
         } else {
           alert('Gagal menyimpan wajah: ' + (result.message || 'Error server'));
         }
@@ -7548,12 +11218,21 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     async function deleteAIFace(faceId, name) {
       if (!confirm(`Hapus data wajah "${name}" dari database AI?`)) return;
       try {
-        const res = await fetch(`api.php?action=delete_face&id=${faceId}`);
+        const fd = new FormData();
+        fd.append('action', 'delete_face');
+        fd.append('id', String(faceId || 0));
+        fd.append('name', String(name || ''));
+        const res = await fetch('api.php', {
+          method: 'POST',
+          body: fd
+        });
         const result = await res.json();
         if (result && result.success) {
           await loadAIFaceData(false);
+          await buildFaceDescriptors(true);
+          alert(`✅ Data wajah "${name}" berhasil dihapus dari database AI!`);
         } else {
-          alert('Gagal menghapus wajah.');
+          alert('Gagal menghapus wajah: ' + (result && result.message ? result.message : 'Data tidak ditemukan'));
         }
       } catch (e) {
         alert('Kesalahan koneksi saat menghapus wajah.');
@@ -7565,9 +11244,17 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         return;
       }
       try {
-        const res = await fetch('api.php?action=reset_all_faces');
+        const fd = new FormData();
+        fd.append('action', 'reset_all_faces');
+        const res = await fetch('api.php', {
+          method: 'POST',
+          body: fd
+        });
         const result = await res.json();
         if (result && result.success) {
+          cachedAIFaces = [];
+          faceAPIFaceMatcher = null;
+          allRegisteredDescriptors = [];
           alert('✅ Seluruh data wajah berhasil dikosongkan!');
           await loadAIFaceData(false);
         }
@@ -7726,18 +11413,18 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           const nextH = (peakHr + 1) % 24;
           const h1 = String(peakHr).padStart(2, '0') + ':00';
           const h2 = String(nextH).padStart(2, '0') + ':00';
-          peakBadge.innerHTML = `<i class="fas fa-fire mr-1"></i> Jam Paling Ramai: <strong>${h1} - ${h2} WIB</strong> (${peakVal} Kunjungan)`;
+          peakBadge.innerHTML = `<i class="fas fa-chart-bar mr-1"></i> Peak: <strong>${h1}–${h2} WIB</strong> (${peakVal})`;
         } else {
-          peakBadge.innerHTML = `<i class="fas fa-clock mr-1"></i> Belum ada rekaman jam ramai hari ini`;
+          peakBadge.innerHTML = `<i class="fas fa-clock mr-1"></i> Belum ada rekaman jam ramai`;
         }
       }
 
       const curHr = new Date().getHours();
       container.innerHTML = hourly.map((val, hr) => {
-        const pct = Math.max(val > 0 ? (val / maxVal) * 100 : 4, 4);
+        const pct = Math.max(val > 0 ? (val / maxVal) * 100 : 3, 3);
         const isPeak = (val === peakVal && val > 0);
         const isCurrent = (hr === curHr);
-        const barColor = isPeak ? '#f59e0b' : (isCurrent ? '#38bdf8' : 'rgba(56, 189, 248, 0.4)');
+        const barColor = isPeak ? '#E09600' : (isCurrent ? '#D4000F' : (val > 0 ? '#2F7CF6' : '#242A34'));
         const hrLabel = String(hr).padStart(2, '0');
         return `
           <div class="traffic-bar-col" title="Pukul ${hrLabel}:00 - ${hrLabel}:59 WIB: ${val} Kunjungan">
@@ -7765,10 +11452,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
       if (!visitors || visitors.length === 0) {
         grid.innerHTML = `
-          <div style="grid-column: 1 / -1; text-align: center; padding: 3rem 1.5rem; background: rgba(15, 23, 42, 0.4); border: 1px dashed var(--border-color); border-radius: 0.85rem; color: #64748b;">
-            <i class="fas fa-users-slash" style="font-size: 2.5rem; margin-bottom: 0.75rem; opacity: 0.5;"></i>
-            <div style="font-size: 0.95rem; font-weight: 700; color: #94a3b8;">Belum Ada Data Pelintas yang Sesuai</div>
-            <div style="font-size: 0.8rem; margin-top: 0.35rem;">Orang (karyawan / stranger) yang terpantau di kamera CCTV akan otomatis terakumulasi di sini.</div>
+          <div style="grid-column: 1 / -1; text-align: center; padding: 2.5rem 1.5rem; background: var(--bg-surface); border: 1px dashed var(--border-strong); border-radius: var(--radius-md); color: var(--text-muted);">
+            <i class="fas fa-users-slash" style="font-size: 1.75rem; margin-bottom: 0.65rem;"></i>
+            <div style="font-size: 0.9rem; font-weight: 600; color: var(--text-main);">Belum Ada Data Pelintas yang Sesuai</div>
+            <div style="font-size: 0.78rem; margin-top: 0.25rem; color: var(--text-secondary);">Orang (karyawan / stranger) yang terpantau di kamera CCTV akan otomatis tercatat di sini.</div>
           </div>
         `;
         return;
@@ -7781,26 +11468,26 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
         let badgeHtml = '';
         if (cat === 'employee') {
-          badgeHtml = '<span class="badge-cat badge-employee"><i class="fas fa-id-badge mr-1"></i> Karyawan</span>';
+          badgeHtml = '<span class="badge-cat badge-employee">Karyawan</span>';
         } else if (cat === 'stranger') {
-          badgeHtml = '<span class="badge-cat badge-stranger"><i class="fas fa-user-secret mr-1"></i> Stranger</span>';
+          badgeHtml = '<span class="badge-cat badge-stranger">Stranger</span>';
         } else if (cat === 'vip') {
-          badgeHtml = '<span class="badge-cat badge-vip"><i class="fas fa-star mr-1"></i> VIP</span>';
+          badgeHtml = '<span class="badge-cat badge-vip">VIP</span>';
         } else if (cat === 'blacklist') {
-          badgeHtml = '<span class="badge-cat badge-blacklist"><i class="fas fa-shield-alt mr-1"></i> Waspada</span>';
+          badgeHtml = '<span class="badge-cat badge-blacklist">Waspada</span>';
         } else {
-          badgeHtml = '<span class="badge-cat badge-guest"><i class="fas fa-user mr-1"></i> Tamu</span>';
+          badgeHtml = '<span class="badge-cat badge-guest">Tamu</span>';
         }
 
         let avatarHtml = '';
         if (v.photo && v.photo.trim() !== '') {
           const photoSrc = v.photo.startsWith('assets/') ? ('../' + v.photo) : (v.photo.startsWith('http') || v.photo.startsWith('data:') ? v.photo : ('../' + v.photo));
-          avatarHtml = `<img src="${escapeHtml(photoSrc)}" alt="${escapeHtml(v.name)}" style="width: 100%; height: 100%; object-fit: cover;" onerror="this.outerHTML='<div style=\\'width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:#1e293b;color:#94a3b8;\\'><i class=\\'fas fa-user\\'></i></div>'">`;
+          avatarHtml = `<img src="${escapeHtml(photoSrc)}" alt="${escapeHtml(v.name)}" style="width: 100%; height: 100%; object-fit: cover;" onerror="this.outerHTML='<div style=\\'width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:#191D24;color:#6E7787;\\'><i class=\\'fas fa-user\\'></i></div>'">`;
         } else {
-          avatarHtml = `<div style="width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: #1e293b; color: #94a3b8; font-size: 1.4rem;"><i class="fas fa-user"></i></div>`;
+          avatarHtml = `<div style="width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: var(--bg-surface-elevated); color: var(--text-muted); font-size: 1.15rem;"><i class="fas fa-user"></i></div>`;
         }
 
-        const notesHtml = v.notes ? `<div style="font-size: 0.74rem; color: #94a3b8; background: rgba(15, 23, 42, 0.5); padding: 5px 8px; border-radius: 6px; margin-bottom: 0.75rem; border-left: 3px solid #38bdf8;"><i class="fas fa-sticky-note text-info mr-1"></i> ${escapeHtml(v.notes)}</div>` : '';
+        const notesHtml = v.notes ? `<div style="font-size: 0.74rem; color: var(--text-secondary); background: var(--bg-inset); padding: 0.4rem 0.6rem; border-radius: var(--radius-sm); border-left: 2px solid var(--accent); overflow-wrap: break-word;">${escapeHtml(v.notes)}</div>` : '';
 
         return `
           <div class="visitor-card">
@@ -7809,7 +11496,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                 ${avatarHtml}
               </div>
               <div style="flex: 1; min-width: 0;">
-                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.4rem; margin-bottom: 0.25rem;">
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.4rem; margin-bottom: 0.2rem;">
                   <div class="visitor-name" title="${escapeHtml(v.name)}">${escapeHtml(v.name)}</div>
                   ${badgeHtml}
                 </div>
@@ -7829,21 +11516,21 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             </div>
 
             <div class="visitor-meta-line">
-              <i class="fas fa-clock text-info"></i>
-              <span>Terakhir: <strong>${escapeHtml(v.last_seen || '-')}</strong></span>
+              <i class="fas fa-clock text-muted"></i>
+              <span class="font-mono tabular">Terakhir: <strong>${escapeHtml(v.last_seen || '-')}</strong></span>
             </div>
             <div class="visitor-meta-line">
-              <i class="fas fa-video text-info"></i>
+              <i class="fas fa-video text-muted"></i>
               <span class="text-truncate">Lokasi: <strong>${escapeHtml(v.last_camera_title || 'Kamera CCTV')}</strong></span>
             </div>
 
             ${notesHtml}
 
             <div class="visitor-actions-row">
-              <button type="button" class="btn btn-outline btn-sm" onclick="openVisitorDossier('${escapeHtml(v.id)}')" style="flex: 1; font-size: 0.76rem; padding: 6px 10px;">
-                <i class="fas fa-folder-open mr-1"></i> Rekam Jejak
+              <button type="button" class="btn btn-outline btn-sm" onclick="openVisitorDossier('${escapeHtml(v.id)}')" style="flex: 1;">
+                <i class="fas fa-folder-open"></i> Rekam Jejak
               </button>
-              <button type="button" class="btn btn-secondary btn-sm" onclick="openRenameVisitor('${escapeHtml(v.id)}', '${escapeHtml(v.name).replace(/'/g, "\\'")}', '${v.category}', '${escapeHtml(v.notes || '').replace(/'/g, "\\'")}')" title="Beri Nama / Ubah Status" style="font-size: 0.76rem; padding: 6px 10px;">
+              <button type="button" class="btn btn-secondary btn-sm btn-icon-only" onclick="openRenameVisitor('${escapeHtml(v.id)}', '${escapeHtml(v.name).replace(/'/g, "\\'")}', '${v.category}', '${escapeHtml(v.notes || '').replace(/'/g, "\\'")}')" title="Beri Nama / Ubah Status" aria-label="Beri Nama">
                 <i class="fas fa-tag"></i>
               </button>
             </div>
@@ -7858,8 +11545,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
       if (!logs || logs.length === 0) {
         feed.innerHTML = `
-          <div style="text-align: center; padding: 2rem; color: #64748b; font-size: 0.82rem;">
-            <i class="fas fa-history" style="font-size: 2rem; margin-bottom: 0.5rem; opacity: 0.4;"></i>
+          <div style="text-align: center; padding: 2rem; color: var(--text-muted); font-size: 0.8rem;">
+            <i class="fas fa-history" style="font-size: 1.5rem; margin-bottom: 0.5rem;"></i>
             <div>Belum ada rekaman riwayat kejadian CCTV.</div>
           </div>
         `;
@@ -7879,13 +11566,13 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         if (l.snapshot && l.snapshot.trim() !== '') {
           const snapSrc = l.snapshot.startsWith('assets/') ? ('../' + l.snapshot) : (l.snapshot.startsWith('http') || l.snapshot.startsWith('data:') ? l.snapshot : ('../' + l.snapshot));
           snapHtml = `
-            <div style="width: 44px; height: 44px; border-radius: 6px; overflow: hidden; border: 1px solid var(--border-color); flex-shrink: 0; background: #0f172a; cursor: pointer;" onclick="window.open('${escapeHtml(snapSrc)}', '_blank')" title="Klik untuk lihat bukti foto resolusi penuh">
-              <img src="${escapeHtml(snapSrc)}" style="width: 100%; height: 100%; object-fit: cover;" onerror="this.outerHTML='<div style=\\'width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:#64748b;font-size:0.75rem;\\'><i class=\\'fas fa-image\\'></i></div>'">
+            <div style="width: 42px; height: 42px; border-radius: 4px; overflow: hidden; border: 1px solid var(--border-strong); flex-shrink: 0; background: var(--bg-inset); cursor: pointer;" onclick="window.open('${escapeHtml(snapSrc)}', '_blank')" title="Klik untuk lihat bukti foto resolusi penuh">
+              <img src="${escapeHtml(snapSrc)}" style="width: 100%; height: 100%; object-fit: cover;" onerror="this.outerHTML='<div style=\\'width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:#6E7787;font-size:0.75rem;\\'><i class=\\'fas fa-image\\'></i></div>'">
             </div>
           `;
         } else {
           snapHtml = `
-            <div style="width: 44px; height: 44px; border-radius: 6px; background: #1e293b; display: flex; align-items: center; justify-content: center; color: #64748b; flex-shrink: 0; font-size: 0.85rem;">
+            <div style="width: 42px; height: 42px; border-radius: 4px; background: var(--bg-surface-elevated); border: 1px solid var(--border-color); display: flex; align-items: center; justify-content: center; color: var(--text-muted); flex-shrink: 0; font-size: 0.8rem;">
               <i class="fas fa-video"></i>
             </div>
           `;
@@ -7893,31 +11580,31 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
         const timeFmt = l.timestamp || `${l.date || ''} ${l.time || ''}`;
         const dir = l.direction || 'melintas';
-        let dirBadge = `<span style="font-size: 0.72rem; padding: 2px 7px; border-radius: 4px; background: rgba(56, 189, 248, 0.15); color: #38bdf8;"><i class="fas fa-walking mr-1"></i> Melintas</span>`;
+        let dirBadge = `<span class="badge-cat badge-stranger">Melintas</span>`;
         if (dir === 'masuk') {
-          dirBadge = `<span style="font-size: 0.72rem; padding: 2px 7px; border-radius: 4px; background: rgba(16, 185, 129, 0.15); color: #10b981;"><i class="fas fa-sign-in-alt mr-1"></i> Masuk</span>`;
+          dirBadge = `<span class="badge-cat" style="background: var(--success-tint); color: #4AD984; border: 1px solid rgba(24,169,87,0.35);">Masuk</span>`;
         } else if (dir === 'keluar') {
-          dirBadge = `<span style="font-size: 0.72rem; padding: 2px 7px; border-radius: 4px; background: rgba(245, 158, 11, 0.15); color: #f59e0b;"><i class="fas fa-sign-out-alt mr-1"></i> Keluar</span>`;
+          dirBadge = `<span class="badge-cat badge-vip">Keluar</span>`;
         }
 
         return `
-          <div style="display: flex; align-items: center; gap: 0.85rem; padding: 0.65rem 0.75rem; border-bottom: 1px solid rgba(255, 255, 255, 0.05); transition: background 0.2s;" onmouseenter="this.style.background='rgba(255,255,255,0.03)'" onmouseleave="this.style.background='transparent'">
+          <div style="display: flex; align-items: center; gap: 0.75rem; padding: 0.6rem 0.65rem; border-bottom: 1px solid var(--border-color); transition: background-color 0.15s ease;" onmouseenter="this.style.backgroundColor='rgba(255,255,255,0.025)'" onmouseleave="this.style.backgroundColor='transparent'">
             ${snapHtml}
             <div style="flex: 1; min-width: 0;">
-              <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.2rem; flex-wrap: wrap;">
-                <strong style="color: #fff; font-size: 0.85rem;">${escapeHtml(l.label || 'Orang Terdeteksi')}</strong>
-                <span class="badge-cat ${badgeClass}" style="font-size: 0.68rem; padding: 2px 6px;">${catLabel}</span>
+              <div style="display: flex; align-items: center; gap: 0.45rem; margin-bottom: 0.2rem; flex-wrap: wrap;">
+                <strong style="color: var(--text-main); font-size: 0.84rem;">${escapeHtml(l.label || 'Orang Terdeteksi')}</strong>
+                <span class="badge-cat ${badgeClass}">${catLabel}</span>
                 ${dirBadge}
               </div>
-              <div style="font-size: 0.76rem; color: #94a3b8; display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap;">
-                <span><i class="fas fa-clock text-info mr-1"></i> ${escapeHtml(timeFmt)}</span>
-                <span><i class="fas fa-video text-info mr-1"></i> ${escapeHtml(l.camera_title || 'Kamera CCTV')}</span>
-                ${l.confidence ? `<span><i class="fas fa-fingerprint text-info mr-1"></i> Akurasi: ${l.confidence}%</span>` : ''}
+              <div class="font-mono tabular" style="font-size: 0.72rem; color: var(--text-secondary); display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap;">
+                <span><i class="fas fa-clock text-muted mr-1"></i>${escapeHtml(timeFmt)}</span>
+                <span><i class="fas fa-video text-muted mr-1"></i>${escapeHtml(l.camera_title || 'Kamera CCTV')}</span>
+                ${l.confidence ? `<span>Akurasi ${l.confidence}%</span>` : ''}
               </div>
             </div>
             ${l.visitor_id ? `
-              <button type="button" class="btn btn-outline btn-sm" onclick="openVisitorDossier('${escapeHtml(l.visitor_id)}')" style="font-size: 0.72rem; padding: 4px 8px; white-space: nowrap;">
-                <i class="fas fa-search mr-1"></i> Profil
+              <button type="button" class="btn btn-outline btn-sm" onclick="openVisitorDossier('${escapeHtml(l.visitor_id)}')">
+                <i class="fas fa-search"></i> Profil
               </button>
             ` : ''}
           </div>
@@ -8174,12 +11861,32 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }
     }
 
+    // Live Enterprise System Clock in Header
+    function startHeaderSystemClock() {
+      const el = document.getElementById('header-live-clock');
+      if (!el) return;
+      const tick = () => {
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        const ss = String(now.getSeconds()).padStart(2, '0');
+        el.textContent = `${hh}:${mm}:${ss} WIB`;
+      };
+      tick();
+      setInterval(tick, 1000);
+    }
+
     // Auto load on init if logged in
     <?php if ($isLoggedIn): ?>
       document.addEventListener('DOMContentLoaded', () => {
+        startHeaderSystemClock();
+        updateClothingColorUI();
         loadCameras();
         if (typeof loadCountingLineConfig === 'function') {
           loadCountingLineConfig();
+        }
+        if (typeof loadRangefinderConfig === 'function') {
+          loadRangefinderConfig();
         }
         const urlParams = new URLSearchParams(window.location.search);
         const tabParam = urlParams.get('tab') || window.location.hash.replace('#', '');

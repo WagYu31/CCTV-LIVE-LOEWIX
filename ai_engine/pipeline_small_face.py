@@ -23,16 +23,11 @@ import sys
 import cv2
 import time
 import logging
+import threading
 import numpy as np
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Tuple
 from collections import defaultdict
-
-try:
-    import torch
-    torch.set_num_threads(1)
-except ImportError:
-    pass
 
 cv2.setNumThreads(1)
 
@@ -74,8 +69,18 @@ class SmallFaceRecognitionPipeline:
     def __init__(self):
         self.yolo_model = None
         self.yunet_detector = None
+        self.sface_recognizer = None
         self.deepface_module = None
+        self._arcface_client = None
+        self._facenet_client = None
+        self._df_preprocessing = None
         self.models_loaded = False
+        # Separate per-engine locks so fast 17ms SFace/YuNet and YOLOv8n never block behind TensorFlow!
+        self._yunet_lock = threading.Lock()
+        self._sface_lock = threading.Lock()
+        self._yolo_lock = threading.Lock()
+        self._tf_lock = threading.Lock()
+        self._infer_lock = self._yunet_lock
 
         # Temporal smoothing cache: camera_id -> list of recent detections with timestamps
         self._temporal_cache: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
@@ -111,6 +116,25 @@ class SmallFaceRecognitionPipeline:
                 logger.info(f"✅ YuNet small-face detector loaded from {model_path}")
         except Exception as e:
             logger.warning(f"ℹ️ YuNet init notice: {e}")
+
+        # 1b. OpenCV SFace 128-D ONNX Recognizer (3ms ultra-fast biometric consensus model)
+        try:
+            sface_path = os.environ.get("SFACE_MODEL_PATH", "")
+            if not sface_path or not os.path.exists(sface_path):
+                sf_candidates = [
+                    Path.home() / ".deepface" / "weights" / "face_recognition_sface_2021dec.onnx",
+                    Path(__file__).parent / "face_recognition_sface_2021dec.onnx",
+                    Path(__file__).parent.parent / "face_recognition_sface_2021dec.onnx",
+                ]
+                for c in sf_candidates:
+                    if c.exists():
+                        sface_path = str(c)
+                        break
+            if sface_path and os.path.exists(sface_path):
+                self.sface_recognizer = cv2.FaceRecognizerSF.create(sface_path, "")
+                logger.info(f"✅ SFace 128-D ONNX recognizer loaded from {sface_path}")
+        except Exception as e:
+            logger.warning(f"ℹ️ SFace init notice: {e}")
 
         # 2. YOLOv8 Person Detector (Lazy loaded on demand)
         self.yolo_model = None
@@ -172,6 +196,97 @@ class SmallFaceRecognitionPipeline:
         # Fallback: Treat full frame as search region
         return [(0, 0, w, h)]
 
+    def detect_persons_normalized(self, frame: np.ndarray, conf: float = 0.24) -> List[Dict[str, Any]]:
+        """
+        Detect all human bodies (including seated, occluded, and hijab-wearing staff missed by browser COCO-SSD)
+        using pure OpenCV DNN YOLOv8n ONNX (zero PyTorch/TensorFlow conflict, ~40-70ms on CPU)
+        and return normalized [0..1] bounding boxes with confidence scores.
+        """
+        h, w = frame.shape[:2]
+        if h < 32 or w < 32:
+            return []
+
+        if self.yolo_model is None:
+            try:
+                onnx_candidates = [
+                    PROJECT_ROOT / "yolov8n.onnx",
+                    Path(__file__).parent / "yolov8n.onnx",
+                ]
+                onnx_path = next((str(p) for p in onnx_candidates if p.exists()), "")
+                if not onnx_path:
+                    return []
+                self.yolo_model = cv2.dnn.readNetFromONNX(onnx_path)
+                logger.info(f"✅ YOLOv8n ONNX person detector loaded from {onnx_path} (OpenCV DNN)")
+            except Exception as e:
+                logger.warning(f"ℹ️ YOLOv8n ONNX init notice: {e}")
+                return []
+
+        persons_out = []
+        try:
+            # Letterbox resize to 640x640 preserving aspect ratio
+            scale = min(640.0 / float(w), 640.0 / float(h))
+            nw, nh = int(round(w * scale)), int(round(h * scale))
+            resized = cv2.resize(frame, (nw, nh), interpolation=cv2.INTER_LINEAR)
+            pad_x = (640 - nw) // 2
+            pad_y = (640 - nh) // 2
+            canvas = np.full((640, 640, 3), 114, dtype=np.uint8)
+            canvas[pad_y:pad_y + nh, pad_x:pad_x + nw] = resized
+            blob = cv2.dnn.blobFromImage(canvas, 1.0 / 255.0, (640, 640), swapRB=True, crop=False)
+
+            with self._yolo_lock:
+                self.yolo_model.setInput(blob)
+                out = self.yolo_model.forward()[0]
+
+            if out.ndim == 2 and out.shape[0] == 84:
+                out = out.T  # (8400, 84)
+            elif out.ndim == 3:
+                out = out[0]
+                if out.shape[0] == 84:
+                    out = out.T
+
+            # Column 4 is COCO class 0 ("person") confidence
+            scores = out[:, 4]
+            mask = scores >= conf
+            if not np.any(mask):
+                return []
+
+            cand = out[mask]
+            c_scores = scores[mask]
+            boxes = []
+            for row in cand:
+                cx, cy, bw, bh = float(row[0]), float(row[1]), float(row[2]), float(row[3])
+                x1 = (cx - bw * 0.5 - pad_x) / scale
+                y1 = (cy - bh * 0.5 - pad_y) / scale
+                bw_o = bw / scale
+                bh_o = bh / scale
+                boxes.append([int(x1), int(y1), int(bw_o), int(bh_o)])
+
+            idxs = cv2.dnn.NMSBoxes(boxes, c_scores.tolist(), conf, 0.45)
+            if len(idxs) == 0:
+                return []
+
+            for i in np.array(idxs).reshape(-1):
+                bx, by, bw_o, bh_o = boxes[int(i)]
+                score = float(c_scores[int(i)])
+                nx = max(0.0, bx / float(w))
+                ny = max(0.0, by / float(h))
+                nw_n = max(0.0, min(1.0 - nx, bw_o / float(w)))
+                nh_n = max(0.0, min(1.0 - ny, bh_o / float(h)))
+                if nw_n < 0.035 or nh_n < 0.06 or nw_n > 0.75 or nh_n > 0.98:
+                    continue
+                persons_out.append({
+                    "score": round(score, 3),
+                    "box_norm": {
+                        "x": round(nx, 4),
+                        "y": round(ny, 4),
+                        "w": round(nw_n, 4),
+                        "h": round(nh_n, 4)
+                    }
+                })
+        except Exception as e:
+            logger.debug(f"YOLOv8n ONNX detect_persons_normalized error: {e}")
+        return persons_out
+
     # -----------------------------------------------------------------------
     # Tahap 2: Auto-Crop & Digital Zoom ROI
     # -----------------------------------------------------------------------
@@ -225,35 +340,141 @@ class SmallFaceRecognitionPipeline:
         return crop, (hx1, hy1, crop_w, crop_h)
 
     # -----------------------------------------------------------------------
-    # Tahap 3: Precision Face Detection on Zoomed Crop
+    # Tahap 3: Precision Face Detection & 5-Point ArcFace Alignment on Crop
     # -----------------------------------------------------------------------
-    def detect_face_in_crop(self, crop: np.ndarray) -> Optional[Dict[str, Any]]:
+    # Canonical 112x112 5-point reference landmarks used during ArcFace training
+    _ARCFACE_REF_PTS = np.array([
+        [38.2946, 51.6963],  # left eye
+        [73.5318, 51.5014],  # right eye
+        [56.0252, 71.7366],  # nose tip
+        [41.5493, 92.3655],  # left mouth corner
+        [70.7299, 92.2041],  # right mouth corner
+    ], dtype=np.float32)
+
+    def _align_face_5pt(self, img: np.ndarray, landmarks: np.ndarray) -> Optional[np.ndarray]:
+        """Similarity-align face onto ArcFace canonical 112x112 grid using YuNet 5 landmarks."""
+        try:
+            src = np.asarray(landmarks, dtype=np.float32).reshape((5, 2))
+            M, _ = cv2.estimateAffinePartial2D(src, self._ARCFACE_REF_PTS, method=cv2.LMEDS)
+            if M is not None:
+                return cv2.warpAffine(img, M, (112, 112), borderValue=(0, 0, 0))
+        except Exception:
+            pass
+        return None
+
+    def _align_face_eye_bbox(self, img: np.ndarray, box: Tuple[int, int, int, int], landmarks: np.ndarray) -> Optional[np.ndarray]:
+        """Eye-horizontal rotated bounding-box crop matching DeepFace's native FaceNet alignment."""
+        try:
+            h, w = img.shape[:2]
+            fx, fy, fw, fh = box
+            eye_l, eye_r = landmarks[0], landmarks[1]
+            angle = float(np.degrees(np.arctan2(float(eye_r[1] - eye_l[1]), float(eye_r[0] - eye_l[0]))))
+            cx, cy = fx + fw * 0.5, fy + fh * 0.5
+            M = cv2.getRotationMatrix2D((cx, cy), angle, 1.0)
+            rot = cv2.warpAffine(img, M, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+            x1, y1 = max(0, fx), max(0, fy)
+            x2, y2 = min(w, fx + fw), min(h, fy + fh)
+            crop = rot[y1:y2, x1:x2]
+            if crop is not None and crop.size > 0 and crop.shape[0] >= 12 and crop.shape[1] >= 12:
+                return crop
+        except Exception:
+            pass
+        return None
+
+    def detect_face_in_crop(self, crop: np.ndarray, strict: bool = False) -> Optional[Dict[str, Any]]:
         """
-        Detect face inside the zoomed crop.
-        Returns { 'box': (x, y, w, h), 'landmarks': [...], 'aligned_face': np.ndarray }
+        Detect face inside the zoomed crop and return BOTH:
+          - face_img (ArcFace canonical 5-point aligned 112x112)
+          - facenet_img (eye-rotated bounding-box crop calibrated for FaceNet 128-D)
+        When strict=True (live CCTV recognition), enforces frontal/3-quarter pose & quality gates.
         """
         h, w = crop.shape[:2]
+        if h < 20 or w < 20:
+            return None
 
-        # Method A: OpenCV YuNet if available
+        # Upscale small crops so YuNet 5-point landmark alignment stays crisp on distant/sub-stream CCTV heads
+        if min(h, w) < 200:
+            up_scale = min(2.5, 220.0 / float(min(h, w)))
+            crop = cv2.resize(crop, (int(round(w * up_scale)), int(round(h * up_scale))), interpolation=cv2.INTER_CUBIC)
+            h, w = crop.shape[:2]
+
+        # Method A: OpenCV YuNet (3ms CNN with 5 facial landmarks)
         if self.yunet_detector is not None:
-            self.yunet_detector.setInputSize((w, h))
-            _, faces = self.yunet_detector.detect(crop)
-            if faces is not None and len(faces) > 0:
-                f = faces[0]
-                fx, fy, fw, fh = map(int, f[:4])
-                conf = float(f[14])
-                landmarks = f[4:14].reshape((5, 2))
-                
-                # Crop aligned face
-                face_img = crop[max(0, fy):min(h, fy+fh), max(0, fx):min(w, fx+fw)]
-                return {
-                    "box": (fx, fy, fw, fh),
-                    "confidence": conf,
-                    "landmarks": landmarks.tolist(),
-                    "face_img": face_img
-                }
+            try:
+                with self._infer_lock:
+                    self.yunet_detector.setInputSize((w, h))
+                    _, faces = self.yunet_detector.detect(crop)
+                if faces is not None and len(faces) > 0:
+                    # Pick highest-confidence face closest to the horizontal center of this person's head crop
+                    # (prevents stealing a neighbor's face when people stand close together in crowded CCTV!)
+                    crop_cx = w * 0.5
+                    def _face_rank_key(item):
+                        f_cx = float(item[0]) + float(item[2]) * 0.5
+                        center_weight = 1.0 / (1.0 + 1.8 * abs(f_cx - crop_cx) / max(1.0, float(w)))
+                        return float(item[14]) * max(1.0, float(item[2]) * float(item[3])) * center_weight
 
-        # Method B: DeepFace internal extraction
+                    best_f = max(faces, key=_face_rank_key)
+                    fx, fy, fw, fh = map(int, best_f[:4])
+                    conf = float(best_f[14])
+                    min_conf = 0.50 if strict else 0.35
+                    min_w = 18 if strict else 16
+                    min_h = 20 if strict else 16
+
+                    if conf >= min_conf and fw >= min_w and fh >= min_h:
+                        landmarks = best_f[4:14].reshape((5, 2))
+                        eye_l, eye_r, nose, mouth_l, mouth_r = landmarks
+                        eye_dist = float(np.linalg.norm(eye_r - eye_l))
+                        eye_mid_y = float(eye_l[1] + eye_r[1]) * 0.5
+                        mouth_mid_y = float(mouth_l[1] + mouth_r[1]) * 0.5
+
+                        dl = abs(float(nose[0] - eye_l[0]))
+                        dr = abs(float(eye_r[0] - nose[0]))
+                        yaw_sym = min(dl, dr) / max(dl, dr, 1e-5)
+                        is_frontal = bool(yaw_sym >= 0.30 and conf >= 0.72)
+
+                        if strict:
+                            # Allow frontal + 3/4 side-profile (up to ~65 deg yaw & ceiling-camera downward pitch)
+                            # while rejecting collapsed extreme 90-deg profiles / inverted noise
+                            if eye_dist < max(6.5, fw * 0.12):
+                                return None
+                            if yaw_sym < 0.04:
+                                return None
+                            if float(nose[1]) < eye_mid_y + eye_dist * 0.02 or mouth_mid_y < float(nose[1]) + eye_dist * 0.02:
+                                return None
+
+                        aligned_arc = self._align_face_5pt(crop, landmarks)
+                        aligned_fn = self._align_face_eye_bbox(crop, (fx, fy, fw, fh), landmarks)
+                        aligned_sf = None
+                        if self.sface_recognizer is not None:
+                            try:
+                                aligned_sf = self.sface_recognizer.alignCrop(crop, best_f)
+                            except Exception:
+                                aligned_sf = aligned_arc
+                        raw_box_crop = crop[max(0, fy):min(h, fy + fh), max(0, fx):min(w, fx + fw)]
+                        if aligned_arc is None:
+                            aligned_arc = raw_box_crop
+                        if aligned_fn is None:
+                            aligned_fn = raw_box_crop
+
+                        if aligned_arc is not None and aligned_arc.size > 0 and aligned_fn is not None and aligned_fn.size > 0:
+                            return {
+                                "box": (fx, fy, fw, fh),
+                                "confidence": conf,
+                                "yaw_sym": round(yaw_sym, 3),
+                                "is_frontal": is_frontal,
+                                "landmarks": landmarks.tolist(),
+                                "face_img": aligned_arc,
+                                "facenet_img": aligned_fn,
+                                "sface_img": aligned_sf if (aligned_sf is not None and aligned_sf.size > 0) else aligned_arc
+                            }
+            except Exception as e:
+                logger.debug(f"YuNet detect notice: {e}")
+
+            # When YuNet is loaded and strict=True, do NOT fall back to fake center crop!
+            if strict:
+                return None
+
+        # Method B: DeepFace extraction (only if YuNet unavailable or non-strict enrollment photo)
         df = self.get_deepface()
         if df is not None:
             try:
@@ -261,11 +482,14 @@ class SmallFaceRecognitionPipeline:
                 extracted = detection.extract_faces(
                     img_path=crop,
                     detector_backend="opencv",
-                    enforce_detection=False,
+                    enforce_detection=strict,
                     align=True
                 )
                 if extracted and len(extracted) > 0:
                     item = extracted[0]
+                    conf = float(item.get("confidence", 0.0))
+                    if strict and conf < 0.55:
+                        return None
                     fa = item.get("facial_area", {})
                     fx = fa.get("x", 0)
                     fy = fa.get("y", 0)
@@ -274,54 +498,154 @@ class SmallFaceRecognitionPipeline:
                     face_arr = (item["face"] * 255).astype(np.uint8)[:, :, ::-1]
                     return {
                         "box": (fx, fy, fw, fh),
-                        "confidence": float(item.get("confidence", 0.9)),
+                        "confidence": conf,
                         "landmarks": [],
-                        "face_img": face_arr
+                        "face_img": face_arr,
+                        "facenet_img": face_arr
                     }
             except Exception:
-                pass
+                if strict:
+                    return None
 
-        # Fallback: Assume the central portion of the head crop is the face
+        if strict:
+            return None
+
+        # Non-strict enrollment fallback only
         fx, fy = int(w * 0.15), int(h * 0.1)
         fw, fh = int(w * 0.7), int(h * 0.8)
+        fb_crop = crop[fy:fy+fh, fx:fx+fw]
         return {
             "box": (fx, fy, fw, fh),
             "confidence": 0.5,
             "landmarks": [],
-            "face_img": crop[fy:fy+fh, fx:fx+fw]
+            "face_img": fb_crop,
+            "facenet_img": fb_crop
         }
 
     # -----------------------------------------------------------------------
-    # Tahap 4 & 5: ArcFace Embeddings & FAISS Vector Matching
+    # Tahap 4 & 5: Triple-Model Embeddings (SFace 128-D + FaceNet 128-D + ArcFace 512-D)
     # -----------------------------------------------------------------------
-    def extract_arcface_embedding(self, face_img: np.ndarray, detect_if_needed: bool = True) -> Optional[List[float]]:
+    def _get_tf_model_client(self, model_name: str):
+        """Lazily cache DeepFace Keras model client + preprocessing for fast direct tensor forward pass."""
+        if model_name == "ArcFace" and self._arcface_client is not None:
+            return self._arcface_client, self._df_preprocessing
+        if model_name == "Facenet" and self._facenet_client is not None:
+            return self._facenet_client, self._df_preprocessing
+        df = self.get_deepface()
+        if df is None:
+            return None, None
+        try:
+            from deepface.modules import modeling, preprocessing
+            self._df_preprocessing = preprocessing
+            if model_name == "ArcFace":
+                self._arcface_client = modeling.build_model(task="facial_recognition", model_name="ArcFace")
+                return self._arcface_client, preprocessing
+            elif model_name == "Facenet":
+                self._facenet_client = modeling.build_model(task="facial_recognition", model_name="Facenet")
+                return self._facenet_client, preprocessing
+        except Exception as e:
+            logger.warning(f"Direct TF model client init fallback for {model_name}: {e}")
+        return None, None
+
+    def extract_sface_embedding(self, sface_img: np.ndarray) -> Optional[List[float]]:
+        """Extract 128-D OpenCV SFace ONNX embedding (~17ms) from an alignCrop 112x112 face."""
+        if sface_img is None or sface_img.size == 0 or self.sface_recognizer is None:
+            return None
+        try:
+            with self._sface_lock:
+                feat = self.sface_recognizer.feature(sface_img)
+            if feat is not None and feat.size == 128:
+                return feat.reshape(-1).astype(np.float32).tolist()
+        except Exception as e:
+            logger.warning(f"SFace embedding error: {e}")
+        return None
+
+    def extract_facenet_embedding(
+        self,
+        face_img: np.ndarray,
+        detect_if_needed: bool = False,
+        require_face: bool = False
+    ) -> Optional[List[float]]:
+        """Extract 128-D FaceNet embedding via direct Keras tensor forward pass (exact DeepFace parity)."""
+        if face_img is None or face_img.size == 0:
+            return None
+
+        target_img = face_img
+        if detect_if_needed:
+            face_info = self.detect_face_in_crop(face_img, strict=require_face)
+            if face_info and face_info.get("facenet_img") is not None and face_info["facenet_img"].size > 0:
+                target_img = face_info["facenet_img"]
+            elif require_face:
+                return None
+
+        try:
+            client, prep = self._get_tf_model_client("Facenet")
+            if client is not None and prep is not None:
+                x = prep.resize_image(target_img, (160, 160))
+                x = prep.normalize_input(x, normalization="Facenet")
+                with self._tf_lock:
+                    out = client.model(x, training=False).numpy()[0]
+                return out.astype(np.float32).tolist()
+
+            df = self.get_deepface()
+            if df is None:
+                return None
+            with self._tf_lock:
+                results = df.represent(
+                    img_path=target_img,
+                    model_name="Facenet",
+                    detector_backend="skip",
+                    enforce_detection=False,
+                    align=False,
+                    normalization="Facenet"
+                )
+            if results and len(results) > 0:
+                return results[0]["embedding"]
+        except Exception as e:
+            logger.warning(f"FaceNet embedding error: {e}")
+        return None
+
+    def extract_arcface_embedding(
+        self,
+        face_img: np.ndarray,
+        detect_if_needed: bool = True,
+        require_face: bool = False
+    ) -> Optional[List[float]]:
         """
-        Extract 512-D ArcFace embedding vector using DeepFace.
-        If the image is a full portrait/photo (dimensions > 140px), detects and crops
-        the face region first to guarantee clean facial embeddings.
+        Extract 512-D ArcFace embedding vector via direct Keras tensor forward pass (exact DeepFace parity).
+        When require_face=True, returns None immediately if no real face is visible.
         """
         if face_img is None or face_img.size == 0:
             return None
 
-        df = self.get_deepface()
-        if df is None:
-            return None
-
-        # Auto-crop face if receiving a raw uncropped photo or portrait
         target_img = face_img
-        if detect_if_needed and min(face_img.shape[:2]) > 140:
-            face_info = self.detect_face_in_crop(face_img)
+        if detect_if_needed:
+            face_info = self.detect_face_in_crop(face_img, strict=require_face)
             if face_info and face_info.get("face_img") is not None and face_info["face_img"].size > 0:
                 target_img = face_info["face_img"]
+            elif require_face:
+                return None
 
         try:
-            results = df.represent(
-                img_path=target_img,
-                model_name="ArcFace",
-                detector_backend="skip",
-                enforce_detection=False,
-                align=True
-            )
+            client, prep = self._get_tf_model_client("ArcFace")
+            if client is not None and prep is not None:
+                x = prep.resize_image(target_img, (112, 112))
+                x = prep.normalize_input(x, normalization="base")
+                with self._tf_lock:
+                    out = client.model(x, training=False).numpy()[0]
+                return out.astype(np.float32).tolist()
+
+            df = self.get_deepface()
+            if df is None:
+                return None
+            with self._tf_lock:
+                results = df.represent(
+                    img_path=target_img,
+                    model_name="ArcFace",
+                    detector_backend="skip",
+                    enforce_detection=False,
+                    align=False
+                )
             if results and len(results) > 0:
                 return results[0]["embedding"]
         except Exception as e:

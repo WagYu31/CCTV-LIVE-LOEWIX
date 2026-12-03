@@ -1,0 +1,14 @@
+RewriteEngine On
+
+# Subdomain face.loewix.com -> langsung arahkan root ke dashboard Face Recognition (/facedetection/)
+RewriteCond %{HTTP_HOST} ^face\.loewix\.com$ [NC]
+RewriteCond %{HTTP:X-Forwarded-Proto} ^https$ [NC]
+RewriteRule ^$ https://face.loewix.com/facedetection/ [R=302,L]
+
+RewriteCond %{HTTP_HOST} ^face\.loewix\.com$ [NC]
+RewriteRule ^$ /facedetection/ [R=302,L]
+
+# Proxy otomatis HLS MediaMTX (/cam_live_XXXX/...) agar live video CCTV langsung hidup
+# meskipun Cloudflare Tunnel hanya memakai 1 route ke port 8088
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^(cam_live_[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+)$ api/hls_proxy.php?path=$1 [QSA,L]

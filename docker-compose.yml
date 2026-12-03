@@ -1,0 +1,61 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    container_name: loewix-web
+    restart: unless-stopped
+    ports:
+      - "${LOEWIX_WEB_PORT:-8088}:80"
+    environment:
+      - TZ=Asia/Jakarta
+      - LOEWIX_AI_URL=${LOEWIX_AI_URL:-http://ai:5050}
+      - LOEWIX_MEDIAMTX_API=http://mediamtx:9997
+      - LOEWIX_MEDIAMTX_HLS=http://mediamtx:8888
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./:/var/www/html
+    depends_on:
+      - mediamtx
+
+  mediamtx:
+    image: bluenviron/mediamtx:latest-ffmpeg
+    container_name: loewix-mediamtx
+    restart: unless-stopped
+    ports:
+      - "${LOEWIX_RTSP_PORT:-8555}:8555"
+      - "${LOEWIX_HLS_PORT:-8888}:8888"
+      - "${LOEWIX_WEBRTC_PORT:-8889}:8889"
+      - "${LOEWIX_ICE_PORT:-8189}:8189/tcp"
+      - "${LOEWIX_ICE_PORT:-8189}:8189/udp"
+      - "${LOEWIX_MTX_API_PORT:-9997}:9997"
+    environment:
+      - TZ=Asia/Jakarta
+      - MTX_RTSPADDRESS=:8555
+      - MTX_WEBRTCADDITIONALHOSTS=${LOEWIX_WEBRTC_HOST:-127.0.0.1}
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml
+
+  ai:
+    profiles: ["docker-ai"]
+    build:
+      context: .
+      dockerfile: Dockerfile.ai
+    container_name: loewix-ai
+    restart: unless-stopped
+    ports:
+      - "${LOEWIX_AI_PORT:-5050}:5050"
+    environment:
+      - TZ=Asia/Jakarta
+      - LOEWIX_DB_PATH=/app/data/loewix_ai.db
+      - LOEWIX_FAISS_PATH=/app/assets/uploads/faces/faiss_arcface.index
+      - LOEWIX_MATCH_THRESHOLD=0.42
+    volumes:
+      - ./data:/app/data
+      - ./assets/uploads/faces:/app/assets/uploads/faces
+      - ./assets/uploads/snapshots:/app/assets/uploads/snapshots
+      - deepface_weights:/root/.deepface
+
+volumes:
+  deepface_weights:

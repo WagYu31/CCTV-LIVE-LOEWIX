@@ -16,7 +16,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     exit;
 }
 
-$targetHost = 'http://127.0.0.1:5050';
 $endpoint = $_GET['endpoint'] ?? ($_POST['endpoint'] ?? '/api/deepface/health');
 
 // Ensure leading slash
@@ -24,28 +23,53 @@ if (!str_starts_with($endpoint, '/')) {
     $endpoint = '/' . $endpoint;
 }
 
-$url = $targetHost . $endpoint;
+// Auto-discover active AI engine:
+// - Outside Docker (e.g. aaPanel PHP-84): hits 127.0.0.1:5050 directly with 0ms DNS overhead
+// - Inside Docker: tries configured LOEWIX_AI_URL -> ai:5050 -> host.docker.internal:5050 -> 127.0.0.1:5050
+$envHost = getenv('LOEWIX_AI_URL');
+$inDocker = file_exists('/.dockerenv');
+$candidateHosts = array_values(array_unique(array_filter(
+    $inDocker
+        ? [$envHost ? rtrim($envHost, '/') : null, 'http://ai:5050', 'http://host.docker.internal:5050', 'http://127.0.0.1:5050']
+        : [$envHost ? rtrim($envHost, '/') : null, 'http://127.0.0.1:5050']
+)));
+
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+$body = ($method === 'POST') ? file_get_contents('php://input') : null;
 
-$ch = curl_init($url);
-curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-curl_setopt($ch, CURLOPT_TIMEOUT, 12);
-curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 3);
+$response = false;
+$httpCode = 0;
+$curlError = '';
 
-if ($method === 'POST') {
-    $body = file_get_contents('php://input');
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json', 'Accept: application/json']);
-} else {
-    curl_setopt($ch, CURLOPT_HTTPHEADER, ['Accept: application/json']);
-}
+foreach ($candidateHosts as $targetHost) {
+    $url = $targetHost . $endpoint;
+    $ch = curl_init($url);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 15);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 1);
 
-$response = curl_exec($ch);
-$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-$curlError = curl_error($ch);
-if (is_resource($ch)) {
-    @curl_close($ch);
+    if ($method === 'POST') {
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+        curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json', 'Accept: application/json']);
+    } else {
+        curl_setopt($ch, CURLOPT_HTTPHEADER, ['Accept: application/json']);
+    }
+
+    $resp = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $err = curl_error($ch);
+    if (is_resource($ch)) {
+        @curl_close($ch);
+    }
+
+    if (!$err && $resp !== false && $code > 0) {
+        $response = $resp;
+        $httpCode = $code;
+        $curlError = '';
+        break;
+    }
+    $curlError = $err ?: "HTTP $code";
 }
 
 if ($curlError || !$response) {
