@@ -26,23 +26,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Install Python AI dependencies (CPU-optimized for Docker)
+# Install Python AI dependencies (CPU-only TensorFlow — fast download & zero CUDA bloat)
 RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir \
-        fastapi>=0.109.0 \
+        "fastapi>=0.109.0" \
         "uvicorn[standard]>=0.27.0" \
-        websockets>=12.0 \
-        python-multipart>=0.0.9 \
-        opencv-python-headless>=4.8.0 \
-        numpy>=1.23.0,<2.0.0 \
-        pillow>=10.0.0 \
-        pydantic>=2.5.0 \
-        requests>=2.31.0 \
-        deepface>=0.0.93 \
-        retina-face>=0.0.17 \
-        faiss-cpu>=1.7.4 \
-        tensorflow>=2.16.0 \
-        tf-keras>=2.16.0
+        "websockets>=12.0" \
+        "python-multipart>=0.0.9" \
+        "opencv-python-headless>=4.8.0,<4.12.0" \
+        "numpy>=1.26.0,<2.0.0" \
+        "pillow>=10.0.0" \
+        "pydantic>=2.5.0" \
+        "requests>=2.31.0" \
+        "deepface>=0.0.93" \
+        "retina-face>=0.0.17" \
+        "faiss-cpu>=1.7.4" \
+        "tensorflow-cpu>=2.16.0,<2.20.0" \
+        "tf-keras>=2.16.0,<2.20.0"
 
 COPY app_fastapi_server.py ./
 COPY yolov8n.onnx ./
