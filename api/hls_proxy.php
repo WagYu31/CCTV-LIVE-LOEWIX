@@ -31,7 +31,7 @@ unset($extraParams['path']);
 $qs = !empty($extraParams) ? ('?' . http_build_query($extraParams)) : '';
 
 $envBase = getenv('LOEWIX_MEDIAMTX_HLS');
-$inDocker = file_exists('/.dockerenv');
+$inDocker = (getenv('LOEWIX_MEDIAMTX_API') !== false || $envBase !== false);
 $candidates = [];
 if ($envBase) {
     $candidates[] = rtrim($envBase, '/');

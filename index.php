@@ -1,4 +1,9 @@
-<!DOCTYPE html>
+<?php
+if (isset($_SERVER['HTTP_HOST']) && preg_match('/^face\.loewix\.com(?::\d+)?$/i', $_SERVER['HTTP_HOST'])) {
+    header('Location: /facedetection/', true, 302);
+    exit;
+}
+?><!DOCTYPE html>
 <html lang="id" itemscope itemtype="https://schema.org/WebPage">
 
 <head>

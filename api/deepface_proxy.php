@@ -27,7 +27,7 @@ if (!str_starts_with($endpoint, '/')) {
 // - Outside Docker (e.g. aaPanel PHP-84): hits 127.0.0.1:5050 directly with 0ms DNS overhead
 // - Inside Docker: tries configured LOEWIX_AI_URL -> ai:5050 -> host.docker.internal:5050 -> 127.0.0.1:5050
 $envHost = getenv('LOEWIX_AI_URL');
-$inDocker = file_exists('/.dockerenv');
+$inDocker = (getenv('LOEWIX_MEDIAMTX_API') !== false || getenv('LOEWIX_MEDIAMTX_HLS') !== false);
 $candidateHosts = array_values(array_unique(array_filter(
     $inDocker
         ? [$envHost ? rtrim($envHost, '/') : null, 'http://ai:5050', 'http://host.docker.internal:5050', 'http://127.0.0.1:5050']
