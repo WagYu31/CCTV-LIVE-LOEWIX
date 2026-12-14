@@ -3510,7 +3510,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const m = url.match(/^http:\/\/(localhost|127\.0\.0\.1):8888\/([^?#]+)(\?.*)?$/i);
       if (m && !isLocalBrowserHost()) {
         if (window.location.protocol === 'https:') {
-          return `${window.location.origin}/${m[2]}${m[3] || ''}`;
+          const extraQs = m[3] ? ('&' + m[3].slice(1)) : '';
+          return `${window.location.origin}/api/hls_proxy.php?path=${m[2]}${extraQs}`;
         }
         return `http://${window.location.hostname}:8888/${m[2]}${m[3] || ''}`;
       }

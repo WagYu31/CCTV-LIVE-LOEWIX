@@ -95,6 +95,37 @@ http_response_code($httpCode);
 header('Content-Type: ' . $contentType);
 if ($ext === 'm3u8') {
     header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    // Rewrite relative playlist/segment URIs to route through /api/hls_proxy.php so live HLS
+    // works identically on Nginx (aaPanel) and Apache without needing extra rewrite or proxy rules.
+    if ($httpCode === 200 && is_string($body) && str_contains($body, '#EXTM3U')) {
+        $streamDir = dirname($rawPath);
+        $proxyUri = static function (string $rel) use ($streamDir): string {
+            $rel = trim($rel);
+            if ($rel === '' || preg_match('/^https?:\/\//i', $rel) || str_starts_with($rel, '/api/hls_proxy.php')) {
+                return $rel;
+            }
+            $qPos = strpos($rel, '?');
+            $file = ($qPos !== false) ? substr($rel, 0, $qPos) : $rel;
+            $qStr = ($qPos !== false) ? substr($rel, $qPos + 1) : '';
+            $targetPath = $streamDir . '/' . ltrim($file, '/');
+            return '/api/hls_proxy.php?path=' . $targetPath . ($qStr !== '' ? ('&' . $qStr) : '');
+        };
+        $lines = preg_split("/\r\n|\n|\r/", $body);
+        $outLines = [];
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '') {
+                $outLines[] = $line;
+            } elseif (str_starts_with($trimmed, '#')) {
+                $outLines[] = preg_replace_callback('/URI="([^"]+)"/', static function ($m) use ($proxyUri) {
+                    return 'URI="' . $proxyUri($m[1]) . '"';
+                }, $line);
+            } else {
+                $outLines[] = $proxyUri($trimmed);
+            }
+        }
+        $body = implode("\n", $outLines);
+    }
 } else {
     header('Cache-Control: public, max-age=10');
 }
