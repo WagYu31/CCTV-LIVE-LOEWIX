@@ -6901,6 +6901,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }
       saveCountingLineConfig();
       updateCountingLineHUD();
+      if (typeof resetAllEntityTripwireStates === 'function') resetAllEntityTripwireStates();
     }
 
     function resetCountingLineStats() {
@@ -6908,6 +6909,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       countingLineConfig.countIn = 0;
       countingLineConfig.countOut = 0;
       countingLineConfig.countTotal = 0;
+      _recentTripwireCrossings = [];
+      if (typeof resetAllEntityTripwireStates === 'function') resetAllEntityTripwireStates();
       saveCountingLineConfig();
       updateCountingLineHUD();
     }
@@ -7023,8 +7026,39 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       return null;
     }
 
+    let _recentTripwireCrossings = [];
+
+    function resetEntityTripwireState(ent, clearPrev = false) {
+      if (!ent) return;
+      ent.tripwireSide = null;
+      ent._twCrossedSegment = false;
+      ent._twOriginAnchor = null;
+      ent._twPendingSide = null;
+      ent._twConfirmFrames = 0;
+      ent._twRejectFrames = 0;
+      ent.isTouchingLine = false;
+      ent.hasTouchedDuringCross = false;
+      if (clearPrev) {
+        ent.prevFootX = undefined;
+        ent.prevFootY = undefined;
+        ent.prevSignedDist = undefined;
+      }
+    }
+
+    function resetAllEntityTripwireStates() {
+      for (const ent of activeHumanEntities) {
+        resetEntityTripwireState(ent, true);
+      }
+    }
+
     function processTripwireCrossings(canvasW, canvasH) {
       if (!countingLineConfig || !countingLineConfig.enabled || activeHumanEntities.length === 0) return;
+
+      // Jangan pernah menghitung saat user sedang menggeser garis / titik A-B!
+      if (countingLineDraggingHandle) {
+        resetAllEntityTripwireStates();
+        return;
+      }
 
       const p1X = countingLineConfig.p1.x * canvasW;
       const p1Y = countingLineConfig.p1.y * canvasH;
@@ -7041,180 +7075,240 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const ny = lineDx / lineLen;
 
       const now = Date.now();
+      // Bersihkan riwayat pelintas global > 3.8 detik (untuk anti-double-count saat track pecah)
+      if (_recentTripwireCrossings.length > 0) {
+        _recentTripwireCrossings = _recentTripwireCrossings.filter(r => (now - r.time) <= 3800);
+      }
 
-      // Lebar pita dasar lantai (ribbon)
-      const ribbonHalfW = 16;
+      // Zona pita tipis yang presisi sesuai garis visual di layar (bukan 68px yang memicu orang duduk!)
+      const bandHalf = Math.max(9, Math.min(14, canvasH * 0.018));
 
       for (const ent of activeHumanEntities) {
-        // Titik telapak kaki dasar lantai
-        const footX = ent.x + ent.w * 0.5;
-        const footY = ent.y + ent.h;
+        // Abaikan kotak wajah standalone & track baru yang belum stabil (< 3 hit / < 250ms)
+        if (ent.isDirectFaceBox) continue;
+        if ((ent._seenHits || 0) < 3 || (now - (ent.createdAt || now)) < 250) continue;
 
-        // Radius pijakan kaki di lantai (adaptif proporsional tubuh)
-        const footRadius = Math.max(16, Math.min(38, (ent.w || 80) * 0.32));
+        // Titik jangkar bawah tubuh yang stabil (88% tinggi kotak, bebas jitter ujung bawah/kursi)
+        // + titik kepala/leher atas (ent.y + max 26px — kebal terhadap kotak yang memanjang/memendek di orang duduk!)
+        const anchorX = ent.x + ent.w * 0.5;
+        const anchorY = ent.y + ent.h * 0.88;
+        const headX = ent.x + ent.w * 0.5;
+        const headY = ent.y + Math.min(26, (ent.h || 120) * 0.14);
 
-        // Jarak tegak lurus berarah (signed distance) dari titik tengah kaki ke garis
-        const signedDist = (footX - p1X) * nx + (footY - p1Y) * ny;
+        const signedDist = (anchorX - p1X) * nx + (anchorY - p1Y) * ny;
+        const projT = ((anchorX - p1X) * lineDx + (anchorY - p1Y) * lineDy) / (lineLen * lineLen);
 
-        // Proyeksi sepanjang segmen garis (t = 0 di Titik A, t = 1 di Titik B)
-        const projT = ((footX - p1X) * lineDx + (footY - p1Y) * lineDy) / (lineLen * lineLen);
-
-        // Posisi frame sebelumnya untuk mendeteksi pergerakan diskrit antar frame
-        const prevFootX = ent.prevFootX !== undefined ? ent.prevFootX : footX;
-        const prevFootY = ent.prevFootY !== undefined ? ent.prevFootY : footY;
+        const prevX = ent.prevFootX !== undefined ? ent.prevFootX : anchorX;
+        const prevY = ent.prevFootY !== undefined ? ent.prevFootY : anchorY;
         const prevSignedDist = ent.prevSignedDist !== undefined ? ent.prevSignedDist : signedDist;
 
-        // Cek apakah trajektori langkah (prev -> curr) memotong garis pita lantai
-        const trajIntersect = getLineSegmentIntersection(prevFootX, prevFootY, footX, footY, p1X, p1Y, p2X, p2Y);
-
-        // Tangani oklusi parsial (misal kaki terhalang motor/meja di showroom CCTV):
-        // Jika kaki terhalang, bounding box detector terpotong di lutut/pinggang.
-        // Di sudut CCTV ke bawah, proyeksi lantai orang berada di [footY - 10, footY + offset]
-        const occlusionOffset = Math.min(52, Math.max(0, (ent.h || 120) * 0.24));
-
-        // Cek sebaran kaki kiri & kanan
-        const leftFootSigned = ((ent.x + ent.w * 0.22) - p1X) * nx + (footY - p1Y) * ny;
-        const rightFootSigned = ((ent.x + ent.w * 0.78) - p1X) * nx + (footY - p1Y) * ny;
-        const projFootSigned = (footX - p1X) * nx + ((footY + occlusionOffset) - p1Y) * ny;
-
-        const minBodySigned = Math.min(signedDist, leftFootSigned, rightFootSigned, projFootSigned);
-        const maxBodySigned = Math.max(signedDist, leftFootSigned, rightFootSigned, projFootSigned);
-
-        // Ambang batas zona sentuhan pita lantai
-        const touchDist = ribbonHalfW + footRadius; // ~32px s/d 54px
-        const clearDist = touchDist + Math.max(14, (ent.w || 80) * 0.16); // ~46px s/d 68px
-
-        // Cek apakah orang berada dalam rentang panjang garis (toleransi ujung 12%)
-        const isAlongLine = (projT >= -0.12 && projT <= 1.12) || (trajIntersect !== null);
-
-        if (!isAlongLine) {
-          ent.isTouchingLine = false;
-          ent.prevFootX = footX;
-          ent.prevFootY = footY;
+        // Tolak lompatan track tidak wajar (teleport / tertukar ID detector)
+        const stepDist = Math.hypot(anchorX - prevX, anchorY - prevY);
+        const maxPlausibleStep = Math.max(95, (ent.w || 70) * 1.35);
+        if (ent.prevFootX !== undefined && stepDist > maxPlausibleStep) {
+          resetEntityTripwireState(ent, false);
+          ent.prevFootX = anchorX;
+          ent.prevFootY = anchorY;
           ent.prevSignedDist = signedDist;
           continue;
         }
 
-        // Tentukan posisi sisi saat ini
-        let currentSide = 'touching';
-        const footprintSpansLine = (minBodySigned <= 0 && maxBodySigned >= 0);
-        const trajCrossed = (prevSignedDist * signedDist < 0) || (trajIntersect !== null);
+        const trajIntersect = getLineSegmentIntersection(prevX, prevY, anchorX, anchorY, p1X, p1Y, p2X, p2Y);
 
-        if (footprintSpansLine || trajCrossed || Math.abs(signedDist) <= touchDist) {
-          currentSide = 'touching'; // Sedang menempel / menyentuh pita lantai!
-        } else if (signedDist > clearDist) {
-          currentSide = 'sideB'; // Bersih tuntas di Sisi B (IN)
-        } else if (signedDist < -clearDist) {
-          currentSide = 'sideA'; // Bersih tuntas di Sisi A (OUT)
-        } else {
-          // Zona histeresis antara touchDist dan clearDist: pertahankan sisi sebelumnya
-          currentSide = ent.tripwireSide && ent.tripwireSide !== 'touching_init'
-            ? ent.tripwireSide
-            : (signedDist > 0 ? 'sideB' : 'sideA');
+        // Ambang batas bersih di masing-masing sisi (histeresis rapat & presisi: ~18-28px)
+        const confirmDist = bandHalf + Math.max(8, Math.min(16, (ent.w || 70) * 0.14));
+
+        // Jika orang berjalan MEMUTAR di luar ujung A atau B, reset status agar tidak salah hitung saat masuk sisi seberang!
+        if (trajIntersect === null && (projT < -0.06 || projT > 1.06)) {
+          resetEntityTripwireState(ent, false);
+          ent.prevFootX = anchorX;
+          ent.prevFootY = anchorY;
+          ent.prevSignedDist = signedDist;
+          continue;
         }
 
-        // Inisialisasi orang yang baru muncul di kamera
-        if (!ent.tripwireSide || ent.tripwireSide === 'touching_init') {
-          if (currentSide === 'sideA' || currentSide === 'sideB') {
-            ent.tripwireSide = currentSide;
+        const inSegmentSpan = (projT >= -0.03 && projT <= 1.03);
+        const isTouchingBand = inSegmentSpan && Math.abs(signedDist) <= bandHalf;
+        const crossedCenterlineNow = (trajIntersect !== null)
+          || (inSegmentSpan && ((prevSignedDist * signedDist <= 0 && prevSignedDist !== signedDist) || isTouchingBand));
+
+        let cleanSide = null;
+        if (signedDist >= confirmDist) cleanSide = 'sideB';
+        else if (signedDist <= -confirmDist) cleanSide = 'sideA';
+
+        // Inisialisasi sisi awal orang saat pertama kali berada bersih di salah satu sisi garis
+        if (!ent.tripwireSide) {
+          if (cleanSide) {
+            ent.tripwireSide = cleanSide;
+            ent._twOriginAnchor = { x: anchorX, y: anchorY, headX, headY, signedDist, time: now };
+            ent._twCrossedSegment = false;
+            ent._twPendingSide = null;
+            ent._twConfirmFrames = 0;
+            ent._twRejectFrames = 0;
             ent.isTouchingLine = false;
           } else {
-            ent.tripwireSide = 'touching_init';
-            ent.isTouchingLine = true;
+            ent.isTouchingLine = isTouchingBand;
           }
-          ent.prevFootX = footX;
-          ent.prevFootY = footY;
+          ent.prevFootX = anchorX;
+          ent.prevFootY = anchorY;
           ent.prevSignedDist = signedDist;
           continue;
         }
 
-        // KASUS 1: ORANG BARU MENYENTUH PITA LANTAI (BELUM TUNTAS LEWAT)
-        // Aturan ketat user: "kalo orang baru nyentuh belom ngelewatin jangan ke hitung minimal harus lewat dulu"
-        if (currentSide === 'touching') {
-          ent.isTouchingLine = true;
-          ent.hasTouchedDuringCross = true;
-          ent.touchHoldUntil = now + 450; // Visual feedback menyentuh tetap stabil
-          ent.prevFootX = footX;
-          ent.prevFootY = footY;
-          ent.prevSignedDist = signedDist;
-          continue; // TIDAK DIHITUNG!
-        }
-
-        // Jika timer visual sentuhan masih aktif, tetap tampilkan status menyentuh
-        if (now < (ent.touchHoldUntil || 0)) {
-          ent.isTouchingLine = true;
-        } else {
+        // Tandai jika orang benar-benar melewati segmen A-B (bukan memutar lewat luar garis)
+        if (crossedCenterlineNow) {
+          ent._twCrossedSegment = true;
+          if (isTouchingBand) {
+            ent.isTouchingLine = true;
+            ent.touchHoldUntil = now + 350;
+          }
+        } else if (now >= (ent.touchHoldUntil || 0)) {
           ent.isTouchingLine = false;
         }
 
-        // KASUS 2: ORANG SUDAH TUNTAS MENYEBERANG KE SISI SEBERANGNYA
-        // Harus berasal dari salah satu sisi dan sekarang sudah bersih di sisi seberangnya
-        if (now - (ent.lastCrossTime || 0) > 2400) {
-          let crossedDirection = null;
+        // KASUS A: Masih bersih di sisi asal -> perbarui titik jangkar asal & batalkan jika tadi cuma menginjak lalu mundur!
+        if (cleanSide === ent.tripwireSide) {
+          ent._twOriginAnchor = { x: anchorX, y: anchorY, headX, headY, signedDist, time: now };
+          ent._twCrossedSegment = false;
+          ent._twPendingSide = null;
+          ent._twConfirmFrames = 0;
+          ent._twRejectFrames = 0;
+          ent.isTouchingLine = false;
+          ent.prevFootX = anchorX;
+          ent.prevFootY = anchorY;
+          ent.prevSignedDist = signedDist;
+          continue;
+        }
 
-          if (ent.tripwireSide === 'sideA' && currentSide === 'sideB') {
-            crossedDirection = 'in'; // sideA -> sideB (MASUK)
-          } else if (ent.tripwireSide === 'sideB' && currentSide === 'sideA') {
-            crossedDirection = 'out'; // sideB -> sideA (KELUAR)
+        // KASUS B: Sedang berada di pita tengah (belum tuntas menyeberang) -> TIDAK DIHITUNG!
+        if (!cleanSide) {
+          ent._twConfirmFrames = 0;
+          if (isTouchingBand) {
+            ent.isTouchingLine = true;
+            ent.touchHoldUntil = now + 350;
           }
+          ent.prevFootX = anchorX;
+          ent.prevFootY = anchorY;
+          ent.prevSignedDist = signedDist;
+          continue;
+        }
 
-          if (crossedDirection) {
-            let counted = false;
-            if (countingLineConfig.mode === 'in') {
-              if (crossedDirection === 'in') {
-                countingLineConfig.countIn = (countingLineConfig.countIn || 0) + 1;
+        // KASUS C: Sudah mencapai sisi seberang (cleanSide !== ent.tripwireSide)
+        const crossedDirection = (ent.tripwireSide === 'sideA' && cleanSide === 'sideB') ? 'in' : 'out';
+        const dirSign = (cleanSide === 'sideB') ? 1 : -1;
+        const origin = ent._twOriginAnchor;
+
+        const crossedSegmentOk = Boolean(ent._twCrossedSegment);
+        const withinTimeOk = Boolean(origin) && ((now - origin.time) <= 6500);
+        const anchorNormalDelta = origin ? (signedDist - origin.signedDist) * dirSign : 0;
+        const anchorMoveOk = anchorNormalDelta >= Math.max(24, confirmDist * 1.25);
+
+        // Verifikasi perpindahan KEPALA/BAHU nyata (orang duduk yang bawah kotaknya memanjang/memendek punya head delta ~0 -> DITOLAK!)
+        const headDist = origin ? Math.hypot(headX - origin.headX, headY - origin.headY) : 0;
+        const headNormalDelta = origin
+          ? ((headX - origin.headX) * nx + (headY - origin.headY) * ny) * dirSign
+          : 0;
+        const bodyMoveOk = (headDist >= 16) && (headNormalDelta >= 10);
+
+        if (crossedSegmentOk && withinTimeOk && anchorMoveOk && bodyMoveOk) {
+          if (ent._twPendingSide === cleanSide) {
+            ent._twConfirmFrames = (ent._twConfirmFrames || 0) + 1;
+          } else {
+            ent._twPendingSide = cleanSide;
+            ent._twConfirmFrames = 1;
+          }
+          ent._twRejectFrames = 0;
+
+          // Wajib bertahan minimal 3 frame berturut-turut di sisi seberang (anti-glitch 1 frame!)
+          if (ent._twConfirmFrames >= 3) {
+            const perEntCooldownOk = (now - (ent.lastCrossTime || 0)) > 3200;
+            const entNameKey = (ent.isIdentified && ent.name) ? ent.name.toLowerCase() : '';
+            const dupRadius = Math.max(68, (ent.w || 70) * 0.85);
+            const isRecentDuplicate = _recentTripwireCrossings.some(r => {
+              if (r.dir !== crossedDirection) return false;
+              if (entNameKey && r.nameKey && r.nameKey === entNameKey && (now - r.time) < 3500) return true;
+              return ((now - r.time) < 1800) && (Math.hypot(r.x - anchorX, r.y - anchorY) < dupRadius);
+            });
+
+            if (perEntCooldownOk && !isRecentDuplicate) {
+              let counted = false;
+              if (countingLineConfig.mode === 'in') {
+                if (crossedDirection === 'in') {
+                  countingLineConfig.countIn = (countingLineConfig.countIn || 0) + 1;
+                  countingLineConfig.countTotal = (countingLineConfig.countTotal || 0) + 1;
+                  counted = true;
+                }
+              } else if (countingLineConfig.mode === 'out') {
+                if (crossedDirection === 'out') {
+                  countingLineConfig.countOut = (countingLineConfig.countOut || 0) + 1;
+                  countingLineConfig.countTotal = (countingLineConfig.countTotal || 0) + 1;
+                  counted = true;
+                }
+              } else { // 'both'
+                if (crossedDirection === 'in') {
+                  countingLineConfig.countIn = (countingLineConfig.countIn || 0) + 1;
+                } else {
+                  countingLineConfig.countOut = (countingLineConfig.countOut || 0) + 1;
+                }
                 countingLineConfig.countTotal = (countingLineConfig.countTotal || 0) + 1;
                 counted = true;
               }
-            } else if (countingLineConfig.mode === 'out') {
-              if (crossedDirection === 'out') {
-                countingLineConfig.countOut = (countingLineConfig.countOut || 0) + 1;
-                countingLineConfig.countTotal = (countingLineConfig.countTotal || 0) + 1;
-                counted = true;
+
+              if (counted) {
+                ent.lastCrossTime = now;
+                _recentTripwireCrossings.push({
+                  x: anchorX,
+                  y: anchorY,
+                  dir: crossedDirection,
+                  time: now,
+                  nameKey: entNameKey
+                });
+                countingLineFlashUntil = now + 850;
+                saveCountingLineConfig();
+                updateCountingLineHUD();
+                playTripwireChime(crossedDirection);
+
+                const dirLabel = crossedDirection === 'in' ? '🟢 MASUK' : '🔴 KELUAR';
+                const personName = ent.name || ent.label || 'Orang';
+                const entCat = ent.category || (crossedDirection === 'in' ? 'employee' : 'guest');
+                appendRealtimeAILog(`[GARIS HITUNG] ${personName} melintas (${dirLabel}) • Total: ${countingLineConfig.countTotal}`, entCat, 98.0);
+                sendVisitorLog({
+                  label: personName,
+                  category: entCat,
+                  camera_id: currentAICamera ? currentAICamera.id : 5001,
+                  camera_title: currentAICamera ? currentAICamera.title : 'Kamera CCTV',
+                  direction: crossedDirection === 'in' ? 'masuk' : 'keluar',
+                  confidence: 98.0,
+                  person_id: ent.personId || ''
+                });
               }
-            } else { // 'both'
-              if (crossedDirection === 'in') {
-                countingLineConfig.countIn = (countingLineConfig.countIn || 0) + 1;
-              } else {
-                countingLineConfig.countOut = (countingLineConfig.countOut || 0) + 1;
-              }
-              countingLineConfig.countTotal = (countingLineConfig.countTotal || 0) + 1;
-              counted = true;
             }
 
-            if (counted) {
-              ent.lastCrossTime = now;
-              ent.tripwireSide = currentSide;
-              ent.hasTouchedDuringCross = false;
-              countingLineFlashUntil = now + 850;
-              saveCountingLineConfig();
-              updateCountingLineHUD();
-              playTripwireChime(crossedDirection);
-
-              const dirLabel = crossedDirection === 'in' ? '🟢 MASUK' : '🔴 KELUAR';
-              const personName = ent.name || ent.label || 'Orang';
-              const entCat = ent.category || (crossedDirection === 'in' ? 'employee' : 'guest');
-              appendRealtimeAILog(`[GARIS HITUNG] ${personName} melintas (${dirLabel}) • Total: ${countingLineConfig.countTotal}`, entCat, 98.0);
-              sendVisitorLog({
-                label: personName,
-                category: entCat,
-                camera_id: currentAICamera ? currentAICamera.id : 5001,
-                camera_title: currentAICamera ? currentAICamera.title : 'Kamera CCTV',
-                direction: crossedDirection === 'in' ? 'masuk' : 'keluar',
-                confidence: 98.0,
-                person_id: ent.personId || ''
-              });
-            }
+            // Kunci sisi baru setelah konfirmasi (baik dihitung maupun ditahan cooldown/dedup)
+            ent.tripwireSide = cleanSide;
+            ent._twOriginAnchor = { x: anchorX, y: anchorY, headX, headY, signedDist, time: now };
+            ent._twCrossedSegment = false;
+            ent._twPendingSide = null;
+            ent._twConfirmFrames = 0;
+            ent._twRejectFrames = 0;
+            ent.isTouchingLine = false;
+          }
+        } else {
+          // Orang duduk / goyang kotak tanpa perpindahan tubuh nyata -> JANGAN HITUNG!
+          // Jika bertahan lama (>= 12 frame) di sisi seberang, sinkronkan sisi secara diam-diam tanpa menambah hitungan.
+          ent._twConfirmFrames = 0;
+          ent._twRejectFrames = (ent._twRejectFrames || 0) + 1;
+          if (ent._twRejectFrames >= 12) {
+            ent.tripwireSide = cleanSide;
+            ent._twOriginAnchor = { x: anchorX, y: anchorY, headX, headY, signedDist, time: now };
+            ent._twCrossedSegment = false;
+            ent._twPendingSide = null;
+            ent._twRejectFrames = 0;
           }
         }
 
-        // Perbarui sisi terkonfirmasi jika berada bersih di salah satu sisi
-        if (currentSide === 'sideA' || currentSide === 'sideB') {
-          ent.tripwireSide = currentSide;
-        }
-
-        ent.prevFootX = footX;
-        ent.prevFootY = footY;
+        ent.prevFootX = anchorX;
+        ent.prevFootY = anchorY;
         ent.prevSignedDist = signedDist;
       }
     }
@@ -7352,7 +7446,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       for (const ent of activeHumanEntities) {
         if (ent.isTouchingLine) {
           const footX = ent.x + ent.w * 0.5;
-          const footY = ent.y + ent.h;
+          const footY = ent.y + ent.h * 0.88;
           const t = ((footX - p1X) * dx + (footY - p1Y) * dy) / (len * len);
           const clampT = Math.max(0, Math.min(1, t));
           const contactX = p1X + dx * clampT;
