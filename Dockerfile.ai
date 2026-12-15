@@ -12,7 +12,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     NUMEXPR_NUM_THREADS=1 \
     LOEWIX_API_HOST=0.0.0.0 \
     LOEWIX_API_PORT=5050 \
-    LOEWIX_MATCH_THRESHOLD=0.42
+    LOEWIX_MATCH_THRESHOLD=0.42 \
+    SFACE_MODEL_PATH=/app/models/face_recognition_sface_2021dec.onnx
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libgl1 \
@@ -44,14 +45,14 @@ RUN pip install --no-cache-dir --upgrade pip \
         "tensorflow-cpu>=2.16.0,<2.20.0" \
         "tf-keras>=2.16.0,<2.20.0"
 
+# Bake OpenCV SFace 128-D ONNX model BEFORE copying app code so code updates rebuild in ~2s offline
+RUN mkdir -p /app/models /app/ai_engine /app/data /app/assets/uploads/faces /app/assets/uploads/snapshots \
+    && curl -fsSL --retry 3 -o /app/models/face_recognition_sface_2021dec.onnx \
+    "https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx"
+
 COPY app_fastapi_server.py ./
 COPY yolov8n.onnx ./
 COPY ai_engine ./ai_engine
-
-# Bake OpenCV SFace 128-D ONNX model into image so 21ms Express Fast-Path works on first boot
-RUN curl -fsSL --retry 3 -o /app/ai_engine/face_recognition_sface_2021dec.onnx \
-    "https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx" \
-    && mkdir -p /app/data /app/assets/uploads/faces /app/assets/uploads/snapshots
 
 EXPOSE 5050
 

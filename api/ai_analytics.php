@@ -133,8 +133,72 @@ if (!isset($db['ai_settings']) || !is_array($db['ai_settings'])) {
         'sound_alert_enabled' => true,
         'auto_gate_trigger' => true,
         'min_confidence_face' => 85,
-        'min_confidence_anpr' => 80
+        'min_confidence_anpr' => 80,
+        'auto_visitor_enabled' => true,
+        'auto_visitor_cooldown_sec' => 5
     ];
+} else {
+    if (!array_key_exists('auto_visitor_enabled', $db['ai_settings'])) {
+        $db['ai_settings']['auto_visitor_enabled'] = true;
+    }
+    if (!array_key_exists('auto_visitor_cooldown_sec', $db['ai_settings'])) {
+        $db['ai_settings']['auto_visitor_cooldown_sec'] = 5;
+    }
+}
+
+function callFastApiJson($endpoint, $payload = null, $timeoutSec = 4) {
+    $aiBaseUrl = rtrim(getenv('LOEWIX_AI_URL') ?: 'http://127.0.0.1:5050', '/');
+    $url = $aiBaseUrl . '/' . ltrim($endpoint, '/');
+    if (!function_exists('curl_init')) return null;
+    $ch = curl_init($url);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 1);
+    curl_setopt($ch, CURLOPT_TIMEOUT, $timeoutSec);
+    if ($payload !== null) {
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
+        curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json', 'Accept: application/json']);
+    } else {
+        curl_setopt($ch, CURLOPT_HTTPHEADER, ['Accept: application/json']);
+    }
+    $res = curl_exec($ch);
+    $err = curl_error($ch);
+    if (is_resource($ch)) @curl_close($ch);
+    if ($err || !$res) return null;
+    $dec = json_decode($res, true);
+    return is_array($dec) ? $dec : null;
+}
+
+function promoteVisitorHistoryInDb(&$db, $visitorId, $newName, $newCategory, $roleTitle = 'Tamu Terdaftar') {
+    $vidUp = strtoupper(trim((string)$visitorId));
+    if ($vidUp === '') return;
+    callFastApiJson('/api/v1/visitors/auto/promote', [
+        'visitor_code' => $vidUp,
+        'promoted_to_name' => $newName
+    ]);
+    if (isset($db['visitor_profiles']) && is_array($db['visitor_profiles'])) {
+        foreach ($db['visitor_profiles'] as &$vp) {
+            if (strtoupper(trim((string)($vp['id'] ?? ''))) === $vidUp) {
+                $oldName = $vp['name'] ?? $vidUp;
+                $vp['name'] = $newName;
+                $vp['category'] = $newCategory;
+                $vp['role_title'] = $roleTitle;
+                $vp['is_auto_visitor'] = false;
+                $vp['promoted_from'] = $vidUp;
+                if (isset($db['ai_logs']) && is_array($db['ai_logs'])) {
+                    foreach ($db['ai_logs'] as &$l) {
+                        if (strtoupper(trim((string)($l['visitor_id'] ?? ''))) === $vidUp || ($l['label'] ?? '') === $oldName) {
+                            $l['label'] = $newName;
+                            $l['category'] = $newCategory;
+                        }
+                    }
+                    unset($l);
+                }
+                break;
+            }
+        }
+        unset($vp);
+    }
 }
 
 $userId = $user ? (int)$user['id'] : (isset($_GET['user_id']) ? (int)$_GET['user_id'] : 3);
@@ -663,6 +727,7 @@ if ($action === 'register_face' || $action === 'update_face') {
     $roleTitle = trim($_POST['role_title'] ?? 'Tamu Terdaftar');
     $photo = trim($_POST['photo'] ?? '');
     $notes = trim($_POST['notes'] ?? '');
+    $promoteVisitorId = trim($_POST['promote_visitor_id'] ?? '');
 
     if (empty($name)) {
         echo json_encode(['success' => false, 'message' => 'Nama lengkap wajib diisi.']);
@@ -783,6 +848,9 @@ if ($action === 'register_face' || $action === 'update_face') {
             $existingFace['updated_at'] = date('Y-m-d H:i:s');
             $savedExisting = $existingFace;
             unset($existingFace);
+            if ($promoteVisitorId !== '') {
+                promoteVisitorHistoryInDb($db, $promoteVisitorId, $savedExisting['name'], $category, $savedExisting['role_title'] ?? $roleTitle);
+            }
             save_db_data($db);
             echo json_encode([
                 'success' => true,
@@ -825,6 +893,9 @@ if ($action === 'register_face' || $action === 'update_face') {
     ];
 
     $db['ai_faces'][] = $newFace;
+    if ($promoteVisitorId !== '') {
+        promoteVisitorHistoryInDb($db, $promoteVisitorId, $name, $category, $roleTitle);
+    }
     $saveSuccess = save_db_data($db);
 
     echo json_encode([
@@ -1031,22 +1102,64 @@ if ($action === 'clear_logs') {
 
 // 6. UPDATE AI SETTINGS
 if ($action === 'update_ai_settings') {
-    $faceRec = isset($_POST['face_recognition_enabled']) ? (bool)$_POST['face_recognition_enabled'] : true;
-    $anpr = isset($_POST['anpr_enabled']) ? (bool)$_POST['anpr_enabled'] : true;
-    $sound = isset($_POST['sound_alert_enabled']) ? (bool)$_POST['sound_alert_enabled'] : true;
-    $autoGate = isset($_POST['auto_gate_trigger']) ? (bool)$_POST['auto_gate_trigger'] : true;
+    $cur = $db['ai_settings'] ?? [];
+    $parseBool = function($val, $default) {
+        if ($val === null) return $default;
+        if (is_bool($val)) return $val;
+        $s = strtolower(trim((string)$val));
+        if (in_array($s, ['1', 'true', 'yes', 'on'], true)) return true;
+        if (in_array($s, ['0', 'false', 'no', 'off'], true)) return false;
+        return $default;
+    };
 
-    $db['ai_settings'] = [
-        'face_recognition_enabled' => $faceRec,
-        'anpr_enabled' => $anpr,
-        'sound_alert_enabled' => $sound,
-        'auto_gate_trigger' => $autoGate,
-        'min_confidence_face' => (int)($_POST['min_confidence_face'] ?? 85),
-        'min_confidence_anpr' => (int)($_POST['min_confidence_anpr'] ?? 80)
-    ];
+    $cur['face_recognition_enabled'] = $parseBool($_POST['face_recognition_enabled'] ?? null, $cur['face_recognition_enabled'] ?? true);
+    $cur['anpr_enabled'] = $parseBool($_POST['anpr_enabled'] ?? null, $cur['anpr_enabled'] ?? true);
+    $cur['sound_alert_enabled'] = $parseBool($_POST['sound_alert_enabled'] ?? null, $cur['sound_alert_enabled'] ?? true);
+    $cur['auto_gate_trigger'] = $parseBool($_POST['auto_gate_trigger'] ?? null, $cur['auto_gate_trigger'] ?? true);
+    if (isset($_POST['min_confidence_face'])) $cur['min_confidence_face'] = (int)$_POST['min_confidence_face'];
+    if (isset($_POST['min_confidence_anpr'])) $cur['min_confidence_anpr'] = (int)$_POST['min_confidence_anpr'];
+    if (isset($_POST['auto_visitor_enabled'])) {
+        $cur['auto_visitor_enabled'] = $parseBool($_POST['auto_visitor_enabled'], true);
+    }
+    if (isset($_POST['auto_visitor_cooldown_sec'])) {
+        $cd = (int)$_POST['auto_visitor_cooldown_sec'];
+        if ($cd < 1) $cd = 1;
+        if ($cd > 86400) $cd = 86400;
+        $cur['auto_visitor_cooldown_sec'] = $cd;
+    }
 
+    $db['ai_settings'] = $cur;
     save_db_data($db);
     echo json_encode(['success' => true, 'settings' => $db['ai_settings']]);
+    exit;
+}
+
+// 6b. RESET AUTO-GENERATED ANONYMOUS VISITORS (VIS-001...) WITHOUT TOUCHING REGISTERED STAFF
+if ($action === 'reset_auto_visitors') {
+    $aiReset = callFastApiJson('/api/v1/visitors/auto/reset', []);
+    $removedProfiles = 0;
+    if (isset($db['visitor_profiles']) && is_array($db['visitor_profiles'])) {
+        $before = count($db['visitor_profiles']);
+        $db['visitor_profiles'] = array_values(array_filter($db['visitor_profiles'], function($vp) {
+            $id = strtoupper((string)($vp['id'] ?? ''));
+            $isAuto = !empty($vp['is_auto_visitor']) || str_starts_with($id, 'VIS-');
+            return !$isAuto;
+        }));
+        $removedProfiles = $before - count($db['visitor_profiles']);
+    }
+    if (isset($db['ai_logs']) && is_array($db['ai_logs'])) {
+        $db['ai_logs'] = array_values(array_filter($db['ai_logs'], function($l) {
+            $vid = strtoupper((string)($l['visitor_id'] ?? ''));
+            return !str_starts_with($vid, 'VIS-');
+        }));
+    }
+    save_db_data($db);
+    echo json_encode([
+        'success' => true,
+        'cleared_profiles' => $removedProfiles,
+        'ai_cleared' => (int)($aiReset['cleared'] ?? 0),
+        'message' => 'Seluruh ID Pengunjung Otomatis (VIS-...) berhasil direset.'
+    ]);
     exit;
 }
 
@@ -1079,6 +1192,13 @@ if ($action === 'log_visitor_event') {
     $direction = trim($_POST['direction'] ?? 'melintas'); // masuk | keluar | melintas
     $confidence = (float)($_POST['confidence'] ?? 95.0);
     $personId = trim($_POST['person_id'] ?? '');
+    $autoVisitorId = strtoupper(trim($_POST['auto_visitor_id'] ?? ''));
+    if ($autoVisitorId === '' && str_starts_with(strtoupper($personId), 'VIS-')) {
+        $autoVisitorId = strtoupper($personId);
+    }
+    $authVisits = isset($_POST['authoritative_visits']) ? max(1, (int)$_POST['authoritative_visits']) : 0;
+    $authTodayVisits = isset($_POST['authoritative_today_visits']) ? max(1, (int)$_POST['authoritative_today_visits']) : 0;
+    $countVisitFlag = !isset($_POST['count_visit']) || ((string)$_POST['count_visit'] !== '0');
     $snapshotRaw = trim($_POST['snapshot'] ?? '');
     $rawDescriptor = $_POST['descriptor'] ?? null;
     $descriptor = null;
@@ -1116,7 +1236,16 @@ if ($action === 'log_visitor_event') {
     $matchedProfile = null;
     $matchedIndex = -1;
 
-    if ($category !== 'stranger') {
+    if ($autoVisitorId !== '') {
+        // Authoritative Auto-ID anonymous repeat visitor (VIS-001, VIS-002...) from AI Engine
+        foreach ($db['visitor_profiles'] as $idx => $vp) {
+            if (strtoupper(trim((string)($vp['id'] ?? ''))) === $autoVisitorId) {
+                $matchedProfile = &$db['visitor_profiles'][$idx];
+                $matchedIndex = $idx;
+                break;
+            }
+        }
+    } else if ($category !== 'stranger') {
         // Employee / VIP / Registered match
         foreach ($db['visitor_profiles'] as $idx => $vp) {
             if ((!empty($personId) && ($vp['id'] == $personId)) || (strtolower(trim($vp['name'])) === strtolower($label))) {
@@ -1149,18 +1278,28 @@ if ($action === 'log_visitor_event') {
 
     // Update existing profile or create new one
     if ($matchedProfile) {
-        $matchedProfile['total_visits'] = ($matchedProfile['total_visits'] ?? 0) + 1;
-        if (!isset($matchedProfile['daily_visits']) || !is_array($matchedProfile['daily_visits'])) {
-            $matchedProfile['daily_visits'] = [];
+        if ($countVisitFlag) {
+            if ($autoVisitorId !== '' && $authVisits > 0) {
+                $matchedProfile['total_visits'] = max((int)($matchedProfile['total_visits'] ?? 0) + 1, $authVisits);
+            } else {
+                $matchedProfile['total_visits'] = ($matchedProfile['total_visits'] ?? 0) + 1;
+            }
+            if (!isset($matchedProfile['daily_visits']) || !is_array($matchedProfile['daily_visits'])) {
+                $matchedProfile['daily_visits'] = [];
+            }
+            if ($autoVisitorId !== '' && $authTodayVisits > 0) {
+                $matchedProfile['daily_visits'][$today] = max((int)($matchedProfile['daily_visits'][$today] ?? 0) + 1, $authTodayVisits);
+            } else {
+                $matchedProfile['daily_visits'][$today] = ($matchedProfile['daily_visits'][$today] ?? 0) + 1;
+            }
         }
-        $matchedProfile['daily_visits'][$today] = ($matchedProfile['daily_visits'][$today] ?? 0) + 1;
         $matchedProfile['last_seen'] = $now;
         $matchedProfile['last_camera_id'] = $cameraId;
         $matchedProfile['last_camera_title'] = $cameraTitle;
         $matchedProfile['last_direction'] = $direction;
         if (!empty($snapshotPath)) {
             $matchedProfile['last_snapshot'] = $snapshotPath;
-            if (empty($matchedProfile['photo'])) {
+            if (empty($matchedProfile['photo']) || ($autoVisitorId !== '' && str_contains($snapshotPath, 'vis_VIS-'))) {
                 $matchedProfile['photo'] = $snapshotPath;
             }
         }
@@ -1169,28 +1308,38 @@ if ($action === 'log_visitor_event') {
         }
     } else {
         // Create new visitor profile
-        $isStranger = ($category === 'stranger');
-        $prefix = $isStranger ? 'STR' : 'EMP';
-        $num = count($db['visitor_profiles']) + 1;
-        $newId = $prefix . '-' . date('Ymd') . '-' . sprintf('%03d', $num);
+        $isAutoVis = ($autoVisitorId !== '');
+        $isStranger = ($category === 'stranger' || $isAutoVis);
+        if ($isAutoVis) {
+            $newId = $autoVisitorId;
+            $newName = $autoVisitorId;
+        } else {
+            $prefix = $isStranger ? 'STR' : 'EMP';
+            $num = count($db['visitor_profiles']) + 1;
+            $newId = $prefix . '-' . date('Ymd') . '-' . sprintf('%03d', $num);
+            $newName = $isStranger ? ('Stranger #' . sprintf('%02d', $num)) : $label;
+        }
+        $initTotal = ($isAutoVis && $authVisits > 0) ? $authVisits : 1;
+        $initToday = ($isAutoVis && $authTodayVisits > 0) ? $authTodayVisits : 1;
 
         $newProfile = [
             'id' => $newId,
-            'name' => $isStranger ? ('Stranger #' . sprintf('%02d', $num)) : $label,
-            'category' => $category,
-            'role_title' => $isStranger ? 'Pengunjung Tidak Dikenal' : 'Personil Terdaftar',
+            'name' => $newName,
+            'category' => $isAutoVis ? 'stranger' : $category,
+            'role_title' => $isAutoVis ? 'Pengunjung Auto-ID' : ($isStranger ? 'Pengunjung Tidak Dikenal' : 'Personil Terdaftar'),
+            'is_auto_visitor' => $isAutoVis,
             'photo' => $snapshotPath,
             'last_snapshot' => $snapshotPath,
             'first_seen' => $now,
             'last_seen' => $now,
-            'total_visits' => 1,
+            'total_visits' => $initTotal,
             'daily_visits' => [
-                $today => 1
+                $today => $initToday
             ],
             'last_camera_id' => $cameraId,
             'last_camera_title' => $cameraTitle,
             'last_direction' => $direction,
-            'notes' => $isStranger ? 'Terdeteksi otomatis oleh AI Camera' : 'Profil terdaftar resmi',
+            'notes' => $isAutoVis ? 'Auto-ID biometrik oleh Loewix AI Vision (Repeat-Visitor Tracker)' : ($isStranger ? 'Terdeteksi otomatis oleh AI Camera' : 'Profil terdaftar resmi'),
             'descriptor' => (is_array($descriptor) && count($descriptor) === 128) ? $descriptor : null
         ];
         $db['visitor_profiles'][] = $newProfile;
@@ -1294,6 +1443,14 @@ if ($action === 'get_visitor_analytics') {
 
     $recentLogs = array_slice($db['ai_logs'], 0, 50);
 
+    $repeatVisitorsTotal = 0;
+    $autoVisitorsTotal = 0;
+    foreach ($db['visitor_profiles'] as $vp) {
+        if ((int)($vp['total_visits'] ?? 0) >= 2) $repeatVisitorsTotal++;
+        $vidUp = strtoupper((string)($vp['id'] ?? ''));
+        if (!empty($vp['is_auto_visitor']) || str_starts_with($vidUp, 'VIS-')) $autoVisitorsTotal++;
+    }
+
     echo json_encode([
         'success' => true,
         'today' => $today,
@@ -1303,8 +1460,11 @@ if ($action === 'get_visitor_analytics') {
             'karyawan_today' => $karyawanToday,
             'stranger_today' => $strangerToday,
             'blacklist_today' => $blacklistToday,
-            'total_registered_profiles' => count($db['visitor_profiles'])
+            'total_registered_profiles' => count($db['visitor_profiles']),
+            'repeat_visitors_total' => $repeatVisitorsTotal,
+            'auto_visitors_total' => $autoVisitorsTotal
         ],
+        'ai_settings' => $db['ai_settings'],
         'hourly_traffic' => $hourlyTraffic,
         'top_visitors' => $lightProfiles,
         'recent_logs' => $recentLogs
@@ -1316,6 +1476,8 @@ if ($action === 'get_visitor_analytics') {
 if ($action === 'search_visitors') {
     $keyword = strtolower(trim($_POST['keyword'] ?? $_GET['keyword'] ?? ''));
     $catFilter = strtolower(trim($_POST['category'] ?? $_GET['category'] ?? 'all'));
+    $repeatOnly = !empty($_POST['repeat_only']) || !empty($_GET['repeat_only']) || ($catFilter === 'repeat');
+    if ($catFilter === 'repeat') $catFilter = 'all';
     $dateFilter = trim($_POST['date_filter'] ?? $_GET['date_filter'] ?? 'all');
     $camFilter = (int)($_POST['camera_id'] ?? $_GET['camera_id'] ?? 0);
 
@@ -1390,13 +1552,17 @@ if ($action === 'search_visitors') {
         $hasLogMatch = isset($matchedVisitorIds[$vId]);
         $directKeywordMatch = empty($keyword) || str_contains($vName, $keyword) || str_contains(strtolower($vId), $keyword);
         $catMatch = ($catFilter === 'all' || $vCat === $catFilter);
+        $repeatMatch = (!$repeatOnly || (int)($vp['total_visits'] ?? 0) >= 2);
 
-        if (($hasLogMatch || $directKeywordMatch) && $catMatch) {
+        if (($hasLogMatch || $directKeywordMatch) && $catMatch && $repeatMatch) {
             $p = $vp;
             unset($p['descriptor']);
             $matchingProfiles[] = $p;
         }
     }
+    usort($matchingProfiles, function($a, $b) {
+        return (int)($b['total_visits'] ?? 0) <=> (int)($a['total_visits'] ?? 0);
+    });
 
     echo json_encode([
         'success' => true,
@@ -1516,6 +1682,51 @@ if ($action === 'update_visitor_profile') {
     unset($vp);
 
     if ($found) {
+        // If promoting a VIS-xxx anonymous visitor to an official person category, retire VIS-xxx in AI Engine
+        // and enroll their captured face portrait into registered FAISS so future visits show their real name!
+        $vidUp = strtoupper($visitorId);
+        if (str_starts_with($vidUp, 'VIS-') && !empty($newCategory) && $newCategory !== 'stranger') {
+            callFastApiJson('/api/v1/visitors/auto/promote', [
+                'visitor_code' => $vidUp,
+                'promoted_to_name' => $newName
+            ]);
+            $snapPhoto = $updatedProfile['photo'] ?? ($updatedProfile['last_snapshot'] ?? '');
+            if (!empty($snapPhoto)) {
+                $photoCopy = $snapPhoto;
+                $alreadyInFaces = false;
+                foreach ($db['ai_faces'] as $ef) {
+                    if (strtolower(trim($ef['name'] ?? '')) === strtolower($newName)) {
+                        $alreadyInFaces = true;
+                        break;
+                    }
+                }
+                if (!$alreadyInFaces) {
+                    $absSnap = __DIR__ . '/../' . ltrim($snapPhoto, '/');
+                    if (file_exists($absSnap)) {
+                        $snapBin = @file_get_contents($absSnap);
+                        if ($snapBin !== false) {
+                            $photoDataUri = 'data:image/jpeg;base64,' . base64_encode($snapBin);
+                            syncFaceToDeepFaceDB($newName, $photoDataUri, $newCategory, $notes);
+                            $existingIds = array_column($db['ai_faces'], 'id');
+                            $newFaceId = count($existingIds) > 0 ? max($existingIds) + 1 : 1;
+                            $db['ai_faces'][] = [
+                                'id' => $newFaceId,
+                                'user_id' => $userId,
+                                'name' => $newName,
+                                'category' => $newCategory,
+                                'role_title' => ($newCategory === 'vip') ? 'VIP / Member' : (($newCategory === 'blacklist') ? 'Waspada' : 'Staff / Member'),
+                                'photo' => $photoDataUri,
+                                'descriptor' => null,
+                                'descriptors' => [],
+                                'notes' => $notes ?: "Dipromosikan dari {$vidUp}",
+                                'created_at' => date('Y-m-d H:i:s')
+                            ];
+                            syncEncodingJSON($newName, null, $newCategory, 'Member', $photoDataUri);
+                        }
+                    }
+                }
+            }
+        }
         save_db_data($db);
         echo json_encode([
             'success' => true,

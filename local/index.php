@@ -2465,6 +2465,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               <button id="btn-toggle-autoscan" class="ai-btn-pill active" onclick="toggleAIAutoScan()" title="Auto Scan Wajah Otomatis">
                 <i class="fas fa-bolt"></i> Auto-Scan: AKTIF
               </button>
+              <button id="btn-toggle-autovisitor" class="ai-btn-pill active" onclick="toggleAutoVisitorMode()" title="Auto-ID Pengunjung Tak Dikenal (VIS-001...) &amp; Hitung Frekuensi Kedatangan" aria-pressed="true">
+                <i class="fas fa-fingerprint"></i> <span id="autovisitor-btn-label">Auto-ID Tamu: ON</span>
+              </button>
               <button id="btn-toggle-clothing-color" class="ai-btn-pill" onclick="toggleClothingColorDetection()" title="Aktifkan / Matikan Deteksi Warna Baju" aria-pressed="false">
                 <i class="fas fa-tshirt" id="clothing-color-icon"></i> <span id="clothing-color-label">Warna Baju: OFF</span>
               </button>
@@ -2767,6 +2770,44 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           </div>
         </div>
 
+        <!-- Retail Auto-ID Repeat-Visitor Control Bar -->
+        <div class="enterprise-section-card" style="margin-bottom: 0; padding: 0.7rem 0.95rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; border-left: 3px solid #14B8A6;">
+          <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+            <span style="width: 30px; height: 30px; border-radius: 6px; background: rgba(20, 184, 166, 0.14); color: #14B8A6; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;">
+              <i class="fas fa-fingerprint"></i>
+            </span>
+            <div>
+              <div style="font-size: 0.84rem; font-weight: 600; color: var(--text-main);">
+                Auto-ID Pengunjung Tak Dikenal <span class="font-mono" style="font-size: 0.72rem; color: #14B8A6; margin-left: 0.3rem;">VIS-001 · Repeat Tracker</span>
+              </div>
+              <div style="font-size: 0.73rem; color: var(--text-muted);">
+                Otomatis membuat ID unik &amp; menghitung frekuensi kedatangan pelanggan tak dikenal saat keluar &amp; datang kembali.
+              </div>
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+            <button type="button" id="analytics-autovisitor-toggle" class="ai-btn-pill active" onclick="toggleAutoVisitorMode()" style="min-block-size: 30px;">
+              <i class="fas fa-power-off"></i> <span id="analytics-autovisitor-label">Auto-ID: AKTIF</span>
+            </button>
+            <label style="display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.74rem; color: var(--text-secondary); margin: 0;">
+              <span>Jeda Datang Lagi:</span>
+              <select id="analytics-autovisitor-cooldown" class="form-control" onchange="updateAutoVisitorCooldown(this.value)" style="width: auto; min-width: 175px; height: 30px; padding: 0.15rem 0.5rem; font-size: 0.75rem;">
+                <option value="3">3 Detik (Super Cepat)</option>
+                <option value="5" selected>5 Detik (Perdetik / Demo)</option>
+                <option value="15">15 Detik</option>
+                <option value="30">30 Detik</option>
+                <option value="300">5 Menit</option>
+                <option value="900">15 Menit (Retail Cepat)</option>
+                <option value="1800">30 Menit (Retail Alfamart)</option>
+                <option value="86400">1x / Hari (Unik Harian)</option>
+              </select>
+            </label>
+            <button type="button" class="btn btn-outline btn-sm" onclick="resetAutoVisitorsPrompt()" title="Hapus seluruh ID otomatis VIS-... (Karyawan terdaftar tetap aman)" style="color: #F87171; border-color: rgba(248,113,113,0.35);">
+              <i class="fas fa-trash-alt"></i> Reset ID VIS
+            </button>
+          </div>
+        </div>
+
         <!-- Segmented Analytics KPI Strip -->
         <div class="telemetry-strip" style="margin-bottom: 0;">
           <div class="telemetry-cell">
@@ -2789,11 +2830,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
           <div class="telemetry-cell">
             <div class="telemetry-cell-head">
-              <span class="telemetry-label">Stranger / Tamu Baru</span>
+              <span class="telemetry-label">Stranger / Tamu Auto-ID</span>
               <i class="fas fa-user-clock text-warning"></i>
             </div>
             <div class="telemetry-value" id="analytics-stat-stranger">0</div>
-            <span class="telemetry-sub">Wajah belum terdaftar</span>
+            <span class="telemetry-sub" id="analytics-sub-stranger">Wajah belum terdaftar</span>
           </div>
 
           <div class="telemetry-cell">
@@ -2837,14 +2878,15 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
           <div class="toolbar-inputs-grid">
             <div>
-              <input type="text" id="investigation-keyword-input" class="form-control" placeholder="Cari Nama, ID Stranger (STR-...), atau Catatan..." onkeydown="if(event.key==='Enter') executeVisitorSearch()">
+              <input type="text" id="investigation-keyword-input" class="form-control" placeholder="Cari Nama, ID Pengunjung (VIS-001 / STR-...), atau Catatan..." onkeydown="if(event.key==='Enter') executeVisitorSearch()">
             </div>
             <div>
               <select id="investigation-category-select" class="form-control" onchange="executeVisitorSearch()">
                 <option value="all">Semua Kategori</option>
+                <option value="repeat">Pelanggan Berulang (≥ 2x Datang)</option>
+                <option value="stranger">Tamu / Auto-ID (VIS-xxx)</option>
                 <option value="employee">Karyawan / Staff</option>
                 <option value="vip">VIP / Direksi</option>
-                <option value="stranger">Stranger (Tak Dikenal)</option>
                 <option value="blacklist">Blacklist / Waspada</option>
               </select>
             </div>
@@ -4836,6 +4878,15 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         if (data) {
           if (data.faces) cachedAIFaces = data.faces || [];
           if (data.logs) cachedAILogs = data.logs || [];
+          if (data.settings) {
+            if (data.settings.auto_visitor_enabled !== undefined) {
+              autoVisitorEnabled = Boolean(data.settings.auto_visitor_enabled);
+            }
+            if (data.settings.auto_visitor_cooldown_sec !== undefined) {
+              autoVisitorCooldownSec = Math.max(1, parseInt(data.settings.auto_visitor_cooldown_sec, 10) || 5);
+            }
+            syncAutoVisitorControlsUI();
+          }
           if (data.cameras && Array.isArray(data.cameras) && data.cameras.length > 0) {
             localCameras = data.cameras;
           }
@@ -6438,6 +6489,24 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           }
         }
       }
+      // Also prevent two boxes from showing the exact same anonymous Auto-ID (VIS-xxx) simultaneously
+      const byAutoVis = new Map();
+      for (const ent of activeHumanEntities) {
+        if (!ent || ent.isIdentified || !ent.autoVisitorId) continue;
+        const vKey = String(ent.autoVisitorId).trim().toUpperCase();
+        const prev = byAutoVis.get(vKey);
+        const vScore = (ent.autoVisitCount || 1) * 10 + (ent._seenHits || 0);
+        if (!prev) {
+          byAutoVis.set(vKey, { ent, score: vScore });
+        } else {
+          const loser = (vScore > prev.score) ? prev.ent : ent;
+          if (vScore > prev.score) byAutoVis.set(vKey, { ent, score: vScore });
+          loser.autoVisitorId = '';
+          loser.autoVisitCount = 0;
+          loser.autoTodayVisits = 0;
+          loser.label = 'ORANG (Pengunjung)';
+        }
+      }
     }
 
     // =========================================================================
@@ -6558,10 +6627,21 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const isEmployee = ent.isEmployee || (ent.category === 'employee');
       const isBlacklist = (ent.category === 'blacklist');
       const isVerified = Boolean(ent.isIdentified || ent.customTagged || isVIP || isEmployee || isBlacklist);
+      const hasAutoVisitor = Boolean(!isVerified && ent.autoVisitorId);
+      const autoVisitNum = hasAutoVisitor ? Math.max(1, Number(ent.autoVisitCount || 1)) : 0;
+      const isRepeatAutoVisitor = hasAutoVisitor && autoVisitNum >= 2;
 
       // Calibrated Huawei Enterprise semantic palette (zero electric cyan slop)
-      const accent = isBlacklist ? '#E53935' : (isVIP ? '#E09600' : (isEmployee ? '#2F7CF6' : (isHovered ? '#D8E1EC' : '#9FB2C9')));
-      const roleCode = isBlacklist ? 'WASPADA' : (isVIP ? 'VIP' : (isEmployee ? 'STAF' : 'TAMU'));
+      const accent = isBlacklist ? '#E53935'
+        : (isVIP ? '#E09600'
+        : (isEmployee ? '#2F7CF6'
+        : (isRepeatAutoVisitor ? '#14B8A6'
+        : (hasAutoVisitor ? '#38BDF8'
+        : (isHovered ? '#D8E1EC' : '#9FB2C9')))));
+      const roleCode = isBlacklist ? 'WASPADA'
+        : (isVIP ? 'VIP'
+        : (isEmployee ? 'STAF'
+        : (isRepeatAutoVisitor ? 'REPEAT' : 'TAMU')));
       const uiFont = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
       const monoFont = '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
 
@@ -6651,9 +6731,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const rawName = (ent.name || '').trim();
       const cleanName = rawName
         ? rawName.replace(/^\[.*?\]\s*/g, '')
-        : 'Pengunjung';
+        : (hasAutoVisitor ? ent.autoVisitorId : 'Pengunjung');
       const rawConf = (ent.isIdentified && ent.faceConfidence) ? ent.faceConfidence : ent.confidence;
-      const confStr = rawConf ? (String(rawConf).includes('%') ? rawConf : `${Math.round(rawConf)}%`) : '';
+      const confStr = hasAutoVisitor
+        ? `${autoVisitNum}x`
+        : (rawConf ? (String(rawConf).includes('%') ? rawConf : `${Math.round(rawConf)}%`) : '');
 
       ctx.font = `600 9px ${monoFont}`;
       const codeW = ctx.measureText(roleCode).width;
@@ -6719,10 +6801,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       ctx.fillStyle = '#F3F5F8';
       ctx.fillText(cleanName, tagX + innerPadL + codeW + sepGap, midTagY);
 
-      // Confidence Telemetry (Tabular Mono)
+      // Confidence / Visit-Frequency Telemetry (Tabular Mono)
       if (confStr) {
-        ctx.font = `500 10px ${monoFont}`;
-        ctx.fillStyle = isVerified ? accent : 'rgba(186, 198, 214, 0.85)';
+        ctx.font = `${hasAutoVisitor ? '700' : '500'} 10px ${monoFont}`;
+        ctx.fillStyle = (isVerified || hasAutoVisitor) ? accent : 'rgba(186, 198, 214, 0.85)';
         ctx.textAlign = 'right';
         ctx.fillText(confStr, tagX + tagW - 7, midTagY);
       }
@@ -6733,10 +6815,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       if (isClothingColorEnabled) {
         const clothLbl = ent.clothing?.colorName || 'Pakaian';
         if (hasCustomRole) subText = `${ent.role_title}  ·  ${clothLbl}`;
+        else if (hasAutoVisitor) subText = `Datang ${autoVisitNum}x  ·  ${clothLbl}`;
         else if (ent.customTagged || ent.name) subText = `${clothLbl}  ·  Edit`;
         else subText = `${clothLbl}  ·  + Beri Nama`;
       } else {
         if (hasCustomRole) subText = isHovered ? `${ent.role_title}  ·  Edit` : ent.role_title;
+        else if (hasAutoVisitor) subText = isRepeatAutoVisitor ? `Kunjungan ke-${autoVisitNum}  ·  + Beri Nama` : 'Tamu Baru (1x)  ·  + Beri Nama';
         else if (ent.customTagged || ent.name) subText = 'Edit Nama';
         else subText = '+ Beri Nama';
       }
@@ -7282,17 +7366,18 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                 playTripwireChime(crossedDirection);
 
                 const dirLabel = crossedDirection === 'in' ? '🟢 MASUK' : '🔴 KELUAR';
-                const personName = ent.name || ent.label || 'Orang';
+                const personName = ent.name || ent.autoVisitorId || ent.label || 'Orang';
                 const entCat = ent.category || (crossedDirection === 'in' ? 'employee' : 'guest');
                 appendRealtimeAILog(`[GARIS HITUNG] ${personName} melintas (${dirLabel}) • Total: ${countingLineConfig.countTotal}`, entCat, 98.0);
                 sendVisitorLog({
                   label: personName,
-                  category: entCat,
+                  category: ent.autoVisitorId && !ent.isIdentified ? 'stranger' : entCat,
                   camera_id: currentAICamera ? currentAICamera.id : 5001,
                   camera_title: currentAICamera ? currentAICamera.title : 'Kamera CCTV',
                   direction: crossedDirection === 'in' ? 'masuk' : 'keluar',
                   confidence: 98.0,
-                  person_id: ent.personId || ''
+                  person_id: ent.personId || ent.autoVisitorId || '',
+                  count_visit: ent.autoVisitorId && !ent.isIdentified ? 0 : 1
                 });
               }
             }
@@ -8950,10 +9035,98 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     let _isCCTVFaceScanning = false;
     let _cctvFaceCanvas = null;
     let _cctvFaceCtx = null;
+    let autoVisitorEnabled = true;
+    let autoVisitorCooldownSec = 5;
+    let _lastAutoVisitorHeartbeat = 0;
+
+    function syncAutoVisitorControlsUI() {
+      const liveBtn = document.getElementById('btn-toggle-autovisitor');
+      const liveLbl = document.getElementById('autovisitor-btn-label');
+      if (liveBtn) {
+        liveBtn.classList.toggle('active', Boolean(autoVisitorEnabled));
+        liveBtn.setAttribute('aria-pressed', autoVisitorEnabled ? 'true' : 'false');
+      }
+      if (liveLbl) liveLbl.textContent = autoVisitorEnabled ? 'Auto-ID Tamu: ON' : 'Auto-ID Tamu: OFF';
+
+      const anaBtn = document.getElementById('analytics-autovisitor-toggle');
+      const anaLbl = document.getElementById('analytics-autovisitor-label');
+      if (anaBtn) anaBtn.classList.toggle('active', Boolean(autoVisitorEnabled));
+      if (anaLbl) anaLbl.textContent = autoVisitorEnabled ? 'Auto-ID: AKTIF' : 'Auto-ID: NONAKTIF';
+
+      const cdSel = document.getElementById('analytics-autovisitor-cooldown');
+      if (cdSel) {
+        const targetVal = String(autoVisitorCooldownSec || 5);
+        if ([...cdSel.options].some(o => o.value === targetVal)) {
+          cdSel.value = targetVal;
+        }
+      }
+    }
+
+    async function persistAutoVisitorSettings() {
+      try {
+        const fd = new FormData();
+        fd.append('action', 'update_ai_settings');
+        fd.append('auto_visitor_enabled', autoVisitorEnabled ? '1' : '0');
+        fd.append('auto_visitor_cooldown_sec', String(autoVisitorCooldownSec || 5));
+        await fetch('api.php', { method: 'POST', body: fd });
+      } catch (e) {
+        console.warn('persistAutoVisitorSettings error:', e);
+      }
+    }
+
+    async function toggleAutoVisitorMode(forceState) {
+      autoVisitorEnabled = (typeof forceState === 'boolean') ? forceState : !autoVisitorEnabled;
+      syncAutoVisitorControlsUI();
+      await persistAutoVisitorSettings();
+      if (!autoVisitorEnabled) {
+        for (const e of activeHumanEntities) {
+          if (!e.isIdentified && e.autoVisitorId) {
+            e.autoVisitorId = '';
+            e.autoVisitCount = 0;
+            e.label = 'ORANG (Pengunjung)';
+          }
+        }
+      }
+      showToast(
+        autoVisitorEnabled ? 'Auto-ID Pengunjung (VIS-...) diaktifkan' : 'Auto-ID Pengunjung dinonaktifkan',
+        autoVisitorEnabled ? 'success' : 'info'
+      );
+    }
+
+    async function updateAutoVisitorCooldown(val) {
+      const sec = Math.max(1, parseInt(val, 10) || 5);
+      autoVisitorCooldownSec = sec;
+      syncAutoVisitorControlsUI();
+      await persistAutoVisitorSettings();
+      const label = sec >= 86400 ? '1x per Hari' : (sec >= 60 ? `${Math.round(sec / 60)} Menit` : `${sec} Detik`);
+      showToast(`Jeda kunjungan baru diatur ke ${label}`, 'success');
+    }
+
+    async function resetAutoVisitorsPrompt() {
+      if (!confirm('Reset seluruh ID Pengunjung Otomatis (VIS-001, VIS-002, ...)?\n\nData Karyawan / VIP yang sudah terdaftar TIDAK akan dihapus.')) return;
+      try {
+        const fd = new FormData();
+        fd.append('action', 'reset_auto_visitors');
+        const res = await fetch('api.php', { method: 'POST', body: fd });
+        const data = await res.json();
+        for (const e of activeHumanEntities) {
+          if (e.autoVisitorId) {
+            e.autoVisitorId = '';
+            e.autoVisitCount = 0;
+            e.autoTodayVisits = 0;
+            if (!e.isIdentified) e.label = 'ORANG (Pengunjung)';
+          }
+        }
+        if (typeof loadVisitorAnalytics === 'function') loadVisitorAnalytics();
+        showToast((data && data.message) ? data.message : 'Seluruh ID Tamu VIS berhasil direset.', 'success');
+      } catch (err) {
+        showToast('Gagal mereset ID pengunjung otomatis.', 'error');
+      }
+    }
 
     async function runCCTVBiometricFaceScan(video, canvas) {
       const hasRegisteredFaces = (faceAPIFaceMatcher !== null) || (cachedAIFaces && cachedAIFaces.length > 0);
-      if (_isCCTVFaceScanning || !hasRegisteredFaces || activeHumanEntities.length === 0) return;
+      if (_isCCTVFaceScanning || (!hasRegisteredFaces && !autoVisitorEnabled) || activeHumanEntities.length === 0) return;
       const now = Date.now();
       if (now - _lastCCTVFaceScanTime < 110) return; // Ultra-fast 110ms batch polling cycle
       _lastCCTVFaceScanTime = now;
@@ -8973,6 +9146,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           String(currentAICamera.id) === '5001'
         ));
 
+        const activeVisitorIds = activeHumanEntities
+          .filter(e => !e.isIdentified && !e.customTagged && e.autoVisitorId)
+          .map(e => e.autoVisitorId);
+
         // Build crisp compact head crops synchronously and send ALL in 1 single batch HTTP request (zero 6x proxy lag!)
         const scanTargets = [];
         for (const ent of activeHumanEntities) {
@@ -8991,8 +9168,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           );
           if (isInDisplayZone && (!ent.vx || Math.hypot(ent.vx, ent.vy) < 0.5)) continue;
 
-          // Instant 140ms polling for unidentified humans, 450ms for Re-ID guesses, 3.5s re-verify for locked staff
-          const retryInterval = (ent.isIdentified && !ent._reidRecovered) ? 3500 : (ent._reidRecovered ? 450 : 140);
+          // Instant 140ms polling for unidentified humans, 450ms for Re-ID guesses, 1.4s for locked VIS-xxx, 3.5s for locked staff
+          const retryInterval = (ent.isIdentified && !ent._reidRecovered)
+            ? 3500
+            : (ent._reidRecovered ? 450 : (ent.autoVisitorId ? 1400 : 140));
           if (ent._lastArcFaceTry && (now - ent._lastArcFaceTry) < retryInterval) continue;
 
           // Zero-lag head crop using live detector target coordinates (never lags behind fast walkers!)
@@ -9026,7 +9205,18 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           scanTargets.push({ ent, cropB64 });
         }
 
-        if (scanTargets.length === 0) return;
+        if (scanTargets.length === 0) {
+          // Heartbeat for seated/visible VIS-xxx boxes when all tracks are in cooldown interval
+          if (autoVisitorEnabled && activeVisitorIds.length > 0 && (now - _lastAutoVisitorHeartbeat) >= 1500) {
+            _lastAutoVisitorHeartbeat = now;
+            fetch('../api/deepface_proxy.php?endpoint=/api/v1/visitors/auto/heartbeat', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ visitor_ids: activeVisitorIds })
+            }).catch(() => {});
+          }
+          return;
+        }
 
         // Prioritize unidentified humans first + oldest-scanned first
         scanTargets.sort((a, b) => {
@@ -9042,7 +9232,15 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            items: batch.map((b, idx) => ({ id: String(idx), img: b.cropB64 }))
+            items: batch.map((b, idx) => ({
+              id: String(idx),
+              img: b.cropB64,
+              current_visitor_id: (!b.ent.isIdentified && b.ent.autoVisitorId) ? b.ent.autoVisitorId : null
+            })),
+            auto_visitor: Boolean(autoVisitorEnabled),
+            auto_visitor_cooldown_sec: Number(autoVisitorCooldownSec || 5),
+            auto_visitor_daily: Number(autoVisitorCooldownSec || 5) >= 86400,
+            active_visitor_ids: activeVisitorIds
           })
         });
         if (!batchRes.ok) return;
@@ -9124,6 +9322,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               ent.isEmployee = (cat === 'employee');
               ent.isIdentified = true;
               ent._reidRecovered = false;
+              ent.autoVisitorId = '';
+              ent.autoVisitCount = 0;
+              ent.autoTodayVisits = 0;
               ent.faceConfidence = matchedConfPct + '%';
               ent.confidence = matchedConfPct + '%';
               ent.label = `[${ent.isVIP ? 'VIP' : (ent.isEmployee ? 'KARYAWAN' : 'PENGUNJUNG')}] ${matchedFace.name}`;
@@ -9174,6 +9375,43 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                     ent.label = 'ORANG (Pengunjung)';
                     ent._strangerStrikes = 0;
                   }
+                }
+              }
+            }
+
+            // Anonymous Repeat-Visitor Auto-ID assignment (VIS-001, VIS-002...) for non-registered people
+            if (!matchedFace && !ent.isIdentified && !ent.customTagged && autoVisitorEnabled && afData.auto_visitor && afData.auto_visitor.visitor_code) {
+              const av = afData.auto_visitor;
+              const visCode = String(av.visitor_code).toUpperCase();
+              const otherHoldingVis = activeHumanEntities.find(e => e !== ent && !e.isIdentified && String(e.autoVisitorId || '').toUpperCase() === visCode);
+              if (!otherHoldingVis) {
+                ent.autoVisitorId = visCode;
+                ent.autoVisitCount = Math.max(1, Number(av.visit_count || 1));
+                ent.autoTodayVisits = Math.max(1, Number(av.today_visits || 1));
+                ent.autoSnapshotPath = av.snapshot_path || '';
+                ent.label = `[TAMU] ${visCode} (${ent.autoVisitCount}x)`;
+                enforceUniqueActiveIdentities();
+
+                if (av.is_new_visitor || av.is_new_visit) {
+                  const statusTxt = av.is_new_visitor
+                    ? `Tamu Baru • ID dibuat otomatis (1x)`
+                    : `Datang Kembali • Kunjungan ke-${ent.autoVisitCount}`;
+                  appendRealtimeAILog(`[AUTO-ID] ${visCode} — ${statusTxt}`, 'guest', 96.0);
+                  sendVisitorLog({
+                    label: visCode,
+                    category: 'stranger',
+                    auto_visitor_id: visCode,
+                    person_id: visCode,
+                    authoritative_visits: ent.autoVisitCount,
+                    authoritative_today_visits: ent.autoTodayVisits,
+                    camera_id: currentAICamera ? currentAICamera.id : 5001,
+                    camera_title: currentAICamera ? currentAICamera.title : 'Kamera CCTV',
+                    direction: 'melintas',
+                    confidence: 96.0,
+                    snapshot: av.snapshot_path || cropB64,
+                    descriptor: null,
+                    bypassDebounce: true
+                  });
                 }
               }
             }
@@ -10176,6 +10414,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const isEmployee = (category === 'employee');
       const isBlacklist = (category === 'blacklist');
 
+      const promoteVisitorId = (ent && ent.autoVisitorId) || (targetEnt && targetEnt.autoVisitorId) || '';
+
       const applyProps = (obj) => {
         if (!obj) return;
         obj.name = name;
@@ -10186,6 +10426,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         obj.isBlacklist = isBlacklist;
         obj.customTagged = true;
         obj.isIdentified = true;
+        obj.autoVisitorId = '';
+        obj.autoVisitCount = 0;
+        obj.autoTodayVisits = 0;
         obj.label = `[${rolePrefix}] ${name}`;
         obj.updatedAt = Date.now();
         obj.missedFrames = 0;
@@ -10263,6 +10506,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           formData.append('name', name);
           formData.append('category', category);
           formData.append('role_title', roleTitle);
+          if (promoteVisitorId) {
+            formData.append('promote_visitor_id', promoteVisitorId);
+          }
           if (photoB64) {
             formData.append('photo', photoB64);
           }
@@ -10309,9 +10555,13 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const isVIP = ent.isVIP || (ent.category === 'vip');
         const isEmp = ent.isEmployee || (ent.category === 'employee');
         const isBlacklist = (ent.category === 'blacklist');
-        const dotColor = isVIP ? '#E09600' : (isEmp ? '#2F7CF6' : (isBlacklist ? '#E53935' : '#6E7787'));
-        const nameLabel = ent.name ? ent.name : (isClothingColorEnabled && ent.clothing?.colorName ? ent.clothing.colorName : `#${idx + 1}`);
-        const roleLabel = isEmp ? 'KARYAWAN' : (isVIP ? 'VIP' : (isBlacklist ? 'WASPADA' : 'PENGUNJUNG'));
+        const hasAutoVis = Boolean(!ent.isIdentified && ent.autoVisitorId);
+        const isRepeatVis = hasAutoVis && (ent.autoVisitCount || 1) >= 2;
+        const dotColor = isVIP ? '#E09600' : (isEmp ? '#2F7CF6' : (isBlacklist ? '#E53935' : (isRepeatVis ? '#14B8A6' : (hasAutoVis ? '#38BDF8' : '#6E7787'))));
+        const nameLabel = ent.name
+          ? ent.name
+          : (hasAutoVis ? `${ent.autoVisitorId} (${ent.autoVisitCount || 1}x)` : (isClothingColorEnabled && ent.clothing?.colorName ? ent.clothing.colorName : `#${idx + 1}`));
+        const roleLabel = isEmp ? 'KARYAWAN' : (isVIP ? 'VIP' : (isBlacklist ? 'WASPADA' : (isRepeatVis ? 'REPEAT' : (hasAutoVis ? 'TAMU' : 'PENGUNJUNG'))));
 
         return `
           <button type="button" class="ai-btn-pill" onclick="openQuickTagModalById('${ent.id}')" title="Klik untuk Beri Nama / Ganti Status" style="min-block-size: 26px; padding: 0.15rem 0.55rem; font-size: 0.72rem;">
@@ -11559,9 +11809,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
     async function sendVisitorLog(data) {
       try {
-        const key = (data.person_id || data.label || 'stranger') + '_' + (data.camera_id || 'cam');
+        const key = (data.auto_visitor_id || data.person_id || data.label || 'stranger') + '_' + (data.camera_id || 'cam');
         const now = Date.now();
-        if (lastServerVisitorLogTime[key] && (now - lastServerVisitorLogTime[key] < 15000)) {
+        if (!data.bypassDebounce && lastServerVisitorLogTime[key] && (now - lastServerVisitorLogTime[key] < 15000)) {
           return; // debounce 15s per person/camera
         }
         lastServerVisitorLogTime[key] = now;
@@ -11574,6 +11824,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         fd.append('direction', data.direction || 'melintas');
         fd.append('confidence', data.confidence || 95.0);
         if (data.person_id) fd.append('person_id', data.person_id);
+        if (data.auto_visitor_id) fd.append('auto_visitor_id', data.auto_visitor_id);
+        if (data.authoritative_visits) fd.append('authoritative_visits', String(data.authoritative_visits));
+        if (data.authoritative_today_visits) fd.append('authoritative_today_visits', String(data.authoritative_today_visits));
+        if (data.count_visit !== undefined) fd.append('count_visit', String(data.count_visit));
         if (data.snapshot) fd.append('snapshot', data.snapshot);
         if (data.descriptor && Array.isArray(data.descriptor)) {
           fd.append('descriptor', JSON.stringify(data.descriptor));
@@ -11630,6 +11884,17 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
         cachedAnalyticsData = data;
 
+        // Sync Auto-ID settings from backend
+        if (data.ai_settings) {
+          if (data.ai_settings.auto_visitor_enabled !== undefined) {
+            autoVisitorEnabled = Boolean(data.ai_settings.auto_visitor_enabled);
+          }
+          if (data.ai_settings.auto_visitor_cooldown_sec !== undefined) {
+            autoVisitorCooldownSec = Math.max(1, parseInt(data.ai_settings.auto_visitor_cooldown_sec, 10) || 5);
+          }
+          syncAutoVisitorControlsUI();
+        }
+
         // KPI Counts
         const s = data.summary || {};
         const elTot = document.getElementById('analytics-stat-total');
@@ -11640,6 +11905,14 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         if (elKaryawan) elKaryawan.textContent = s.karyawan_today ?? 0;
         const elStranger = document.getElementById('analytics-stat-stranger');
         if (elStranger) elStranger.textContent = s.stranger_today ?? 0;
+        const elSubStranger = document.getElementById('analytics-sub-stranger');
+        if (elSubStranger) {
+          const autoCnt = s.auto_visitors_total ?? 0;
+          const repCnt = s.repeat_visitors_total ?? 0;
+          elSubStranger.textContent = autoCnt > 0
+            ? `${autoCnt} Auto-ID · ${repCnt} Repeat (≥2x)`
+            : 'Wajah belum terdaftar';
+        }
         const elBlacklist = document.getElementById('analytics-stat-blacklist');
         if (elBlacklist) elBlacklist.textContent = s.blacklist_today ?? 0;
 
@@ -11734,7 +12007,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         if (cat === 'employee') {
           badgeHtml = '<span class="badge-cat badge-employee">Karyawan</span>';
         } else if (cat === 'stranger') {
-          badgeHtml = '<span class="badge-cat badge-stranger">Stranger</span>';
+          const isAutoVis = Boolean(v.is_auto_visitor || String(v.id || '').toUpperCase().startsWith('VIS-'));
+          badgeHtml = totalVisits >= 2
+            ? `<span class="badge-cat" style="background: rgba(20,184,166,0.16); color: #2DD4BF; border: 1px solid rgba(20,184,166,0.4);">Repeat ${totalVisits}x</span>`
+            : (isAutoVis ? '<span class="badge-cat" style="background: rgba(56,189,248,0.14); color: #38BDF8; border: 1px solid rgba(56,189,248,0.35);">Auto-ID</span>' : '<span class="badge-cat badge-stranger">Stranger</span>');
         } else if (cat === 'vip') {
           badgeHtml = '<span class="badge-cat badge-vip">VIP</span>';
         } else if (cat === 'blacklist') {

@@ -53,6 +53,7 @@ from ai_engine.vector_db_faiss import (
     sface_vector_db, get_sface_vector_db, EMBEDDING_DIM, FACENET_DIM, SFACE_DIM
 )
 from ai_engine.pipeline_small_face import pipeline, DEFAULT_MATCH_THRESHOLD
+from ai_engine.auto_visitor_registry import auto_visitor_registry
 
 # Configure Logging
 logging.basicConfig(
@@ -152,6 +153,7 @@ async def health_check():
         "faiss_indexed_faces": vector_db.size(),
         "faiss_backend": "FAISS (Hardware Accelerated)" if vector_db.use_faiss else "Vectorized NumPy",
         "registered_identities": len(get_all_identities()),
+        "auto_visitors_count": len(auto_visitor_registry.list_visitors()),
         "timestamp": datetime.now().isoformat()
     }
 
@@ -445,6 +447,7 @@ def _match_dual_consensus(face_info: Dict[str, Any], target_vdb, target_fndb, ta
         if sf_img is None:
             sf_img = face_info.get("face_img")
         sf_emb = pipeline.extract_sface_embedding(sf_img)
+        face_info["_sf_emb"] = sf_emb
         sf_ranked = _rank_identities(target_sfdb, sf_emb)
         if sf_ranked:
             sf_best_id, sf_stats = sf_ranked[0]
@@ -476,6 +479,7 @@ def _match_dual_consensus(face_info: Dict[str, Any], target_vdb, target_fndb, ta
 
     # Stage 2: ArcFace 512-D verification (only reached for borderline 0.28..0.50 faces!)
     arc_emb = pipeline.extract_arcface_embedding(face_info["face_img"], detect_if_needed=False)
+    face_info["_arc_emb"] = arc_emb
     arc_ranked = _rank_identities(target_vdb, arc_emb)
     if not arc_ranked:
         return matched_name, category, confidence, similarity, distance, margin, fn_similarity, arc_similarity, sf_similarity
@@ -716,11 +720,16 @@ def recognize_crop(req: CropRecognizeRequest):
 class BatchCropItem(BaseModel):
     id: str
     img: str
+    current_visitor_id: Optional[str] = None
 
 
 class BatchRecognizeRequest(BaseModel):
     items: List[BatchCropItem]
     location_id: Optional[str] = "default"
+    auto_visitor: Optional[bool] = False
+    auto_visitor_cooldown_sec: Optional[int] = 5
+    auto_visitor_daily: Optional[bool] = False
+    active_visitor_ids: Optional[List[str]] = None
 
 
 @app.post("/api/v1/faces/recognize-batch")
@@ -728,6 +737,7 @@ def recognize_batch(req: BatchRecognizeRequest):
     """
     Ultra-fast single-HTTP batch recognition for multiple detected people on screen.
     Eliminates 6x PHP-proxy overhead; clear matches & strangers finish in ~17ms/face via SFace ONNX.
+    Also runs Retail Anonymous Repeat-Visitor Auto-ID (VIS-001, VIS-002...) when enabled.
     """
     loc_id = req.location_id or "default"
     target_vdb = get_vector_db(loc_id)
@@ -739,6 +749,10 @@ def recognize_batch(req: BatchRecognizeRequest):
         target_fndb = facenet_vector_db
     if target_sfdb.size() == 0 and loc_id != "default":
         target_sfdb = sface_vector_db
+
+    auto_vis_enabled = bool(req.auto_visitor)
+    cooldown_sec = max(1, int(req.auto_visitor_cooldown_sec if req.auto_visitor_cooldown_sec is not None else 5))
+    daily_mode = bool(req.auto_visitor_daily)
 
     results = []
     for item in (req.items or [])[:12]:
@@ -759,6 +773,22 @@ def recognize_batch(req: BatchRecognizeRequest):
                 distance, margin, fn_sim, arc_sim, sf_sim
             ) = _match_dual_consensus(face_info, target_vdb, target_fndb, target_sfdb)
 
+        auto_visitor_info = None
+        if face_detected and matched_name == "STRANGER" and auto_vis_enabled:
+            try:
+                auto_visitor_info = auto_visitor_registry.match_or_enroll_unknown(
+                    face_info=face_info,
+                    pipeline_obj=pipeline,
+                    reg_sf_sim=float(sf_sim or 0.0),
+                    reg_arc_sim=float(arc_sim or 0.0),
+                    cooldown_sec=float(cooldown_sec),
+                    daily_mode=daily_mode,
+                    current_visitor_code=item.current_visitor_id,
+                    crop_img=face_img
+                )
+            except Exception as av_err:
+                logger.warning(f"Auto-visitor match notice: {av_err}")
+
         results.append({
             "id": item.id,
             "success": True,
@@ -773,10 +803,59 @@ def recognize_batch(req: BatchRecognizeRequest):
             "sf_similarity": sf_sim,
             "fn_similarity": fn_sim,
             "arc_similarity": arc_sim,
-            "margin": margin
+            "margin": margin,
+            "auto_visitor": auto_visitor_info
         })
 
+    # Keep last_seen_ts fresh for currently-visible VIS-xxx tracks so seated people don't falsely re-count
+    if req.active_visitor_ids:
+        auto_visitor_registry.touch_active_visitors(req.active_visitor_ids)
+
     return {"success": True, "results": results}
+
+
+class AutoVisitorPromoteRequest(BaseModel):
+    visitor_code: str
+    promoted_to_name: Optional[str] = ""
+
+
+class AutoVisitorHeartbeatRequest(BaseModel):
+    visitor_ids: List[str] = []
+
+
+@app.get("/api/v1/visitors/auto")
+def api_list_auto_visitors():
+    """List all active anonymous repeat-visitor profiles (VIS-001, VIS-002...)."""
+    visitors = auto_visitor_registry.list_visitors()
+    repeat_count = sum(1 for v in visitors if int(v.get("visit_count", 0)) >= 2)
+    return {
+        "success": True,
+        "count": len(visitors),
+        "repeat_visitors": repeat_count,
+        "visitors": visitors
+    }
+
+
+@app.post("/api/v1/visitors/auto/promote")
+def api_promote_auto_visitor(req: AutoVisitorPromoteRequest):
+    """Retire a VIS-xxx anonymous profile once promoted to an officially named face."""
+    ok = auto_visitor_registry.promote_visitor(req.visitor_code, req.promoted_to_name or "")
+    return {"success": True, "retired": ok, "visitor_code": req.visitor_code}
+
+
+@app.post("/api/v1/visitors/auto/reset")
+def api_reset_auto_visitors():
+    """Reset all anonymous auto-generated VIS-xxx profiles (registered staff untouched)."""
+    cleared = auto_visitor_registry.reset_all()
+    return {"success": True, "cleared": cleared}
+
+
+@app.post("/api/v1/visitors/auto/heartbeat")
+def api_heartbeat_auto_visitors(req: AutoVisitorHeartbeatRequest):
+    """Refresh last_seen_ts for active on-screen VIS-xxx tracks."""
+    if req.visitor_ids:
+        auto_visitor_registry.touch_active_visitors(req.visitor_ids)
+    return {"success": True, "touched": len(req.visitor_ids or [])}
 
 
 @app.post("/api/v1/faces/recognize-frame")
@@ -1158,6 +1237,7 @@ async def websocket_live_feed(websocket: WebSocket, camera_id: str):
 @app.on_event("startup")
 async def startup_event():
     init_db()
+    auto_visitor_registry.init_and_load()
     # Rebuild Dual FAISS (ArcFace 512-D + FaceNet 128-D) cleanly from web DB (no stale/duplicate vectors)
     try:
         sync_registered_faces_from_web_db(force_rebuild=True)

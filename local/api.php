@@ -37,9 +37,9 @@ $action = $_GET['action'] ?? $_POST['action'] ?? '';
 $aiActions = [
     'get_ai_data', 'register_face', 'update_face', 'delete_face', 
     'reset_all_faces', 'log_detection', 'clear_logs', 'sync_descriptors_batch', 
-    'sync_face_db', 'get_face_image', 'deepface_status',
-    'log_visitor_event', 'get_visitor_analytics', 'search_visitors', 
-    'get_visitor_detail', 'update_visitor_profile'
+    'sync_face_db', 'get_face_image', 'deepface_status', 'update_ai_settings',
+    'reset_auto_visitors', 'log_visitor_event', 'get_visitor_analytics',
+    'search_visitors', 'get_visitor_detail', 'update_visitor_profile'
 ];
 if (in_array($action, $aiActions)) {
     require __DIR__ . '/../api/ai_analytics.php';
