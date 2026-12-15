@@ -23,14 +23,14 @@ authInternalUsers:
 
 hlsAlwaysRemux: true
 hlsAllowOrigins: ['*']
-hlsVariant: fmp4
-hlsSegmentCount: 7
+hlsVariant: lowLatency
+hlsSegmentCount: 5
 hlsSegmentDuration: 1s
-hlsPartDuration: 500ms
+hlsPartDuration: 250ms
 
 pathDefaults:
   runOnDemandStartTimeout: 25s
-  runOnDemandCloseAfter: 120s
+  runOnDemandCloseAfter: 60s
 
 paths:
   # ==========================================
@@ -136,19 +136,35 @@ paths:
     runOnDemandRestart: yes
 
   # ==========================================
-  # OFFICE CAMERAS (L8, 178, PRODUKSI) — HD + OPUS AUDIO + AUTO-FAILOVER
+  # OFFICE CAMERAS (L8, 178, PRODUKSI) — FHD MASTER + ON-DEMAND HD/SD + LL-HLS
   # ==========================================
   cam_live_5032:
-    runOnInit: sh -c 'ffmpeg -nostdin -loglevel error -fflags nobuffer -max_delay 0 -probesize 500000 -analyzeduration 500000 -use_wallclock_as_timestamps 1 -rtsp_transport tcp -timeout 8000000 -i "rtsp://admin:GitiWix174@192.168.11.174:554/0" -map 0:v:0 -map 0:a:0? -vf "scale='\''min(1620,iw)'\'':-2" -c:v libx264 -preset ultrafast -tune zerolatency -threads 2 -pix_fmt yuv420p -r 15 -g 15 -keyint_min 15 -sc_threshold 0 -b:v 2200k -maxrate 2800k -bufsize 4000k -c:a libopus -ar 48000 -ac 1 -b:a 48k -application lowdelay -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5032 || exec ffmpeg -nostdin -loglevel error -fflags nobuffer -max_delay 0 -probesize 500000 -analyzeduration 500000 -use_wallclock_as_timestamps 1 -rtsp_transport tcp -timeout 15000000 -i "rtsp://admin:GitiWix174@192.168.11.174:554/user=admin&password=GitiWix174&channel=1&stream=1.sdp" -map 0:v:0 -map 0:a:0? -c:v libx264 -preset ultrafast -tune zerolatency -threads 2 -pix_fmt yuv420p -r 15 -g 15 -keyint_min 15 -sc_threshold 0 -b:v 1500k -maxrate 2000k -bufsize 3000k -c:a libopus -ar 48000 -ac 1 -b:a 48k -application lowdelay -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5032'
+    runOnInit: sh -c 'ffmpeg -nostdin -loglevel error -fflags nobuffer -flags low_delay -max_delay 0 -probesize 1500000 -analyzeduration 1500000 -use_wallclock_as_timestamps 1 -rtsp_transport tcp -timeout 8000000 -i "rtsp://admin:GitiWix174@192.168.11.174:554/0" -map 0:v:0 -map 0:a:0? -vf "scale='\''min(1620,iw)'\'':-2" -c:v libx264 -preset ultrafast -tune zerolatency -threads 2 -pix_fmt yuv420p -r 15 -g 15 -keyint_min 15 -sc_threshold 0 -b:v 2200k -maxrate 2800k -bufsize 2200k -c:a libopus -ar 48000 -ac 1 -b:a 48k -application lowdelay -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5032 || exec ffmpeg -nostdin -loglevel error -fflags nobuffer -flags low_delay -max_delay 0 -probesize 1000000 -analyzeduration 1000000 -use_wallclock_as_timestamps 1 -rtsp_transport tcp -timeout 15000000 -i "rtsp://admin:GitiWix174@192.168.11.174:554/user=admin&password=GitiWix174&channel=1&stream=1.sdp" -map 0:v:0 -map 0:a:0? -c:v libx264 -preset ultrafast -tune zerolatency -threads 2 -pix_fmt yuv420p -r 15 -g 15 -keyint_min 15 -sc_threshold 0 -b:v 1500k -maxrate 2000k -bufsize 1500k -c:a libopus -ar 48000 -ac 1 -b:a 48k -application lowdelay -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5032'
     runOnInitRestart: yes
+
+  cam_live_5032_hd:
+    runOnDemand: ffmpeg -nostdin -loglevel error -fflags nobuffer -flags low_delay -max_delay 0 -rtsp_transport tcp -i "rtsp://127.0.0.1:$RTSP_PORT/cam_live_5032" -map 0:v:0 -map 0:a:0? -vf "scale=1280:-2" -c:v libx264 -preset ultrafast -tune zerolatency -threads 2 -pix_fmt yuv420p -r 15 -g 15 -keyint_min 15 -sc_threshold 0 -b:v 1100k -maxrate 1400k -bufsize 1100k -c:a copy -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5032_hd
+    runOnDemandRestart: yes
+
+  cam_live_5032_sd:
+    runOnDemand: ffmpeg -nostdin -loglevel error -fflags nobuffer -flags low_delay -max_delay 0 -rtsp_transport tcp -i "rtsp://127.0.0.1:$RTSP_PORT/cam_live_5032" -map 0:v:0 -map 0:a:0? -vf "scale=854:-2" -c:v libx264 -preset ultrafast -tune zerolatency -threads 2 -pix_fmt yuv420p -r 15 -g 15 -keyint_min 15 -sc_threshold 0 -b:v 550k -maxrate 750k -bufsize 550k -c:a copy -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5032_sd
+    runOnDemandRestart: yes
 
   cam_live_5034:
     runOnDemand: ffmpeg -nostdin -loglevel error -rtsp_transport tcp -timeout 15000000 -i "rtsp://admin:GitiWix178@192.168.11.178:554/0" -map 0:v:0 -map 0:a:0? -vf "scale='min(1620,iw)':-2" -c:v libx264 -preset ultrafast -tune zerolatency -threads 2 -pix_fmt yuv420p -r 15 -fps_mode cfr -g 30 -keyint_min 30 -sc_threshold 0 -b:v 1800k -maxrate 2400k -bufsize 3600k -c:a libopus -ar 48000 -ac 1 -b:a 48k -application lowdelay -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5034
     runOnDemandRestart: yes
 
   cam_live_5033:
-    runOnInit: sh -c 'ffmpeg -nostdin -loglevel error -fflags nobuffer -max_delay 0 -probesize 500000 -analyzeduration 500000 -use_wallclock_as_timestamps 1 -rtsp_transport tcp -timeout 8000000 -i "rtsp://192.168.11.11:554/user=admin&password=GitiWix173&channel=1&stream=0.sdp" -map 0:v:0 -map 0:a:0? -vf scale=1600:-2 -c:v libx264 -preset ultrafast -tune zerolatency -threads 2 -pix_fmt yuv420p -r 15 -g 15 -keyint_min 15 -sc_threshold 0 -b:v 2000k -maxrate 2600k -bufsize 4000k -c:a libopus -ar 48000 -ac 1 -b:a 48k -application lowdelay -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5033 || exec ffmpeg -nostdin -loglevel error -fflags nobuffer -max_delay 0 -probesize 500000 -analyzeduration 500000 -use_wallclock_as_timestamps 1 -rtsp_transport tcp -timeout 12000000 -i "rtsp://192.168.11.11:554/user=admin&password=GitiWix173&channel=1&stream=1.sdp" -map 0:v:0 -map 0:a:0? -c:v libx264 -preset ultrafast -tune zerolatency -threads 2 -pix_fmt yuv420p -r 15 -g 15 -keyint_min 15 -sc_threshold 0 -b:v 1500k -maxrate 2000k -bufsize 3000k -c:a libopus -ar 48000 -ac 1 -b:a 48k -application lowdelay -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5033'
+    runOnInit: sh -c 'ffmpeg -nostdin -loglevel error -fflags nobuffer -flags low_delay -max_delay 0 -probesize 3000000 -analyzeduration 3000000 -use_wallclock_as_timestamps 1 -rtsp_transport tcp -timeout 12000000 -i "rtsp://192.168.11.11:554/user=admin&password=GitiWix173&channel=1&stream=0.sdp" -map 0:v:0 -map 0:a:0? -vf scale=1600:-2 -c:v libx264 -preset ultrafast -tune zerolatency -threads 2 -pix_fmt yuv420p -r 15 -g 15 -keyint_min 15 -sc_threshold 0 -b:v 2200k -maxrate 2800k -bufsize 2200k -c:a libopus -ar 48000 -ac 1 -b:a 48k -application lowdelay -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5033 || exec ffmpeg -nostdin -loglevel error -fflags nobuffer -flags low_delay -max_delay 0 -probesize 1000000 -analyzeduration 1000000 -use_wallclock_as_timestamps 1 -rtsp_transport tcp -timeout 15000000 -i "rtsp://192.168.11.11:554/user=admin&password=GitiWix173&channel=1&stream=1.sdp" -map 0:v:0 -map 0:a:0? -c:v libx264 -preset ultrafast -tune zerolatency -threads 2 -pix_fmt yuv420p -r 15 -g 15 -keyint_min 15 -sc_threshold 0 -b:v 1500k -maxrate 2000k -bufsize 1500k -c:a libopus -ar 48000 -ac 1 -b:a 48k -application lowdelay -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5033'
     runOnInitRestart: yes
+
+  cam_live_5033_hd:
+    runOnDemand: ffmpeg -nostdin -loglevel error -fflags nobuffer -flags low_delay -max_delay 0 -rtsp_transport tcp -i "rtsp://127.0.0.1:$RTSP_PORT/cam_live_5033" -map 0:v:0 -map 0:a:0? -vf "scale=1280:-2" -c:v libx264 -preset ultrafast -tune zerolatency -threads 2 -pix_fmt yuv420p -r 15 -g 15 -keyint_min 15 -sc_threshold 0 -b:v 1100k -maxrate 1400k -bufsize 1100k -c:a copy -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5033_hd
+    runOnDemandRestart: yes
+
+  cam_live_5033_sd:
+    runOnDemand: ffmpeg -nostdin -loglevel error -fflags nobuffer -flags low_delay -max_delay 0 -rtsp_transport tcp -i "rtsp://127.0.0.1:$RTSP_PORT/cam_live_5033" -map 0:v:0 -map 0:a:0? -vf "scale=800:-2" -c:v libx264 -preset ultrafast -tune zerolatency -threads 2 -pix_fmt yuv420p -r 15 -g 15 -keyint_min 15 -sc_threshold 0 -b:v 550k -maxrate 750k -bufsize 550k -c:a copy -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5033_sd
+    runOnDemandRestart: yes
 
 
   # ==========================================

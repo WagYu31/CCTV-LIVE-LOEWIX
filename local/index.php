@@ -2485,12 +2485,22 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           </div>
 
           <!-- NVR Channel Selector Strip -->
-          <div class="ai-nvr-strip-wrapper">
-            <span class="ai-strip-label">
-              <i class="fas fa-th-large"></i> CHANNEL
-            </span>
-            <div class="ai-channel-strip" id="ai-channel-quick-pills">
-              <!-- Populated dynamically -->
+          <div class="ai-nvr-strip-wrapper" style="justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;">
+            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+              <span class="ai-strip-label">
+                <i class="fas fa-th-large"></i> CHANNEL
+              </span>
+              <div class="ai-channel-strip" id="ai-channel-quick-pills">
+                <!-- Populated dynamically -->
+              </div>
+            </div>
+            <div id="ai-quality-control" style="display: flex; align-items: center; gap: 0.3rem; flex-wrap: wrap;">
+              <span class="ai-strip-label" style="margin-right: 0.15rem;">
+                <i class="fas fa-sliders-h"></i> RESOLUSI
+              </span>
+              <button type="button" class="ai-btn-pill ai-quality-pill" data-quality="sd" onclick="setAIStreamQuality('sd')" title="SD 480p — Hemat Bandwidth / Paling Ringan di 4G">SD 480p</button>
+              <button type="button" class="ai-btn-pill ai-quality-pill" data-quality="hd" onclick="setAIStreamQuality('hd')" title="HD 720p — Seimbang Tajam & Lancar">HD 720p</button>
+              <button type="button" class="ai-btn-pill ai-quality-pill active" data-quality="fhd" onclick="setAIStreamQuality('fhd')" title="FHD 1080p — Paling Tajam untuk AI Face Recognition">FHD 1080p</button>
             </div>
           </div>
 
@@ -3149,7 +3159,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       </div>
       <div class="modal-footer" style="justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;">
         <div id="player-stream-info" class="font-mono" style="font-size: 0.74rem; color: var(--text-secondary);"></div>
-        <div style="display: flex; align-items: center; gap: 0.5rem;">
+        <div style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;">
+          <div style="display: inline-flex; align-items: center; gap: 0.2rem; margin-right: 0.25rem;" title="Pilih Resolusi Video Live">
+            <button type="button" class="btn btn-secondary btn-sm ai-quality-pill" data-quality="sd" onclick="setAIStreamQuality('sd')" style="padding: 0.25rem 0.5rem; font-size: 0.72rem;">SD</button>
+            <button type="button" class="btn btn-secondary btn-sm ai-quality-pill" data-quality="hd" onclick="setAIStreamQuality('hd')" style="padding: 0.25rem 0.5rem; font-size: 0.72rem;">HD</button>
+            <button type="button" class="btn btn-primary btn-sm ai-quality-pill active" data-quality="fhd" onclick="setAIStreamQuality('fhd')" style="padding: 0.25rem 0.5rem; font-size: 0.72rem;">FHD</button>
+          </div>
           <button type="button" id="btn-modal-cctv-audio" class="btn btn-secondary btn-sm" onclick="toggleModalCCTVAudio()">
             <i class="fas fa-volume-mute mr-1" id="modal-audio-icon"></i> <span id="modal-audio-label">Audio CCTV: OFF</span>
           </button>
@@ -3496,24 +3511,70 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     let currentHlsInstance = null;
     let currentWebRtcPc = null;
     let modalStreamGen = 0;
+    let currentModalCamId = null;
     let deferredPrompt = null;
+    let activeStreamQuality = (['sd', 'hd', 'fhd'].includes(localStorage.getItem('loewix_stream_quality')))
+      ? localStorage.getItem('loewix_stream_quality')
+      : 'fhd';
 
     function isLocalBrowserHost() {
       const h = (window.location.hostname || '').toLowerCase();
       return h === 'localhost' || h === '127.0.0.1' || h === '::1';
     }
 
-    function resolveStreamUrl(rawUrl, cam) {
+    function applyQualityToStreamPath(relPath, quality) {
+      const q = (quality || activeStreamQuality || 'fhd').toLowerCase();
+      return String(relPath || '').replace(/^(cam_live_(?:5032|5033))(?:_(?:sd|hd|fhd))?(\/)/i, (_, base, slash) => {
+        if (q === 'sd') return `${base}_sd${slash}`;
+        if (q === 'hd') return `${base}_hd${slash}`;
+        return `${base}${slash}`;
+      });
+    }
+
+    function syncStreamQualityUI() {
+      document.querySelectorAll('.ai-quality-pill').forEach((btn) => {
+        const isAct = (btn.dataset.quality === activeStreamQuality);
+        btn.classList.toggle('active', isAct);
+        if (btn.classList.contains('btn')) {
+          btn.classList.toggle('btn-primary', isAct);
+          btn.classList.toggle('btn-secondary', !isAct);
+        }
+      });
+    }
+
+    function setAIStreamQuality(quality) {
+      const q = (['sd', 'hd', 'fhd'].includes(String(quality || '').toLowerCase())) ? String(quality).toLowerCase() : 'fhd';
+      activeStreamQuality = q;
+      try { localStorage.setItem('loewix_stream_quality', q); } catch (e) {}
+      syncStreamQualityUI();
+      const modalLive = document.getElementById('modalLivePlayer');
+      if (modalLive && modalLive.classList.contains('active') && currentModalCamId) {
+        playLiveStream(currentModalCamId);
+        return;
+      }
+      if (currentAICamera && currentAICamera.id && currentAICamera.id !== 'webcam') {
+        startAIStreamForCamera(currentAICamera);
+      }
+    }
+    window.setAIStreamQuality = setAIStreamQuality;
+    document.addEventListener('DOMContentLoaded', syncStreamQualityUI);
+
+    function resolveStreamUrl(rawUrl, cam, qualityOverride) {
       const streamPath = (cam && cam.streamPath) ? cam.streamPath : (cam && cam.id ? ('cam_live_' + cam.id) : '');
       const url = rawUrl || (streamPath ? `http://localhost:8888/${streamPath}/index.m3u8` : '');
       if (!url) return '';
+      const q = qualityOverride || activeStreamQuality || 'fhd';
       const m = url.match(/^http:\/\/(localhost|127\.0\.0\.1):8888\/([^?#]+)(\?.*)?$/i);
-      if (m && !isLocalBrowserHost()) {
-        if (window.location.protocol === 'https:') {
-          const extraQs = m[3] ? ('&' + m[3].slice(1)) : '';
-          return `${window.location.origin}/api/hls_proxy.php?path=${m[2]}${extraQs}`;
+      if (m) {
+        const relPath = applyQualityToStreamPath(m[2], q);
+        if (!isLocalBrowserHost()) {
+          if (window.location.protocol === 'https:') {
+            const extraQs = m[3] ? ('&' + m[3].slice(1)) : '';
+            return `${window.location.origin}/api/hls_proxy.php?path=${relPath}${extraQs}`;
+          }
+          return `http://${window.location.hostname}:8888/${relPath}${m[3] || ''}`;
         }
-        return `http://${window.location.hostname}:8888/${m[2]}${m[3] || ''}`;
+        return `http://${m[1]}:8888/${relPath}${m[3] || ''}`;
       }
       return url;
     }
@@ -4094,7 +4155,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         if ((cam.status || 'online') !== 'online') return;
         const video = document.getElementById(`tile-video-${cam.id}`);
         if (!video) return;
-        const streamUrl = resolveStreamUrl(cam.hls_url, cam);
+        const streamUrl = resolveStreamUrl(cam.hls_url, cam, 'fhd');
         const whepUrl = getLocalWhepUrl(streamUrl);
         video.muted = true;
 
@@ -4258,6 +4319,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     function playLiveStream(camId) {
       const cam = localCameras.find(c => c.id == camId);
       if (!cam) return;
+      currentModalCamId = cam.id;
+      syncStreamQualityUI();
 
       stopCameraGridPreviews();
 
@@ -4266,8 +4329,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const video = document.getElementById('live-video-player');
       const loader = document.getElementById('player-loading-spinner');
 
-      if (titleEl) titleEl.innerHTML = `<i class="fas fa-video text-muted mr-1"></i> ${escapeHtml(cam.title)}`;
-      if (infoEl) infoEl.innerText = maskRtspPassword(cam.hls_url || cam.rtsp_url || 'Stream Feed');
+      const qLabel = activeStreamQuality === 'sd' ? 'SD 480p' : (activeStreamQuality === 'hd' ? 'HD 720p' : 'FHD 1080p');
+      if (titleEl) titleEl.innerHTML = `<i class="fas fa-video text-muted mr-1"></i> ${escapeHtml(cam.title)} <span class="badge" style="margin-left: 0.4rem; font-size: 0.68rem;">${qLabel}</span>`;
+      if (infoEl) infoEl.innerText = maskRtspPassword(cam.rtsp_url || cam.hls_url || 'Stream Feed');
       if (video) {
         video.muted = true;
         const mIcon = document.getElementById('modal-audio-icon');
@@ -4301,11 +4365,14 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         if (Hls.isSupported()) {
           const hls = new Hls({
             enableWorker: true,
-            lowLatencyMode: false,
-            liveSyncDurationCount: 2,
-            liveMaxLatencyDurationCount: 5,
-            maxBufferLength: 6,
-            backBufferLength: 4,
+            lowLatencyMode: true,
+            liveSyncDuration: 0.7,
+            liveMaxLatencyDuration: 1.9,
+            maxLiveSyncPlaybackRate: 1.35,
+            liveDurationInfinity: true,
+            maxBufferLength: 3,
+            maxMaxBufferLength: 6,
+            backBufferLength: 1,
             manifestLoadingTimeOut: 15000,
             manifestLoadingMaxRetry: 8
           });
@@ -5478,13 +5545,14 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         if (typeof Hls !== 'undefined' && Hls.isSupported() && streamUrl.includes('.m3u8')) {
           aiHlsInstance = new Hls({
             enableWorker: true,
-            lowLatencyMode: false,
-            liveSyncDurationCount: 2,
-            liveMaxLatencyDurationCount: 5,
-            maxLiveSyncPlaybackRate: 1.25,
-            maxBufferLength: 6,
-            maxMaxBufferLength: 12,
-            backBufferLength: 4,
+            lowLatencyMode: true,
+            liveSyncDuration: 0.65,
+            liveMaxLatencyDuration: 1.8,
+            maxLiveSyncPlaybackRate: 1.35,
+            liveDurationInfinity: true,
+            maxBufferLength: 3,
+            maxMaxBufferLength: 6,
+            backBufferLength: 1,
             manifestLoadingTimeOut: 12000,
             manifestLoadingMaxRetry: 10,
             levelLoadingTimeOut: 12000,
@@ -5524,20 +5592,26 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             if (myStreamGen !== aiStreamGen || !video || video.paused || video.ended || !video.buffered || video.buffered.length === 0) return;
             try {
               const bufEnd = video.buffered.end(video.buffered.length - 1);
-              const lag = bufEnd - video.currentTime;
+              const lag = Math.max(0, bufEnd - video.currentTime);
+              const resDim = (video.videoWidth > 0 && video.videoHeight > 0) ? ` · ${video.videoWidth}×${video.videoHeight}` : '';
               const resTag = document.getElementById('ai-feed-resolution');
               if (resTag) {
-                if (lag > 4.0) {
-                  resTag.innerHTML = `<span style="color: #f59e0b; font-weight: 700; cursor: pointer;" onclick="jumpToLiveEdge()" title="Klik untuk sinkronkan ke detik sekarang"><i class="fas fa-sync fa-spin mr-1"></i> Sinkronisasi (${lag.toFixed(1)}s)...</span>`;
+                if (lag > 2.2) {
+                  resTag.innerHTML = `<span style="color: #f59e0b; font-weight: 700; cursor: pointer;" onclick="jumpToLiveEdge()" title="Klik untuk sinkronkan ke detik sekarang"><i class="fas fa-sync fa-spin mr-1"></i> Sinkronisasi (${lag.toFixed(1)}s)${resDim}</span>`;
                 } else {
-                  resTag.innerHTML = `<span style="color: #10b981; font-weight: 700; cursor: pointer;" onclick="jumpToLiveEdge()"><i class="fas fa-circle mr-1" style="font-size: 0.6rem; vertical-align: middle;"></i> LIVE HLS (${lag.toFixed(1)}s)</span>`;
+                  resTag.innerHTML = `<span style="color: #10b981; font-weight: 700; cursor: pointer;" onclick="jumpToLiveEdge()" title="Low-Latency HLS — klik untuk lompat ke detik terbaru"><i class="fas fa-circle mr-1" style="font-size: 0.6rem; vertical-align: middle;"></i> LIVE LL-HLS (${lag.toFixed(1)}s)${resDim}</span>`;
                 }
               }
-              if (lag > 4.5) {
-                video.currentTime = Math.max(0, bufEnd - 1.0);
+              if (lag > 2.3) {
+                video.playbackRate = 1.0;
+                video.currentTime = Math.max(0, bufEnd - 0.30);
+              } else if (lag > 1.3) {
+                video.playbackRate = 1.15;
+              } else if (video.playbackRate !== 1.0) {
+                video.playbackRate = 1.0;
               }
             } catch (e) {}
-          }, 1000);
+          }, 800);
         } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
           video.src = streamUrl;
           video.addEventListener('loadedmetadata', () => {
