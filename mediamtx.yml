@@ -24,7 +24,7 @@ authInternalUsers:
 hlsAlwaysRemux: true
 hlsAllowOrigins: ['*']
 hlsVariant: lowLatency
-hlsSegmentCount: 5
+hlsSegmentCount: 7
 hlsSegmentDuration: 1s
 hlsPartDuration: 250ms
 
