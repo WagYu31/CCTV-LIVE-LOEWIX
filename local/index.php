@@ -3581,8 +3581,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
     function getLocalWhepUrl(streamUrl) {
       if (!streamUrl) return null;
-      // Direct MediaMTX WebRTC (:8889) runs on local/LAN HTTP; public HTTPS (Cloudflare Tunnel) uses same-origin HLS
-      if (window.location.protocol === 'https:') return null;
+      // HTTPS domain (e.g. https://face.loewix.com) -> same-origin WHEP signaling proxy (0.2s WebRTC on office LAN, fast LL-HLS fallback on 4G!)
+      if (window.location.protocol === 'https:') {
+        const pm = streamUrl.match(/[?&]path=(cam_live_[A-Za-z0-9_-]+)\//i)
+          || streamUrl.match(/\/(cam_live_[A-Za-z0-9_-]+)\/index\.m3u8/i);
+        return pm ? `${window.location.origin}/api/whep_proxy.php?path=${pm[1]}` : null;
+      }
       const m = streamUrl.match(/^http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+):8888\/([^/?#]+)\/index\.m3u8/i);
       return m ? `http://${m[1]}:8889/${m[2]}/whep` : null;
     }
@@ -3597,13 +3601,15 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       let videoTrackReceived = false;
       const remoteStream = new MediaStream();
 
+      // Fast 3.2s ICE timeout on HTTPS so remote 4G viewers switch smoothly to LL-HLS while LAN viewers connect in ~250ms
+      const timeoutMs = (window.location.protocol === 'https:') ? 3200 : 6500;
       const failTimeout = setTimeout(() => {
         if (!videoTrackReceived && !settled) {
           settled = true;
           try { pc.close(); } catch (e) {}
           onFallbackOrDrop('timeout');
         }
-      }, 6500);
+      }, timeoutMs);
 
       pc.addTransceiver('video', { direction: 'recvonly' });
       pc.addTransceiver('audio', { direction: 'recvonly' });
@@ -4159,15 +4165,16 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const whepUrl = getLocalWhepUrl(streamUrl);
         video.muted = true;
 
-        if (!whepUrl) {
+        const startTileHls = () => {
+          if (myGen !== tilePreviewGen) return;
           if (streamUrl && typeof Hls !== 'undefined' && Hls.isSupported() && streamUrl.includes('.m3u8')) {
             const hls = new Hls({
               enableWorker: true,
-              lowLatencyMode: false,
-              liveSyncDurationCount: 2,
-              liveMaxLatencyDurationCount: 5,
-              maxBufferLength: 6,
-              backBufferLength: 3
+              lowLatencyMode: true,
+              liveSyncDurationCount: 1.4,
+              liveMaxLatencyDurationCount: 3,
+              maxBufferLength: 3,
+              backBufferLength: 1
             });
             tilePreviewHls.set(cam.id, hls);
             hls.loadSource(streamUrl);
@@ -4189,6 +4196,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               video.play().catch(() => {});
             };
           }
+        };
+
+        if (!whepUrl) {
+          startTileHls();
           return;
         }
 
@@ -4213,6 +4224,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           () => {
             if (myGen !== tilePreviewGen) return;
             tilePreviewPcs.delete(cam.id);
+            startTileHls();
           }
         ).then((pc) => {
           if (pc && myGen === tilePreviewGen) {
@@ -4366,13 +4378,14 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           const hls = new Hls({
             enableWorker: true,
             lowLatencyMode: true,
-            liveSyncDuration: 0.7,
-            liveMaxLatencyDuration: 1.9,
-            maxLiveSyncPlaybackRate: 1.35,
+            liveSyncDurationCount: 1.2,
+            liveMaxLatencyDurationCount: 2.5,
+            maxLiveSyncPlaybackRate: 1.5,
             liveDurationInfinity: true,
-            maxBufferLength: 3,
-            maxMaxBufferLength: 6,
-            backBufferLength: 1,
+            maxBufferLength: 2,
+            maxMaxBufferLength: 4,
+            backBufferLength: 0,
+            highBufferWatchdogPeriod: 1,
             manifestLoadingTimeOut: 15000,
             manifestLoadingMaxRetry: 8
           });
@@ -5547,13 +5560,14 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           aiHlsInstance = new Hls({
             enableWorker: true,
             lowLatencyMode: true,
-            liveSyncDuration: 0.65,
-            liveMaxLatencyDuration: 1.8,
-            maxLiveSyncPlaybackRate: 1.35,
+            liveSyncDurationCount: 1.2,
+            liveMaxLatencyDurationCount: 2.5,
+            maxLiveSyncPlaybackRate: 1.5,
             liveDurationInfinity: true,
-            maxBufferLength: 3,
-            maxMaxBufferLength: 6,
-            backBufferLength: 1,
+            maxBufferLength: 2,
+            maxMaxBufferLength: 4,
+            backBufferLength: 0,
+            highBufferWatchdogPeriod: 1,
             manifestLoadingTimeOut: 12000,
             manifestLoadingMaxRetry: 10,
             levelLoadingTimeOut: 12000,
@@ -5563,11 +5577,19 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           });
           aiHlsInstance.loadSource(streamUrl);
           aiHlsInstance.attachMedia(video);
+          let snappedInitialLive = false;
           aiHlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
             if (myStreamGen !== aiStreamGen) return;
             if (loader) loader.style.display = 'none';
             video.play().catch(e => console.log('Autoplay prevented:', e));
             startFaceAPIDetectionLoop();
+          });
+          aiHlsInstance.on(Hls.Events.FRAG_BUFFERED, () => {
+            if (snappedInitialLive || myStreamGen !== aiStreamGen || !aiHlsInstance || !video) return;
+            if (Number.isFinite(aiHlsInstance.liveSyncPosition) && aiHlsInstance.liveSyncPosition > 0 && video.currentTime < aiHlsInstance.liveSyncPosition - 0.8) {
+              video.currentTime = aiHlsInstance.liveSyncPosition;
+              snappedInitialLive = true;
+            }
           });
           aiHlsInstance.on(Hls.Events.ERROR, (event, data) => {
             if (data.fatal && myStreamGen === aiStreamGen) {
@@ -5593,7 +5615,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             if (myStreamGen !== aiStreamGen || !video || video.paused || video.ended || !video.buffered || video.buffered.length === 0) return;
             try {
               const bufEnd = video.buffered.end(video.buffered.length - 1);
-              const lag = Math.max(0, bufEnd - video.currentTime);
+              const bufLag = Math.max(0, bufEnd - video.currentTime);
+              const hlsTrueLag = (aiHlsInstance && Number.isFinite(aiHlsInstance.latency) && aiHlsInstance.latency >= 0) ? aiHlsInstance.latency : bufLag;
+              const lag = Math.max(bufLag, hlsTrueLag);
+              const liveTarget = (aiHlsInstance && Number.isFinite(aiHlsInstance.liveSyncPosition) && aiHlsInstance.liveSyncPosition > 0)
+                ? Math.max(aiHlsInstance.liveSyncPosition, bufEnd - 0.25)
+                : Math.max(0, bufEnd - 0.25);
               const resDim = (video.videoWidth > 0 && video.videoHeight > 0) ? ` · ${video.videoWidth}×${video.videoHeight}` : '';
               const hudCamLive = document.getElementById('ai-hud-cam-name');
               if (hudCamLive && resDim && currentAICamera) {
@@ -5602,17 +5629,17 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               }
               const resTag = document.getElementById('ai-feed-resolution');
               if (resTag) {
-                if (lag > 2.2) {
+                if (lag > 2.4) {
                   resTag.innerHTML = `<span style="color: #f59e0b; font-weight: 700; cursor: pointer;" onclick="jumpToLiveEdge()" title="Klik untuk sinkronkan ke detik sekarang"><i class="fas fa-sync fa-spin mr-1"></i> Sinkronisasi (${lag.toFixed(1)}s)${resDim}</span>`;
                 } else {
                   resTag.innerHTML = `<span style="color: #10b981; font-weight: 700; cursor: pointer;" onclick="jumpToLiveEdge()" title="Low-Latency HLS — klik untuk lompat ke detik terbaru"><i class="fas fa-circle mr-1" style="font-size: 0.6rem; vertical-align: middle;"></i> LIVE LL-HLS (${lag.toFixed(1)}s)${resDim}</span>`;
                 }
               }
-              if (lag > 2.3) {
+              if (lag > 2.4 || bufLag > 2.0) {
                 video.playbackRate = 1.0;
-                video.currentTime = Math.max(0, bufEnd - 0.30);
-              } else if (lag > 1.3) {
-                video.playbackRate = 1.15;
+                video.currentTime = Math.min(bufEnd - 0.15, liveTarget);
+              } else if (lag > 1.5) {
+                video.playbackRate = 1.18;
               } else if (video.playbackRate !== 1.0) {
                 video.playbackRate = 1.0;
               }
@@ -5657,16 +5684,32 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               aiWebRtcPc = pc;
               webrtcAttempts = 0;
               if (loader) loader.style.display = 'none';
-              const resTag = document.getElementById('ai-feed-resolution');
-              if (resTag) {
-                resTag.innerHTML = '<span style="color: #10b981; font-weight: 700;"><i class="fas fa-bolt mr-1"></i> LIVE WEBRTC (REALTIME)</span>';
-              }
+              const updateWebRtcHud = () => {
+                if (myStreamGen !== aiStreamGen) return;
+                const dim = (video.videoWidth > 0 && video.videoHeight > 0) ? ` · ${video.videoWidth}×${video.videoHeight}` : '';
+                const resTag = document.getElementById('ai-feed-resolution');
+                if (resTag) {
+                  resTag.innerHTML = `<span style="color: #10b981; font-weight: 700;"><i class="fas fa-bolt mr-1"></i> LIVE WEBRTC (REALTIME)${dim}</span>`;
+                }
+                const hudCamLive = document.getElementById('ai-hud-cam-name');
+                if (hudCamLive && dim && currentAICamera) {
+                  const qTag = activeStreamQuality === 'sd' ? 'SD' : (activeStreamQuality === 'hd' ? 'HD' : 'FHD');
+                  hudCamLive.textContent = `[CH ${chNum}] ${(currentAICamera.title || '').toUpperCase()} · ${qTag} (${video.videoWidth}×${video.videoHeight})`;
+                }
+              };
+              updateWebRtcHud();
+              setTimeout(updateWebRtcHud, 600);
               startFaceAPIDetectionLoop();
             },
             (reason) => {
               if (myStreamGen !== aiStreamGen) return;
               aiWebRtcPc = null;
               console.warn('[AI Camera WebRTC] Event:', reason, 'attempt:', webrtcAttempts);
+              // On public HTTPS (remote 4G/external), immediately drop into LL-HLS after 1 failed ICE attempt (~3.2s)
+              if (window.location.protocol === 'https:' && (reason === 'timeout' || reason === 'whep_error' || reason === 'unsupported')) {
+                startAiHlsFallback();
+                return;
+              }
               if (reason === 'disconnected' || reason === 'failed' || reason === 'closed') {
                 const resTag = document.getElementById('ai-feed-resolution');
                 if (resTag) {

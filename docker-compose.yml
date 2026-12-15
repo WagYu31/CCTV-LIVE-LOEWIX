@@ -33,7 +33,7 @@ services:
     environment:
       - TZ=Asia/Jakarta
       - MTX_RTSPADDRESS=:8555
-      - MTX_WEBRTCADDITIONALHOSTS=${LOEWIX_WEBRTC_HOST:-127.0.0.1}
+      - MTX_WEBRTCADDITIONALHOSTS=${LOEWIX_WEBRTC_HOST:-192.168.11.2,127.0.0.1}
     volumes:
       - ./mediamtx.yml:/mediamtx.yml
 

@@ -4,6 +4,7 @@ apiAddress: :9997
 webrtcAllowOrigins: ['*']
 webrtcLocalUDPAddress: :8189
 webrtcLocalTCPAddress: :8189
+webrtcAdditionalHosts: ['192.168.11.2', '127.0.0.1']
 
 authInternalUsers:
   - user: any
