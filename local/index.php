@@ -7036,6 +7036,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       ent._twPendingSide = null;
       ent._twConfirmFrames = 0;
       ent._twRejectFrames = 0;
+      ent._twLastConfirmStamp = 0;
+      ent._twLastRejectStamp = 0;
+      ent._twFloorNear = false;
       ent.isTouchingLine = false;
       ent.hasTouchedDuringCross = false;
       if (clearPrev) {
@@ -7080,20 +7083,22 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         _recentTripwireCrossings = _recentTripwireCrossings.filter(r => (now - r.time) <= 3800);
       }
 
-      // Zona pita tipis yang presisi sesuai garis visual di layar (bukan 68px yang memicu orang duduk!)
-      const bandHalf = Math.max(9, Math.min(14, canvasH * 0.018));
+      // Zona pita tipis persis di permukaan lantai (deteksi tepat di telapak kaki/sepatu, bukan dada/leher!)
+      const bandHalf = 6;
 
       for (const ent of activeHumanEntities) {
         // Abaikan kotak wajah standalone & track baru yang belum stabil (< 3 hit / < 250ms)
         if (ent.isDirectFaceBox) continue;
         if ((ent._seenHits || 0) < 3 || (now - (ent.createdAt || now)) < 250) continue;
 
-        // Titik jangkar bawah tubuh yang stabil (88% tinggi kotak, bebas jitter ujung bawah/kursi)
-        // + titik kepala/leher atas (ent.y + max 26px — kebal terhadap kotak yang memanjang/memendek di orang duduk!)
+        // Titik KONTAK LANTAI tepat di telapak kaki/sepatu (99% dasar kotak = dasar lantai!)
+        // + titik kepala/bahu atas (ent.y + max 26px) khusus untuk memastikan tubuh benar-benar berjalan,
+        //   bukan orang duduk di meja yang bawah kotaknya naik-turun.
         const anchorX = ent.x + ent.w * 0.5;
-        const anchorY = ent.y + ent.h * 0.88;
+        const anchorY = ent.y + ent.h * 0.99;
         const headX = ent.x + ent.w * 0.5;
         const headY = ent.y + Math.min(26, (ent.h || 120) * 0.14);
+        const boxAspect = (ent.h || 1) / Math.max(1, ent.w || 1);
 
         const signedDist = (anchorX - p1X) * nx + (anchorY - p1Y) * ny;
         const projT = ((anchorX - p1X) * lineDx + (anchorY - p1Y) * lineDy) / (lineLen * lineLen);
@@ -7115,12 +7120,13 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
         const trajIntersect = getLineSegmentIntersection(prevX, prevY, anchorX, anchorY, p1X, p1Y, p2X, p2Y);
 
-        // Ambang batas bersih di masing-masing sisi (histeresis rapat & presisi: ~18-28px)
-        const confirmDist = bandHalf + Math.max(8, Math.min(16, (ent.w || 70) * 0.14));
+        // Ambang batas presisi dasar lantai: 11px melewati garis = persis saat sepatu melangkah melewati garis lantai!
+        const confirmDist = bandHalf + 5; // 11px tepat di permukaan lantai
 
         // Jika orang berjalan MEMUTAR di luar ujung A atau B, reset status agar tidak salah hitung saat masuk sisi seberang!
         if (trajIntersect === null && (projT < -0.06 || projT > 1.06)) {
           resetEntityTripwireState(ent, false);
+          ent._twFloorNear = false;
           ent.prevFootX = anchorX;
           ent.prevFootY = anchorY;
           ent.prevSignedDist = signedDist;
@@ -7129,6 +7135,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
         const inSegmentSpan = (projT >= -0.03 && projT <= 1.03);
         const isTouchingBand = inSegmentSpan && Math.abs(signedDist) <= bandHalf;
+        ent._twFloorNear = inSegmentSpan && (Math.abs(signedDist) <= 85) && (boxAspect >= 1.15);
         const crossedCenterlineNow = (trajIntersect !== null)
           || (inSegmentSpan && ((prevSignedDist * signedDist <= 0 && prevSignedDist !== signedDist) || isTouchingBand));
 
@@ -7155,12 +7162,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           continue;
         }
 
-        // Tandai jika orang benar-benar melewati segmen A-B (bukan memutar lewat luar garis)
+        // Tandai jika sepatu/kaki benar-benar melewati segmen garis lantai A-B
         if (crossedCenterlineNow) {
           ent._twCrossedSegment = true;
           if (isTouchingBand) {
             ent.isTouchingLine = true;
-            ent.touchHoldUntil = now + 350;
+            ent.touchHoldUntil = now + 260;
           }
         } else if (now >= (ent.touchHoldUntil || 0)) {
           ent.isTouchingLine = false;
@@ -7180,12 +7187,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           continue;
         }
 
-        // KASUS B: Sedang berada di pita tengah (belum tuntas menyeberang) -> TIDAK DIHITUNG!
+        // KASUS B: Sepatu sedang tepat di atas pita lantai (belum tuntas melangkah) -> TIDAK DIHITUNG!
         if (!cleanSide) {
           ent._twConfirmFrames = 0;
           if (isTouchingBand) {
             ent.isTouchingLine = true;
-            ent.touchHoldUntil = now + 350;
+            ent.touchHoldUntil = now + 260;
           }
           ent.prevFootX = anchorX;
           ent.prevFootY = anchorY;
@@ -7193,7 +7200,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           continue;
         }
 
-        // KASUS C: Sudah mencapai sisi seberang (cleanSide !== ent.tripwireSide)
+        // KASUS C: Sepatu sudah tuntas melangkah ke sisi seberang (cleanSide !== ent.tripwireSide)
         const crossedDirection = (ent.tripwireSide === 'sideA' && cleanSide === 'sideB') ? 'in' : 'out';
         const dirSign = (cleanSide === 'sideB') ? 1 : -1;
         const origin = ent._twOriginAnchor;
@@ -7201,26 +7208,32 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const crossedSegmentOk = Boolean(ent._twCrossedSegment);
         const withinTimeOk = Boolean(origin) && ((now - origin.time) <= 6500);
         const anchorNormalDelta = origin ? (signedDist - origin.signedDist) * dirSign : 0;
-        const anchorMoveOk = anchorNormalDelta >= Math.max(24, confirmDist * 1.25);
+        const anchorMoveOk = anchorNormalDelta >= 16;
 
-        // Verifikasi perpindahan KEPALA/BAHU nyata (orang duduk yang bawah kotaknya memanjang/memendek punya head delta ~0 -> DITOLAK!)
+        // Verifikasi perpindahan tubuh nyata (orang duduk di meja dgn kotak pendek h/w < 1.18 butuh perpindahan lebih besar)
         const headDist = origin ? Math.hypot(headX - origin.headX, headY - origin.headY) : 0;
         const headNormalDelta = origin
           ? ((headX - origin.headX) * nx + (headY - origin.headY) * ny) * dirSign
           : 0;
-        const bodyMoveOk = (headDist >= 16) && (headNormalDelta >= 10);
+        const minHeadDist = (boxAspect < 1.18) ? 26 : 12;
+        const minHeadNormal = (boxAspect < 1.18) ? 18 : 8;
+        const bodyMoveOk = (headDist >= minHeadDist) && (headNormalDelta >= minHeadNormal);
 
         if (crossedSegmentOk && withinTimeOk && anchorMoveOk && bodyMoveOk) {
-          if (ent._twPendingSide === cleanSide) {
-            ent._twConfirmFrames = (ent._twConfirmFrames || 0) + 1;
-          } else {
+          const detStamp = ent.updatedAt || now;
+          if (ent._twPendingSide !== cleanSide) {
             ent._twPendingSide = cleanSide;
             ent._twConfirmFrames = 1;
+            ent._twLastConfirmStamp = detStamp;
+          } else if (!ent.updatedAt || detStamp !== ent._twLastConfirmStamp) {
+            ent._twConfirmFrames = (ent._twConfirmFrames || 0) + 1;
+            ent._twLastConfirmStamp = detStamp;
           }
           ent._twRejectFrames = 0;
+          ent._twLastRejectStamp = 0;
 
-          // Wajib bertahan minimal 3 frame berturut-turut di sisi seberang (anti-glitch 1 frame!)
-          if (ent._twConfirmFrames >= 3) {
+          // Konfirmasi cepat 2 frame deteksi nyata berturut-turut tepat saat sepatu melewati garis lantai (anti-glitch 1 frame!)
+          if (ent._twConfirmFrames >= 2) {
             const perEntCooldownOk = (now - (ent.lastCrossTime || 0)) > 3200;
             const entNameKey = (ent.isIdentified && ent.name) ? ent.name.toLowerCase() : '';
             const dupRadius = Math.max(68, (ent.w || 70) * 0.85);
@@ -7291,19 +7304,27 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             ent._twPendingSide = null;
             ent._twConfirmFrames = 0;
             ent._twRejectFrames = 0;
+            ent._twLastConfirmStamp = 0;
+            ent._twLastRejectStamp = 0;
             ent.isTouchingLine = false;
           }
         } else {
           // Orang duduk / goyang kotak tanpa perpindahan tubuh nyata -> JANGAN HITUNG!
-          // Jika bertahan lama (>= 12 frame) di sisi seberang, sinkronkan sisi secara diam-diam tanpa menambah hitungan.
+          // Jika bertahan lama (>= 12 frame deteksi) di sisi seberang, sinkronkan sisi secara diam-diam tanpa menambah hitungan.
+          const rejectStamp = ent.updatedAt || now;
           ent._twConfirmFrames = 0;
-          ent._twRejectFrames = (ent._twRejectFrames || 0) + 1;
+          ent._twLastConfirmStamp = 0;
+          if (!ent.updatedAt || rejectStamp !== ent._twLastRejectStamp) {
+            ent._twRejectFrames = (ent._twRejectFrames || 0) + 1;
+            ent._twLastRejectStamp = rejectStamp;
+          }
           if (ent._twRejectFrames >= 12) {
             ent.tripwireSide = cleanSide;
             ent._twOriginAnchor = { x: anchorX, y: anchorY, headX, headY, signedDist, time: now };
             ent._twCrossedSegment = false;
             ent._twPendingSide = null;
             ent._twRejectFrames = 0;
+            ent._twLastRejectStamp = 0;
           }
         }
 
@@ -7350,7 +7371,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       // 1. APPLE PRO PRECISION DETECTION ZONE (SUBTLE OPTICAL GRADIENT BAND)
       // Clean translucent spatial band — zero neon bloom, zero dashed clutter
       // =======================================================================
-      const bandHalfW = isInteractive ? 11 : 9;
+      const bandHalfW = isInteractive ? 9 : 6.5;
       const p1LeftX = p1X + nx * bandHalfW, p1LeftY = p1Y + ny * bandHalfW;
       const p2LeftX = p2X + nx * bandHalfW, p2LeftY = p2Y + ny * bandHalfW;
       const p2RightX = p2X - nx * bandHalfW, p2RightY = p2Y - ny * bandHalfW;
@@ -7441,36 +7462,54 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       ctx.restore();
 
       // =======================================================================
-      // 4. SUBTLE GROUND CONTACT INDICATOR WHEN PERSON TOUCHES LINE
+      // 4. GROUND-PLANE FOOT CONTACT DISCS (VISUAL PROOF: FLOOR/SHOE DETECTION ONLY)
       // =======================================================================
       for (const ent of activeHumanEntities) {
-        if (ent.isTouchingLine) {
-          const footX = ent.x + ent.w * 0.5;
-          const footY = ent.y + ent.h * 0.88;
-          const t = ((footX - p1X) * dx + (footY - p1Y) * dy) / (len * len);
-          const clampT = Math.max(0, Math.min(1, t));
-          const contactX = p1X + dx * clampT;
-          const contactY = p1Y + dy * clampT;
+        if (ent.isDirectFaceBox) continue;
+        if (!ent.isTouchingLine && !ent._twFloorNear) continue;
 
-          ctx.save();
+        const footX = ent.x + ent.w * 0.5;
+        const footY = ent.y + ent.h * 0.99;
+        const t = ((footX - p1X) * dx + (footY - p1Y) * dy) / (len * len);
+        const clampT = Math.max(0, Math.min(1, t));
+        const contactX = p1X + dx * clampT;
+        const contactY = p1Y + dy * clampT;
+
+        ctx.save();
+        // Flat elliptical floor disc right under the person's shoes on the tiles
+        ctx.beginPath();
+        ctx.ellipse(footX, footY, ent.isTouchingLine ? 14 : 10, ent.isTouchingLine ? 5.0 : 3.6, 0, 0, Math.PI * 2);
+        ctx.fillStyle = ent.isTouchingLine ? 'rgba(255, 159, 10, 0.30)' : 'rgba(10, 132, 255, 0.22)';
+        ctx.fill();
+        ctx.strokeStyle = ent.isTouchingLine ? 'rgba(255, 159, 10, 0.95)' : 'rgba(10, 132, 255, 0.78)';
+        ctx.lineWidth = ent.isTouchingLine ? 1.6 : 1.1;
+        ctx.stroke();
+
+        // Crisp center shoe-contact dot on the floor
+        ctx.beginPath();
+        ctx.arc(footX, footY, ent.isTouchingLine ? 3.2 : 2.3, 0, Math.PI * 2);
+        ctx.fillStyle = ent.isTouchingLine ? '#FF9F0A' : '#38BDF8';
+        ctx.fill();
+
+        if (ent.isTouchingLine) {
           ctx.beginPath();
-          ctx.ellipse(contactX, contactY, 16, 6.5, 0, 0, Math.PI * 2);
+          ctx.ellipse(contactX, contactY, 15, 5.5, 0, 0, Math.PI * 2);
           ctx.fillStyle = 'rgba(255, 159, 10, 0.22)';
           ctx.fill();
-          ctx.strokeStyle = 'rgba(255, 159, 10, 0.90)';
-          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = 'rgba(255, 159, 10, 0.92)';
+          ctx.lineWidth = 1.4;
           ctx.stroke();
 
           ctx.beginPath();
           ctx.moveTo(footX, footY);
           ctx.lineTo(contactX, contactY);
-          ctx.strokeStyle = 'rgba(255, 159, 10, 0.55)';
+          ctx.strokeStyle = 'rgba(255, 159, 10, 0.60)';
           ctx.lineWidth = 1.0;
           ctx.setLineDash([2, 3]);
           ctx.stroke();
           ctx.setLineDash([]);
-          ctx.restore();
         }
+        ctx.restore();
       }
 
       // =======================================================================
@@ -7646,6 +7685,15 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       ctx.save();
       const sfFont = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif';
       const r = isDragging ? 11 : (isHovered ? 10 : 8.5);
+
+      // Ground-plane perspective anchor ring resting flat on the floor tiles
+      ctx.beginPath();
+      ctx.ellipse(x, y + 1.5, r + 4.5, (r + 4.5) * 0.34, 0, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(isDragging ? '#FF9F0A' : color, isHovered || isDragging ? 0.24 : 0.14);
+      ctx.fill();
+      ctx.strokeStyle = hexToRgba(isDragging ? '#FF9F0A' : color, isHovered || isDragging ? 0.65 : 0.42);
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
 
       // Gentle Apple focus halo on hover/drag (zero neon glow or dashed radar!)
       if (isHovered || isDragging) {
@@ -10400,19 +10448,17 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             runCCTVBiometricFaceScan(video, canvas);
             runCCTVFullFrameFaceScan(video, canvas);
 
-            // Render perspective floor distance contours beneath people when Meteran is active
+            // Render perspective floor distance contours + floor tripwire strip BENEATH people so the line rests on the floor!
             drawRangefinderFloorGrid(ctx, canvas.width, canvas.height, video);
+            drawTripwireCountingLine(ctx, canvas.width, canvas.height);
 
             // Hard global invariant: ensure no two boxes on screen ever show the same person name simultaneously
             enforceUniqueActiveIdentities();
 
-            // Render all locked pedestrian surveillance reticles
+            // Render all locked pedestrian surveillance reticles ON TOP of the floor line
             for (const ent of activeHumanEntities) {
               drawSurveillancePedestrianReticle(ctx, ent.x, ent.y, ent.w, ent.h, ent);
             }
-
-            // Render Tripwire People Counting Line
-            drawTripwireCountingLine(ctx, canvas.width, canvas.height);
 
             // Render interactive Apple Measure tape, pins 1/2, DORI badges & live person distances
             drawCameraRangefinderOverlay(ctx, canvas.width, canvas.height, video);
