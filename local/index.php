@@ -3553,7 +3553,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         return;
       }
       if (currentAICamera && currentAICamera.id && currentAICamera.id !== 'webcam') {
-        startAIStreamForCamera(currentAICamera);
+        changeAICamera(currentAICamera.id);
       }
     }
     window.setAIStreamQuality = setAIStreamQuality;
@@ -5506,12 +5506,13 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
       if (typeof updateAICameraLists === 'function') updateAICameraLists();
 
+      const qBadge = activeStreamQuality === 'sd' ? 'SD 480p' : (activeStreamQuality === 'hd' ? 'HD 720p' : 'FHD 1080p');
       if (statusLabel) statusLabel.innerHTML = `<span style="color: #38bdf8;">${escapeHtml(currentAICamera.title)}</span>`;
       if (loader) {
         loader.style.display = 'flex';
         loader.innerHTML = `
           <div class="spinner"></div>
-          <div id="ai-loader-text">Menghubungkan Stream [CH ${chNum}] ${escapeHtml(currentAICamera.title || '')}...</div>
+          <div id="ai-loader-text">Menghubungkan Stream [CH ${chNum}] ${escapeHtml(currentAICamera.title || '')} (${qBadge})...</div>
         `;
       }
 
@@ -5594,6 +5595,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               const bufEnd = video.buffered.end(video.buffered.length - 1);
               const lag = Math.max(0, bufEnd - video.currentTime);
               const resDim = (video.videoWidth > 0 && video.videoHeight > 0) ? ` · ${video.videoWidth}×${video.videoHeight}` : '';
+              const hudCamLive = document.getElementById('ai-hud-cam-name');
+              if (hudCamLive && resDim && currentAICamera) {
+                const qTag = activeStreamQuality === 'sd' ? 'SD' : (activeStreamQuality === 'hd' ? 'HD' : 'FHD');
+                hudCamLive.textContent = `[CH ${chNum}] ${(currentAICamera.title || '').toUpperCase()} · ${qTag} (${video.videoWidth}×${video.videoHeight})`;
+              }
               const resTag = document.getElementById('ai-feed-resolution');
               if (resTag) {
                 if (lag > 2.2) {
