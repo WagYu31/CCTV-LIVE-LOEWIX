@@ -11488,45 +11488,40 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }
       savePersistentTaggedForCamera(currentAICamera ? currentAICamera.id : null);
 
-      closeModal('modalQuickTagPerson');
+      const prevImg = document.getElementById('quicktag-preview-img');
+      const photoB64 = prevImg ? (prevImg.src || '') : '';
+      const validPhotoB64 = (photoB64 && (photoB64.startsWith('data:image') || photoB64.includes('assets/uploads/'))) ? photoB64 : '';
 
-      // Update live persons bar immediately
-      updateActivePersonsBar();
-
-      // Show instant feedback banner
-      const activeLabel = targetEnt.label || ent.label;
-      showAIHUDBanner(`${activeLabel}`, category, 98.5);
-      appendRealtimeAILog(activeLabel, category, 98.5);
-
-      // Save to database if requested
+      // Save to database if requested — wait for confirmed server response BEFORE closing modal
+      // so the user never sees a fake temporary card that disappears on refresh!
       if (saveDb) {
-        // Optimistic UI updates so user sees immediate feedback without waiting for server response
+        const btnSave = document.getElementById('btn-save-quicktag');
+        if (btnSave && btnSave.dataset.saving === '1') return;
+        const origBtnHtml = btnSave ? btnSave.innerHTML : '';
+        if (btnSave) {
+          btnSave.dataset.saving = '1';
+          btnSave.disabled = true;
+          btnSave.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Menyimpan...';
+        }
+
         const existingCachedIdx = cachedAIFaces.findIndex(f => f.name.toLowerCase() === name.toLowerCase());
+        const tempId = 'face_tmp_' + Date.now();
         const optimisticFace = {
-          id: existingCachedIdx >= 0 ? cachedAIFaces[existingCachedIdx].id : ('face_' + Date.now()),
+          id: existingCachedIdx >= 0 ? cachedAIFaces[existingCachedIdx].id : tempId,
           name: name,
           category: category,
           role_title: roleTitle,
           role: roleTitle,
+          photo: validPhotoB64 || (existingCachedIdx >= 0 ? cachedAIFaces[existingCachedIdx].photo : ''),
           created_at: new Date().toISOString()
         };
+        const prevCachedSnapshot = existingCachedIdx >= 0 ? { ...cachedAIFaces[existingCachedIdx] } : null;
         if (existingCachedIdx >= 0) {
           cachedAIFaces[existingCachedIdx] = { ...cachedAIFaces[existingCachedIdx], ...optimisticFace };
         } else {
           cachedAIFaces.push(optimisticFace);
         }
-
-        const statFacesEl = document.getElementById('ai-stat-faces');
-        if (statFacesEl) statFacesEl.textContent = cachedAIFaces.length;
-        const facesBadge = document.getElementById('ai-faces-count-badge');
-        if (facesBadge) facesBadge.textContent = cachedAIFaces.length;
-
-        if (typeof renderAIFacesGrid === 'function') {
-          renderAIFacesGrid(cachedAIFaces);
-        }
-
-        const prevImg = document.getElementById('quicktag-preview-img');
-        const photoB64 = prevImg ? (prevImg.src || '') : '';
+        if (typeof renderAIFacesGrid === 'function') renderAIFacesGrid(cachedAIFaces);
 
         try {
           const formData = new FormData();
@@ -11537,33 +11532,57 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           if (promoteVisitorId) {
             formData.append('promote_visitor_id', promoteVisitorId);
           }
-          if (photoB64) {
-            formData.append('photo', photoB64);
-          }
-
-          // Compute 128D descriptor if faceapi ready and photo is valid
-          if (photoB64 && photoB64.startsWith('data:image') && faceAPIReady && faceapi.nets.faceRecognitionNet && faceapi.nets.faceRecognitionNet.isLoaded) {
-            try {
-              const img = new Image();
-              img.src = photoB64;
-              await new Promise(r => { img.onload = r; img.onerror = r; });
-              const det = await faceapi.detectSingleFace(img, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.25 })).withFaceLandmarks(true).withFaceDescriptor();
-              if (det && det.descriptor) {
-                formData.append('descriptor', JSON.stringify(Array.from(det.descriptor)));
-              }
-            } catch (eDesc) {}
+          if (validPhotoB64) {
+            formData.append('photo', validPhotoB64);
           }
 
           const res = await fetch('api.php', { method: 'POST', body: formData });
-          const result = await res.json();
-          if (result && result.success) {
-            await loadAIFaceData(false);
-            await buildFaceDescriptors(true);
-            console.log(`[AI Tag] ✅ Wajah ${name} tersimpan ke database & biometrik matcher!`);
+          let result = null;
+          try {
+            result = await res.json();
+          } catch (eJson) {
+            throw new Error(`Respon server tidak valid (HTTP ${res.status})`);
           }
+          if (!res.ok || !result || !result.success || result.db_saved === false) {
+            throw new Error((result && result.message) ? result.message : `Gagal menyimpan (HTTP ${res.status})`);
+          }
+
+          closeModal('modalQuickTagPerson');
+          updateActivePersonsBar();
+          const activeLabel = targetEnt.label || ent.label;
+          showAIHUDBanner(`${activeLabel} — Tersimpan`, category, 98.5);
+          appendRealtimeAILog(activeLabel, category, 98.5, validPhotoB64);
+          await loadAIFaceData(false);
+          if (typeof buildFaceDescriptors === 'function') {
+            buildFaceDescriptors(true).catch(() => {});
+          }
+          if (result.ai_synced === false) {
+            alert(result.message || `Wajah ${name} tersimpan di server, tapi AI masih menyinkronkan.`);
+          }
+          console.log(`[AI Tag] ✅ Wajah ${name} tersimpan permanen (ID #${result.face?.id || '?'})`);
         } catch (errSave) {
-          console.warn('[AI Tag] Gagal simpan ke database:', errSave);
+          // Roll back temporary optimistic card so UI never lies about a failed save
+          if (existingCachedIdx >= 0 && prevCachedSnapshot) {
+            cachedAIFaces[existingCachedIdx] = prevCachedSnapshot;
+          } else {
+            cachedAIFaces = cachedAIFaces.filter(f => f.id !== tempId);
+          }
+          if (typeof renderAIFacesGrid === 'function') renderAIFacesGrid(cachedAIFaces);
+          console.error('[AI Tag] Gagal simpan ke database:', errSave);
+          alert(`Gagal menyimpan wajah "${name}" ke server: ${errSave.message || 'Koneksi terputus'}`);
+        } finally {
+          if (btnSave) {
+            btnSave.dataset.saving = '0';
+            btnSave.disabled = false;
+            btnSave.innerHTML = origBtnHtml;
+          }
         }
+      } else {
+        closeModal('modalQuickTagPerson');
+        updateActivePersonsBar();
+        const activeLabel = targetEnt.label || ent.label;
+        showAIHUDBanner(`${activeLabel}`, category, 98.5);
+        appendRealtimeAILog(activeLabel, category, 98.5, validPhotoB64);
       }
     }
 

@@ -446,74 +446,89 @@ if ($action === 'get_ai_data') {
     exit;
 }
 
-// DEEPFACE INTEGRATION: Sync face photos to DeepFace ArcFace FAISS DB
-function syncFaceToDeepFaceDB($name, &$photoPath, $category = 'employee', $notes = '') {
+function saveFacePhotoToDisk($name, $photoPath) {
     $projectRoot = realpath(__DIR__ . '/..');
     $deepfaceDBDir = $projectRoot . '/assets/uploads/faces';
-
-    // Sanitize name for directory
     $safeName = preg_replace('/[^a-zA-Z0-9 _\-]/', '', trim($name));
-    if (empty($safeName)) return false;
+    if (empty($safeName) || empty($photoPath)) {
+        return ['path' => $photoPath, 'b64' => null, 'saved_to_disk' => false];
+    }
 
     $personDir = $deepfaceDBDir . '/' . $safeName;
     if (!is_dir($personDir)) {
         @mkdir($personDir, 0777, true);
+        @chmod($personDir, 0777);
     }
 
-    $b64Payload = null;
-
     if (str_starts_with($photoPath, 'data:image') || strpos($photoPath, 'data:image') === 0) {
-        $b64Payload = $photoPath;
-        $parts = explode(',', $photoPath);
+        $parts = explode(',', $photoPath, 2);
         if (count($parts) === 2) {
             $binary = base64_decode($parts[1]);
-            if ($binary !== false) {
+            if ($binary !== false && strlen($binary) > 32) {
                 $destFilename = 'face_' . date('Ymd_His') . '_' . rand(1000, 9999) . '.jpg';
                 $destPath = $personDir . '/' . $destFilename;
-                if (@file_put_contents($destPath, $binary)) {
-                    $photoPath = 'assets/uploads/faces/' . $safeName . '/' . $destFilename;
+                if (@file_put_contents($destPath, $binary) !== false) {
+                    @chmod($destPath, 0666);
+                    return [
+                        'path' => 'assets/uploads/faces/' . $safeName . '/' . $destFilename,
+                        'b64' => $photoPath,
+                        'saved_to_disk' => true
+                    ];
                 }
             }
         }
-    } else {
-        $absPhotoPath = $photoPath;
-        if (!file_exists($absPhotoPath)) {
-            $absPhotoPath = $projectRoot . '/' . ltrim($photoPath, '/');
-        }
-        if (file_exists($absPhotoPath)) {
-            $ext = pathinfo($absPhotoPath, PATHINFO_EXTENSION) ?: 'jpg';
-            $destFilename = 'face_' . date('Ymd_His') . '_' . rand(1000, 9999) . '.' . $ext;
-            $destPath = $personDir . '/' . $destFilename;
-            @copy($absPhotoPath, $destPath);
-            $content = @file_get_contents($absPhotoPath);
-            if ($content) {
-                $b64Payload = 'data:image/jpeg;base64,' . base64_encode($content);
-            }
-        }
+        return ['path' => $photoPath, 'b64' => $photoPath, 'saved_to_disk' => false];
     }
 
-    if ($b64Payload) {
-        $aiBaseUrl = rtrim(getenv('LOEWIX_AI_URL') ?: 'http://127.0.0.1:5050', '/');
-        $ch = curl_init("{$aiBaseUrl}/api/v1/faces/register");
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 5,
-            CURLOPT_CONNECTTIMEOUT => 2,
-            CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
-            CURLOPT_POSTFIELDS => json_encode([
-                'name' => $name,
-                'category' => $category,
-                'notes' => $notes,
-                'img_b64' => $b64Payload
-            ])
-        ]);
-        $res = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        @curl_close($ch);
-        return ($httpCode === 200);
+    $absPhotoPath = $photoPath;
+    if (!file_exists($absPhotoPath)) {
+        $absPhotoPath = $projectRoot . '/' . ltrim($photoPath, '/');
     }
+    if (file_exists($absPhotoPath)) {
+        $ext = pathinfo($absPhotoPath, PATHINFO_EXTENSION) ?: 'jpg';
+        $destFilename = 'face_' . date('Ymd_His') . '_' . rand(1000, 9999) . '.' . $ext;
+        $destPath = $personDir . '/' . $destFilename;
+        $copied = @copy($absPhotoPath, $destPath);
+        if ($copied) @chmod($destPath, 0666);
+        $content = @file_get_contents($absPhotoPath);
+        $b64 = $content ? ('data:image/jpeg;base64,' . base64_encode($content)) : null;
+        return ['path' => $photoPath, 'b64' => $b64, 'saved_to_disk' => (bool)$copied];
+    }
+    return ['path' => $photoPath, 'b64' => null, 'saved_to_disk' => false];
+}
 
+function pushFaceB64ToFastAPI($name, $b64Payload, $category = 'employee', $notes = '', $timeoutSec = 3) {
+    if (empty($b64Payload) || !function_exists('curl_init')) return false;
+    $aiBaseUrl = rtrim(getenv('LOEWIX_AI_URL') ?: 'http://127.0.0.1:5050', '/');
+    $ch = curl_init("{$aiBaseUrl}/api/v1/faces/register");
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => $timeoutSec,
+        CURLOPT_CONNECTTIMEOUT => 1,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+        CURLOPT_POSTFIELDS => json_encode([
+            'name' => $name,
+            'category' => $category,
+            'notes' => $notes,
+            'img_b64' => $b64Payload
+        ])
+    ]);
+    curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    @curl_close($ch);
+    return ($httpCode === 200);
+}
+
+// DEEPFACE INTEGRATION: Sync face photos to DeepFace ArcFace FAISS DB
+function syncFaceToDeepFaceDB($name, &$photoPath, $category = 'employee', $notes = '') {
+    $saved = saveFacePhotoToDisk($name, $photoPath);
+    if (!empty($saved['path'])) {
+        $photoPath = $saved['path'];
+    }
+    if (!empty($saved['b64'])) {
+        return pushFaceB64ToFastAPI($name, $saved['b64'], $category, $notes, 3);
+    }
     return false;
 }
 
@@ -864,20 +879,29 @@ if ($action === 'register_face' || $action === 'update_face') {
     }
     unset($existingFace);
 
-    $existingIds = array_column($db['ai_faces'], 'id');
-    $newId = count($existingIds) > 0 ? max($existingIds) + 1 : 1;
-
-    // Auto-sync new face photo (+ any extra side-pose photos) to DeepFace Dual FAISS DB before saving
+    // Save photo files to disk FIRST, then persist to loewix_db.json + encoding.json BEFORE calling FastAPI.
+    // Guarantees the registered face is NEVER lost if FastAPI is still booting/rebuilding FAISS or if the user refreshes!
+    $pendingFastApiB64 = [];
+    $photoSavedToDisk = false;
+    $storedPhoto = 'assets/image/avatar-default.png';
     if (!empty($photo) && $photo !== 'assets/image/avatar-default.png') {
-        syncFaceToDeepFaceDB($name, $photo, $category, $notes);
+        $savedMain = saveFacePhotoToDisk($name, $photo);
+        $storedPhoto = !empty($savedMain['path']) ? $savedMain['path'] : $photo;
+        $photoSavedToDisk = !empty($savedMain['saved_to_disk']);
+        if (!empty($savedMain['b64'])) $pendingFastApiB64[] = $savedMain['b64'];
     }
     foreach ($extraPhotosPayload as $epB64) {
-        $epCopy = $epB64;
-        syncFaceToDeepFaceDB($name, $epCopy, $category, $notes);
+        $savedExtra = saveFacePhotoToDisk($name, $epB64);
+        if (!empty($savedExtra['b64'])) $pendingFastApiB64[] = $savedExtra['b64'];
     }
 
-    // Always sync registered face to encoding.json so face is never lost across server sync cycles
-    syncEncodingJSON($name, $descriptor, $category, $roleTitle, $photo);
+    // Re-read latest DB immediately before writing to avoid lost-update race with concurrent patrol logs
+    $db = get_db_data();
+    if (!isset($db['ai_faces']) || !is_array($db['ai_faces'])) {
+        $db['ai_faces'] = [];
+    }
+    $existingIds = array_column($db['ai_faces'], 'id');
+    $newId = count($existingIds) > 0 ? max($existingIds) + 1 : 1;
 
     $newFace = [
         'id' => $newId,
@@ -885,7 +909,7 @@ if ($action === 'register_face' || $action === 'update_face') {
         'name' => $name,
         'category' => $category,
         'role_title' => $roleTitle,
-        'photo' => !empty($photo) ? $photo : 'assets/image/avatar-default.png',
+        'photo' => $storedPhoto,
         'descriptor' => $descriptor,
         'descriptors' => !empty($descriptors) ? $descriptors : ($descriptor ? [$descriptor] : []),
         'notes' => $notes,
@@ -893,15 +917,39 @@ if ($action === 'register_face' || $action === 'update_face') {
     ];
 
     $db['ai_faces'][] = $newFace;
+    $saveSuccess = save_db_data($db);
+    if (!$saveSuccess) {
+        echo json_encode([
+            'success' => false,
+            'db_saved' => false,
+            'message' => 'Gagal menulis data/loewix_db.json di server. Cek izin tulis folder data/.'
+        ]);
+        exit;
+    }
+
+    // Also mirror to encoding.json & promote anonymous VIS history
+    syncEncodingJSON($name, $descriptor, $category, $roleTitle, $storedPhoto);
     if ($promoteVisitorId !== '') {
         promoteVisitorHistoryInDb($db, $promoteVisitorId, $name, $category, $roleTitle);
+        save_db_data($db);
     }
-    $saveSuccess = save_db_data($db);
+
+    // Push embeddings to FastAPI (non-fatal if AI engine is still booting; DB is already safely persisted!)
+    $aiSynced = false;
+    foreach ($pendingFastApiB64 as $b64Item) {
+        if (pushFaceB64ToFastAPI($name, $b64Item, $category, $notes, 3)) {
+            $aiSynced = true;
+        }
+    }
 
     echo json_encode([
-        'success' => true, 
-        'db_saved' => $saveSuccess,
-        'message' => 'Data wajah berhasil didaftarkan & disinkronkan ke AI ArcFace!', 
+        'success' => true,
+        'db_saved' => true,
+        'photo_saved_to_disk' => $photoSavedToDisk,
+        'ai_synced' => $aiSynced,
+        'message' => $aiSynced
+            ? "Data wajah {$name} berhasil didaftarkan & disinkronkan ke AI!"
+            : "Data wajah {$name} tersimpan permanen di server (AI sedang menyinkronkan, klik Segarkan Data AI jika belum langsung terbaca).",
         'face' => $newFace
     ]);
     exit;
