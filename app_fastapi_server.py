@@ -54,6 +54,7 @@ from ai_engine.vector_db_faiss import (
 )
 from ai_engine.pipeline_small_face import pipeline, DEFAULT_MATCH_THRESHOLD
 from ai_engine.auto_visitor_registry import auto_visitor_registry
+from ai_engine.multi_cam_patrol import multi_cam_patrol
 
 # Configure Logging
 logging.basicConfig(
@@ -154,6 +155,7 @@ async def health_check():
         "faiss_backend": "FAISS (Hardware Accelerated)" if vector_db.use_faiss else "Vectorized NumPy",
         "registered_identities": len(get_all_identities()),
         "auto_visitors_count": len(auto_visitor_registry.list_visitors()),
+        "patrol_enabled": multi_cam_patrol.is_enabled(),
         "timestamp": datetime.now().isoformat()
     }
 
@@ -858,25 +860,21 @@ def api_heartbeat_auto_visitors(req: AutoVisitorHeartbeatRequest):
     return {"success": True, "touched": len(req.visitor_ids or [])}
 
 
-@app.post("/api/v1/faces/recognize-frame")
-def recognize_full_frame(req: CropRecognizeRequest):
+def _analyze_full_frame(
+    frame: np.ndarray,
+    location_id: str = "default",
+    auto_visitor: bool = False,
+    auto_visitor_cooldown_sec: int = 5,
+    auto_visitor_daily: bool = False,
+    continuous_visitor_ids: Optional[set] = None,
+    save_crops: bool = False
+) -> Dict[str, Any]:
     """
-    Direct Full-Frame YuNet Multi-Face Detection + Dual-Model Consensus Recognition.
-    Catches close-up, seated, or edge-cropped people (e.g. head+shoulders at bottom of CCTV)
-    that body detectors like COCO-SSD miss or merge with background people.
-    Returns normalized [0..1] face bounding boxes and identities.
+    Unified Full-Frame YOLOv8n + YuNet + Triple-Model Consensus + Auto-ID Visitor analyzer.
+    Shared by both /api/v1/faces/recognize-frame and the 24/7 Multi-Cam Server Patrol worker.
     """
-    b64_str = req.img or req.img_b64
-    if not b64_str:
-        raise HTTPException(status_code=400, detail="Image base64 ('img' or 'img_b64') is required.")
-
-    try:
-        frame = decode_image_input(b64_str)
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Invalid image: {e}")
-
     fh_img, fw_img = frame.shape[:2]
-    loc_id = req.location_id or "default"
+    loc_id = location_id or "default"
     target_vdb = get_vector_db(loc_id)
     target_fndb = get_facenet_vector_db(loc_id)
     target_sfdb = get_sface_vector_db(loc_id)
@@ -891,14 +889,17 @@ def recognize_full_frame(req: CropRecognizeRequest):
     # Hybrid YOLOv8n full-frame person localization (catches seated / hijab / occluded staff missed by browser COCO-SSD)
     yolo_persons = pipeline.detect_persons_normalized(frame, conf=0.24) if (fw_img >= 32 and fh_img >= 32) else []
 
-    if pipeline.yunet_detector is None or target_vdb.size() == 0 or fw_img < 32 or fh_img < 32:
+    if pipeline.yunet_detector is None or (target_vdb.size() == 0 and not auto_visitor) or fw_img < 32 or fh_img < 32:
         return {"success": True, "faces": results_out, "persons": yolo_persons, "frame_w": fw_img, "frame_h": fh_img}
 
-    # Upscale low-res sub-stream frames (e.g. 800x448 -> 1440x806) so YuNet detects distant small faces reliably
+    # Normalize resolution for YuNet: upscale sub-streams (<1440px) AND cap 5MP-6MP (>1680px) to 1600px for 4x speed
     det_frame = frame
     if fw_img < 1440:
         up_ratio = 1440.0 / float(fw_img)
         det_frame = cv2.resize(frame, (1440, max(64, int(round(fh_img * up_ratio)))), interpolation=cv2.INTER_CUBIC)
+    elif fw_img > 1680:
+        dn_ratio = 1600.0 / float(fw_img)
+        det_frame = cv2.resize(frame, (1600, max(64, int(round(fh_img * dn_ratio)))), interpolation=cv2.INTER_AREA)
     det_h, det_w = det_frame.shape[:2]
 
     with pipeline._yunet_lock:
@@ -916,6 +917,8 @@ def recognize_full_frame(req: CropRecognizeRequest):
         if conf >= 0.48 and fw >= 16 and fh >= 18:
             valid_faces.append((conf * fw * fh, f))
     valid_faces.sort(key=lambda item: item[0], reverse=True)
+
+    cont_set = continuous_visitor_ids or set()
 
     for _, f in valid_faces[:10]:
         fx, fy, fw, fh = map(int, f[:4])
@@ -979,12 +982,38 @@ def recognize_full_frame(req: CropRecognizeRequest):
                 "sface_img": aligned_sf if (aligned_sf is not None and aligned_sf.size > 0) else aligned_arc
             }
 
-        (
-            matched_name, category, confidence, similarity,
-            distance, margin, fn_sim, arc_sim, sf_sim
-        ) = _match_dual_consensus(face_info, target_vdb, target_fndb, target_sfdb)
+        matched_name, category, confidence, similarity, distance, margin, fn_sim, arc_sim, sf_sim = (
+            "STRANGER", "visitor", 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0
+        )
+        if target_vdb.size() > 0:
+            (
+                matched_name, category, confidence, similarity,
+                distance, margin, fn_sim, arc_sim, sf_sim
+            ) = _match_dual_consensus(face_info, target_vdb, target_fndb, target_sfdb)
 
-        results_out.append({
+        auto_visitor_info = None
+        if matched_name == "STRANGER" and auto_visitor:
+            try:
+                # Pass any matching continuous_visitor_id if patrol already saw them on this camera
+                cont_code = None
+                if cont_set:
+                    # Quick peek match: if registry matches a code in cont_set, treat as continuous track
+                    # AutoVisitorRegistry checks exact equality with current_visitor_code, so touch first
+                    auto_visitor_registry.touch_active_visitors(list(cont_set))
+                auto_visitor_info = auto_visitor_registry.match_or_enroll_unknown(
+                    face_info=face_info,
+                    pipeline_obj=pipeline,
+                    reg_sf_sim=float(sf_sim or 0.0),
+                    reg_arc_sim=float(arc_sim or 0.0),
+                    cooldown_sec=float(auto_visitor_cooldown_sec),
+                    daily_mode=bool(auto_visitor_daily),
+                    current_visitor_code=cont_code,
+                    crop_img=roi
+                )
+            except Exception as av_err:
+                logger.debug(f"Full-frame auto-visitor notice: {av_err}")
+
+        entry = {
             "identity": matched_name,
             "category": category,
             "confidence": confidence,
@@ -995,13 +1024,17 @@ def recognize_full_frame(req: CropRecognizeRequest):
             "arc_similarity": arc_sim,
             "margin": margin,
             "yunet_conf": round(conf, 3),
+            "auto_visitor": auto_visitor_info,
             "box_norm": {
                 "x": round(fx / det_w, 4),
                 "y": round(fy / det_h, 4),
                 "w": round(fw / det_w, 4),
                 "h": round(fh / det_h, 4)
             }
-        })
+        }
+        if save_crops:
+            entry["_crop_img"] = roi.copy()
+        results_out.append(entry)
 
     return {
         "success": True,
@@ -1010,6 +1043,55 @@ def recognize_full_frame(req: CropRecognizeRequest):
         "frame_w": fw_img,
         "frame_h": fh_img
     }
+
+
+@app.post("/api/v1/faces/recognize-frame")
+def recognize_full_frame(req: CropRecognizeRequest):
+    """
+    Direct Full-Frame YuNet Multi-Face Detection + Dual-Model Consensus Recognition.
+    Catches close-up, seated, or edge-cropped people (e.g. head+shoulders at bottom of CCTV)
+    that body detectors like COCO-SSD miss or merge with background people.
+    Returns normalized [0..1] face bounding boxes and identities.
+    """
+    b64_str = req.img or req.img_b64
+    if not b64_str:
+        raise HTTPException(status_code=400, detail="Image base64 ('img' or 'img_b64') is required.")
+
+    try:
+        frame = decode_image_input(b64_str)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Invalid image: {e}")
+
+    return _analyze_full_frame(frame=frame, location_id=req.location_id or "default", auto_visitor=False)
+
+
+class PatrolToggleRequest(BaseModel):
+    enabled: bool = True
+
+
+@app.get("/api/v1/patrol/status")
+def api_patrol_status(
+    wall: int = 0,
+    skip_camera_id: Optional[str] = None,
+    since_event_id: int = 0
+):
+    """
+    Live Multi-Cam AI Wall & 24/7 Server Patrol status snapshot.
+    Pass wall=1 when the Multi-Cam Wall grid is open to boost scan cadence to turbo.
+    Pass skip_camera_id=<id> when Single-Cam Focus mode is already scanning that channel.
+    """
+    if wall:
+        multi_cam_patrol.mark_wall_active(12.0)
+    if skip_camera_id:
+        multi_cam_patrol.mark_skip_camera(skip_camera_id, 12.0)
+    return multi_cam_patrol.get_status(since_event_id=since_event_id)
+
+
+@app.post("/api/v1/patrol/toggle")
+def api_patrol_toggle(req: PatrolToggleRequest):
+    """Enable or pause 24/7 Multi-Cam Server AI Patrol."""
+    multi_cam_patrol.set_enabled(req.enabled)
+    return {"success": True, "enabled": multi_cam_patrol.is_enabled()}
 
 
 @app.get("/api/v1/logs/detections")
@@ -1249,6 +1331,11 @@ async def startup_event():
     logger.info(f"   ArcFace 512-D : {vector_db.size()} vectors loaded")
     logger.info(f"   FaceNet 128-D : {facenet_vector_db.size()} vectors loaded")
     logger.info("=" * 65)
+
+    # Start 24/7 Multi-Cam Server AI Patrol across all registered cameras
+    multi_cam_patrol.configure(_analyze_full_frame, auto_visitor_registry)
+    if os.environ.get("LOEWIX_PATROL_AUTOSTART", "1") != "0":
+        multi_cam_patrol.start()
 
 
 if __name__ == "__main__":

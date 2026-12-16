@@ -23,6 +23,16 @@ if (!str_starts_with($endpoint, '/')) {
     $endpoint = '/' . $endpoint;
 }
 
+// Forward any extra GET query parameters (e.g. wall=1, skip_camera_id=5035, since_event_id=12)
+$extraParams = $_GET;
+unset($extraParams['endpoint']);
+if (!empty($extraParams)) {
+    $qs = http_build_query($extraParams);
+    if ($qs !== '') {
+        $endpoint .= (str_contains($endpoint, '?') ? '&' : '?') . $qs;
+    }
+}
+
 // Auto-discover active AI engine:
 // - Outside Docker (e.g. aaPanel PHP-84): hits 127.0.0.1:5050 directly with 0ms DNS overhead
 // - Inside Docker: tries configured LOEWIX_AI_URL -> ai:5050 -> host.docker.internal:5050 -> 127.0.0.1:5050

@@ -1,0 +1,609 @@
+#!/usr/bin/env python3
+"""
+Loewix CCTV AI Vision — 24/7 Multi-Camera Background Patrol Engine
+==================================================================
+Monitors ALL registered CCTV cameras continuously on the server (round-robin,
+CPU-friendly single inference worker + overlapped RTSP grabber), even when no
+browser is open or the operator is focused on a single channel.
+
+Key features:
+1. Smart Source Selection: prefers already-ready MediaMTX H.264 streams
+   (zero extra camera slots, ~0.35s grab) without waking idle runOnDemand
+   FFmpeg transcoders; falls back to direct LAN RTSP snapshot grab (~1.1s)
+   when idle.
+2. Full AI Stack per Camera: YOLOv8n person localization + YuNet multi-face
+   detection + Triple-Model Staff/VIP/Blacklist consensus + Anonymous Auto-ID
+   (VIS-001, VIS-002...) repeat-visitor tracking.
+3. Turbo vs Eco Cadence: boosts scan speed (~0.25s pause) whenever the browser
+   Multi-Cam AI Wall is open, and runs cool eco cadence (~1.0s pause) 24/7
+   when no browser is viewing.
+4. Zero Duplicate Work: skips whichever channel the operator is actively
+   scanning in Single-Cam Focus mode, while still patrolling all other channels
+   and streaming detections into the Real-Time Log & Visitor Analytics DB.
+"""
+
+import os
+import json
+import time
+import logging
+import threading
+import urllib.request
+import urllib.parse
+from pathlib import Path
+from datetime import datetime
+from typing import Dict, Any, List, Optional, Callable
+
+import cv2
+import numpy as np
+
+logger = logging.getLogger("loewix_patrol")
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+WEB_DB_PATH = PROJECT_ROOT / "data" / "loewix_db.json"
+SNAPSHOTS_DIR = PROJECT_ROOT / "assets" / "uploads" / "snapshots"
+
+
+def _set_ffmpeg_rtsp_env():
+    opts = os.environ.get("OPENCV_FFMPEG_CAPTURE_OPTIONS", "")
+    if "rtsp_transport" not in opts:
+        os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|stimeout;5000000"
+
+
+def _read_web_db_safe() -> Dict[str, Any]:
+    if not WEB_DB_PATH.exists():
+        return {}
+    try:
+        with open(WEB_DB_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except Exception as e:
+        logger.debug(f"Patrol web DB read notice: {e}")
+        return {}
+
+
+def _get_ready_mediamtx_paths() -> set:
+    """Query MediaMTX API (2ms) for currently-ready paths so we never wake idle transcoders."""
+    ready = set()
+    api_base = os.environ.get("LOEWIX_MEDIAMTX_API", "").strip().rstrip("/")
+    candidates = [api_base] if api_base else ["http://mediamtx:9997", "http://127.0.0.1:9997"]
+    for base in candidates:
+        if not base:
+            continue
+        try:
+            req = urllib.request.Request(f"{base}/v3/paths/list", headers={"Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=1.2) as resp:
+                if resp.status == 200:
+                    payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
+                    for item in (payload.get("items") or []):
+                        if item.get("ready") and item.get("name"):
+                            ready.add(str(item["name"]))
+                    return ready
+        except Exception:
+            continue
+    return ready
+
+
+def _resolve_mediamtx_rtsp_base() -> str:
+    env_rtsp = os.environ.get("LOEWIX_MEDIAMTX_RTSP", "").strip().rstrip("/")
+    if env_rtsp:
+        return env_rtsp
+    if os.environ.get("LOEWIX_MEDIAMTX_API", "").startswith("http://mediamtx"):
+        return "rtsp://mediamtx:8555"
+    return "rtsp://127.0.0.1:8555"
+
+
+def _grab_single_frame(rtsp_url: str) -> Optional[np.ndarray]:
+    """Grab one decoded BGR frame from an RTSP stream safely with timeout."""
+    if not rtsp_url:
+        return None
+    _set_ffmpeg_rtsp_env()
+    cap = None
+    try:
+        cap = cv2.VideoCapture(rtsp_url, cv2.CAP_FFMPEG)
+        if not cap.isOpened():
+            return None
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        frame = None
+        # Read up to 2 frames so first valid IDR frame is cleanly decoded
+        for _ in range(2):
+            ok, img = cap.read()
+            if ok and img is not None and img.size > 0:
+                frame = img
+                break
+        return frame
+    except Exception as e:
+        logger.debug(f"Frame grab error for {rtsp_url}: {e}")
+        return None
+    finally:
+        if cap is not None:
+            try:
+                cap.release()
+            except Exception:
+                pass
+
+
+def _save_patrol_crop(prefix: str, img: Optional[np.ndarray]) -> str:
+    if img is None or getattr(img, "size", 0) == 0:
+        return ""
+    try:
+        os.makedirs(SNAPSHOTS_DIR, exist_ok=True)
+        h, w = img.shape[:2]
+        scale = min(1.0, 240.0 / float(max(1, max(h, w))))
+        out = cv2.resize(img, (max(32, int(round(w * scale))), max(32, int(round(h * scale)))), interpolation=cv2.INTER_AREA) if scale < 0.99 else img
+        fname = f"patrol_{prefix}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.jpg"
+        cv2.imwrite(str(SNAPSHOTS_DIR / fname), out, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+        return f"assets/uploads/snapshots/{fname}"
+    except Exception:
+        return ""
+
+
+def _post_visitor_event_to_php(fields: Dict[str, Any]) -> bool:
+    """Persist detection into visitor_profiles + ai_logs via PHP ai_analytics.php."""
+    env_web = os.environ.get("LOEWIX_WEB_URL", "").strip().rstrip("/")
+    candidates = [env_web] if env_web else ["http://web", "http://127.0.0.1:8098", "http://127.0.0.1:8088"]
+    encoded = urllib.parse.urlencode({k: str(v) for k, v in fields.items() if v is not None}).encode("utf-8")
+    for base in candidates:
+        if not base:
+            continue
+        url = f"{base}/api/ai_analytics.php?action=log_visitor_event"
+        try:
+            req = urllib.request.Request(
+                url,
+                data=encoded,
+                headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
+                method="POST"
+            )
+            with urllib.request.urlopen(req, timeout=3.0) as resp:
+                if resp.status == 200:
+                    return True
+        except Exception:
+            continue
+    return False
+
+
+def _match_face_to_person(face_box: Dict[str, float], persons: List[Dict[str, Any]]) -> Optional[int]:
+    """Attach a normalized face detection to its owning normalized person body box."""
+    fx, fy, fw, fh = face_box["x"], face_box["y"], face_box["w"], face_box["h"]
+    fcx = fx + fw * 0.5
+    fcy = fy + fh * 0.5
+    best_idx = None
+    best_dist = 999.0
+    for idx, p in enumerate(persons):
+        pb = p["box_norm"]
+        px, py, pw, ph = pb["x"], pb["y"], pb["w"], pb["h"]
+        in_x = (fcx >= px - fw * 0.35) and (fcx <= px + pw + fw * 0.35)
+        in_y = (fcy >= py - fh * 0.35) and (fcy <= py + ph * 0.60)
+        if in_x and in_y:
+            hcx = px + pw * 0.5
+            hcy = py + min(ph * 0.22, fh * 0.9)
+            d = float(np.hypot(fcx - hcx, fcy - hcy))
+            if d < best_dist:
+                best_dist = d
+                best_idx = idx
+    return best_idx
+
+
+class MultiCamPatrolWorker:
+    """Background 24/7 AI patrol across all registered cameras."""
+
+    def __init__(self):
+        self._lock = threading.RLock()
+        self._thread: Optional[threading.Thread] = None
+        self._stop_evt = threading.Event()
+        self._enabled = True
+        self._turbo_until = 0.0
+        self._skip_cam_until: Dict[str, float] = {}
+        self._camera_states: Dict[str, Dict[str, Any]] = {}
+        self._recent_events: List[Dict[str, Any]] = []
+        self._event_seq = 0
+        self._last_logged_staff: Dict[str, float] = {}     # "camId:name" -> ts
+        self._cam_active_vis: Dict[str, Dict[str, float]] = {}  # camId -> {vis_code: last_seen_ts}
+        self._analyze_frame_fn: Optional[Callable] = None
+        self._auto_visitor_registry = None
+        self._total_cycles = 0
+        self._active_scanning_cam: Optional[str] = None
+
+    def configure(self, analyze_frame_fn: Callable, auto_visitor_registry_obj):
+        self._analyze_frame_fn = analyze_frame_fn
+        self._auto_visitor_registry = auto_visitor_registry_obj
+
+    def start(self):
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop_evt.clear()
+        self._thread = threading.Thread(target=self._run_loop, name="LoewixMultiCamPatrol", daemon=True)
+        self._thread.start()
+        logger.info("🛰️ 24/7 Multi-Cam Server AI Patrol started.")
+
+    def stop(self):
+        self._stop_evt.set()
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+
+    def set_enabled(self, enabled: bool):
+        with self._lock:
+            self._enabled = bool(enabled)
+        logger.info(f"🛰️ Multi-Cam Server Patrol set to {'ENABLED' if enabled else 'PAUSED'}")
+
+    def is_enabled(self) -> bool:
+        with self._lock:
+            return self._enabled
+
+    def mark_wall_active(self, ttl_sec: float = 10.0):
+        """Boost scan cadence to turbo while the Multi-Cam AI Wall is open in a browser."""
+        with self._lock:
+            self._turbo_until = max(self._turbo_until, time.time() + ttl_sec)
+
+    def mark_skip_camera(self, camera_id: Optional[str], ttl_sec: float = 10.0):
+        """Avoid duplicating work on the camera currently being scanned live in Single-Cam mode."""
+        if not camera_id:
+            return
+        with self._lock:
+            self._skip_cam_until[str(camera_id)] = time.time() + ttl_sec
+
+    def _is_camera_skipped(self, camera_id: str, now: float) -> bool:
+        with self._lock:
+            until = self._skip_cam_until.get(str(camera_id), 0.0)
+            return now < until
+
+    def _get_cameras_and_settings(self):
+        db = _read_web_db_safe()
+        cams = db.get("cameras") or []
+        settings = db.get("ai_settings") or {}
+        auto_vis_enabled = bool(settings.get("auto_visitor_enabled", True))
+        cooldown_sec = max(1, int(settings.get("auto_visitor_cooldown_sec", 5) or 5))
+        daily_mode = cooldown_sec >= 86400
+        return cams, auto_vis_enabled, cooldown_sec, daily_mode
+
+    def scan_single_camera(
+        self,
+        cam: Dict[str, Any],
+        ready_paths: set,
+        auto_vis_enabled: bool,
+        cooldown_sec: int,
+        daily_mode: bool,
+        frame_override: Optional[np.ndarray] = None
+    ) -> Dict[str, Any]:
+        """Grab & analyze one camera frame, update live state, and log events."""
+        cam_id = str(cam.get("id", ""))
+        title = str(cam.get("title") or f"Camera {cam_id}")
+        city = str(cam.get("city") or "")
+        stream_path = str(cam.get("streamPath") or f"cam_live_{cam_id}")
+        rtsp_url = str(cam.get("rtsp_url") or "")
+
+        t0 = time.time()
+        with self._lock:
+            self._active_scanning_cam = cam_id
+
+        frame = frame_override
+        source_used = "override"
+        if frame is None:
+            # Prefer already-ready MediaMTX H.264 stream (never wakes idle runOnDemand transcoders!)
+            if stream_path in ready_paths:
+                mtx_url = f"{_resolve_mediamtx_rtsp_base()}/{stream_path}"
+                frame = _grab_single_frame(mtx_url)
+                source_used = "mediamtx"
+            if frame is None and rtsp_url:
+                frame = _grab_single_frame(rtsp_url)
+                source_used = "rtsp_direct"
+
+        now = time.time()
+        if frame is None:
+            state = {
+                "camera_id": cam_id,
+                "title": title,
+                "city": city,
+                "streamPath": stream_path,
+                "status": "offline",
+                "source": source_used,
+                "last_scan_ts": now,
+                "last_scan_iso": datetime.fromtimestamp(now).strftime("%H:%M:%S"),
+                "scan_ms": int((now - t0) * 1000),
+                "persons_count": 0,
+                "persons": [],
+                "faces": [],
+                "recognized": []
+            }
+            with self._lock:
+                self._camera_states[cam_id] = state
+                self._active_scanning_cam = None
+            return state
+
+        # Determine which VIS-xxx codes were continuously visible on this camera in recent cycles
+        with self._lock:
+            prev_vis_map = dict(self._cam_active_vis.get(cam_id, {}))
+        # A visitor seen on this camera within the last 18s (2-3 patrol rounds) counts as continuous presence
+        active_vis_for_cam = {code for code, ts in prev_vis_map.items() if (now - ts) <= 18.0}
+
+        if self._analyze_frame_fn is None:
+            with self._lock:
+                self._active_scanning_cam = None
+            return {}
+
+        analysis = self._analyze_frame_fn(
+            frame=frame,
+            location_id="default",
+            auto_visitor=auto_vis_enabled,
+            auto_visitor_cooldown_sec=cooldown_sec,
+            auto_visitor_daily=daily_mode,
+            continuous_visitor_ids=active_vis_for_cam,
+            save_crops=True
+        )
+
+        faces_raw = analysis.get("faces") or []
+        persons_raw = analysis.get("persons") or []
+
+        # Fuse face identities onto YOLOv8n body boxes for crisp Huawei IVS tile rendering
+        persons_out = []
+        for p in persons_raw:
+            persons_out.append({
+                "box_norm": p["box_norm"],
+                "score": round(float(p.get("score", 0.5)), 3),
+                "identity": "",
+                "category": "guest",
+                "confidence": round(float(p.get("score", 0.5)) * 100.0, 1),
+                "auto_visitor_id": "",
+                "visit_count": 0
+            })
+
+        seen_vis_this_frame: Dict[str, float] = {}
+        recognized_summary = []
+        claimed_names = set()
+        claimed_vis = set()
+
+        for f in faces_raw:
+            ident = str(f.get("identity") or "STRANGER")
+            cat = str(f.get("category") or "visitor")
+            conf = float(f.get("confidence") or 0.0)
+            av = f.get("auto_visitor")
+            box_norm = f.get("box_norm")
+
+            p_idx = _match_face_to_person(box_norm, persons_out) if (box_norm and persons_out) else None
+
+            if ident != "STRANGER":
+                name_key = ident.lower()
+                if name_key in claimed_names:
+                    continue
+                claimed_names.add(name_key)
+                if p_idx is not None:
+                    persons_out[p_idx]["identity"] = ident
+                    persons_out[p_idx]["category"] = cat
+                    persons_out[p_idx]["confidence"] = round(conf, 1)
+                else:
+                    # Fallback direct head box when body occluded
+                    persons_out.append({
+                        "box_norm": box_norm,
+                        "score": 0.9,
+                        "identity": ident,
+                        "category": cat,
+                        "confidence": round(conf, 1),
+                        "auto_visitor_id": "",
+                        "visit_count": 0
+                    })
+                recognized_summary.append({"name": ident, "category": cat, "confidence": round(conf, 1), "is_auto_visitor": False, "visit_count": 0})
+                self._record_patrol_detection(
+                    cam_id=cam_id, cam_title=title, label=ident, category=cat,
+                    confidence=conf, is_auto_visitor=False, visit_count=0, today_visits=0,
+                    is_new_visit=False, snapshot_path=f.get("_snapshot_path", ""),
+                    crop_img=f.get("_crop_img"), now=now
+                )
+            elif av and av.get("visitor_code"):
+                vcode = str(av["visitor_code"]).upper()
+                if vcode in claimed_vis:
+                    continue
+                claimed_vis.add(vcode)
+                vcount = int(av.get("visit_count", 1))
+                vtoday = int(av.get("today_visits", 1))
+                seen_vis_this_frame[vcode] = now
+                if p_idx is not None:
+                    persons_out[p_idx]["auto_visitor_id"] = vcode
+                    persons_out[p_idx]["visit_count"] = vcount
+                    persons_out[p_idx]["category"] = "stranger"
+                else:
+                    persons_out.append({
+                        "box_norm": box_norm,
+                        "score": 0.85,
+                        "identity": "",
+                        "category": "stranger",
+                        "confidence": 96.0,
+                        "auto_visitor_id": vcode,
+                        "visit_count": vcount
+                    })
+                recognized_summary.append({"name": vcode, "category": "stranger", "confidence": 96.0, "is_auto_visitor": True, "visit_count": vcount})
+                if av.get("is_new_visitor") or av.get("is_new_visit"):
+                    self._record_patrol_detection(
+                        cam_id=cam_id, cam_title=title, label=vcode, category="stranger",
+                        confidence=96.0, is_auto_visitor=True, visit_count=vcount, today_visits=vtoday,
+                        is_new_visit=True, snapshot_path=av.get("snapshot_path", ""),
+                        crop_img=None, now=now
+                    )
+
+        # Refresh active VIS-xxx presence map for this camera
+        with self._lock:
+            self._cam_active_vis[cam_id] = seen_vis_this_frame
+            if seen_vis_this_frame and self._auto_visitor_registry is not None:
+                self._auto_visitor_registry.touch_active_visitors(list(seen_vis_this_frame.keys()), now_ts=now)
+
+        # Strip raw numpy crops from public faces list
+        public_faces = []
+        for f in faces_raw:
+            pf = {k: v for k, v in f.items() if not k.startswith("_")}
+            public_faces.append(pf)
+
+        scan_ms = int((time.time() - t0) * 1000)
+        state = {
+            "camera_id": cam_id,
+            "title": title,
+            "city": city,
+            "streamPath": stream_path,
+            "status": "online",
+            "source": source_used,
+            "last_scan_ts": time.time(),
+            "last_scan_iso": datetime.now().strftime("%H:%M:%S"),
+            "scan_ms": scan_ms,
+            "frame_w": int(analysis.get("frame_w", frame.shape[1])),
+            "frame_h": int(analysis.get("frame_h", frame.shape[0])),
+            "persons_count": len(persons_out),
+            "persons": persons_out,
+            "faces": public_faces,
+            "recognized": recognized_summary
+        }
+        with self._lock:
+            self._camera_states[cam_id] = state
+            self._active_scanning_cam = None
+        return state
+
+    def _record_patrol_detection(
+        self,
+        cam_id: str,
+        cam_title: str,
+        label: str,
+        category: str,
+        confidence: float,
+        is_auto_visitor: bool,
+        visit_count: int,
+        today_visits: int,
+        is_new_visit: bool,
+        snapshot_path: str,
+        crop_img: Optional[np.ndarray],
+        now: float
+    ):
+        # Debounce registered staff per camera (30s) so logs stay crisp & meaningful
+        if not is_auto_visitor:
+            key = f"{cam_id}:{label.lower()}"
+            last_t = self._last_logged_staff.get(key, 0.0)
+            if (now - last_t) < 30.0:
+                return
+            self._last_logged_staff[key] = now
+
+        snap = snapshot_path
+        if not snap and crop_img is not None:
+            snap = _save_patrol_crop(f"{cam_id}_{label[:12]}", crop_img)
+
+        with self._lock:
+            self._event_seq += 1
+            ev = {
+                "event_id": self._event_seq,
+                "timestamp": now,
+                "time_str": datetime.fromtimestamp(now).strftime("%H:%M:%S"),
+                "camera_id": cam_id,
+                "camera_title": cam_title,
+                "label": label,
+                "category": category,
+                "confidence": round(float(confidence), 1),
+                "is_auto_visitor": is_auto_visitor,
+                "visit_count": visit_count,
+                "snapshot": snap
+            }
+            self._recent_events.insert(0, ev)
+            if len(self._recent_events) > 80:
+                self._recent_events = self._recent_events[:80]
+
+        # Persist asynchronously to PHP Visitor Analytics DB (works 24/7 even with browser closed!)
+        payload = {
+            "label": label,
+            "category": "stranger" if is_auto_visitor else category,
+            "camera_id": cam_id,
+            "camera_title": cam_title,
+            "direction": "melintas",
+            "confidence": round(float(confidence), 1),
+            "person_id": label if is_auto_visitor else "",
+            "snapshot": snap
+        }
+        if is_auto_visitor:
+            payload["auto_visitor_id"] = label
+            payload["authoritative_visits"] = max(1, visit_count)
+            payload["authoritative_today_visits"] = max(1, today_visits)
+
+        threading.Thread(target=_post_visitor_event_to_php, args=(payload,), daemon=True).start()
+
+    def get_status(self, since_event_id: int = 0) -> Dict[str, Any]:
+        now = time.time()
+        with self._lock:
+            is_turbo = now < self._turbo_until
+            cams_out = {}
+            online_cnt = 0
+            total_persons = 0
+            for cid, st in self._camera_states.items():
+                age = round(max(0.0, now - float(st.get("last_scan_ts", now))), 1)
+                copy_st = dict(st)
+                copy_st["age_sec"] = age
+                copy_st["is_scanning_now"] = (self._active_scanning_cam == cid)
+                cams_out[cid] = copy_st
+                if st.get("status") == "online" and age < 45.0:
+                    online_cnt += 1
+                    total_persons += int(st.get("persons_count", 0))
+            new_events = [e for e in self._recent_events if e["event_id"] > since_event_id][:25]
+            return {
+                "success": True,
+                "enabled": self._enabled,
+                "mode": "turbo" if is_turbo else "eco_24_7",
+                "total_cycles": self._total_cycles,
+                "online_cameras": online_cnt,
+                "tracked_cameras": len(cams_out),
+                "total_persons_detected": total_persons,
+                "active_scanning_camera": self._active_scanning_cam,
+                "latest_event_id": self._event_seq,
+                "cameras": cams_out,
+                "events": new_events
+            }
+
+    def _run_loop(self):
+        # Short boot delay so FAISS & models finish warming up cleanly first
+        time.sleep(2.5)
+        while not self._stop_evt.is_set():
+            try:
+                if not self.is_enabled():
+                    time.sleep(1.0)
+                    continue
+
+                cams, auto_vis_enabled, cooldown_sec, daily_mode = self._get_cameras_and_settings()
+                if not cams:
+                    time.sleep(3.0)
+                    continue
+
+                ready_paths = _get_ready_mediamtx_paths()
+                scanned_any = False
+
+                for cam in cams:
+                    if self._stop_evt.is_set() or not self.is_enabled():
+                        break
+                    cam_id = str(cam.get("id", ""))
+                    if not cam_id:
+                        continue
+                    now = time.time()
+                    if self._is_camera_skipped(cam_id, now):
+                        continue
+
+                    try:
+                        self.scan_single_camera(
+                            cam=cam,
+                            ready_paths=ready_paths,
+                            auto_vis_enabled=auto_vis_enabled,
+                            cooldown_sec=cooldown_sec,
+                            daily_mode=daily_mode
+                        )
+                        scanned_any = True
+                    except Exception as cam_err:
+                        logger.warning(f"Patrol scan notice [CH {cam_id}]: {cam_err}")
+
+                    # Yield cleanly between cameras so live WebRTC recognition never waits!
+                    with self._lock:
+                        is_turbo = time.time() < self._turbo_until
+                    pause = 0.22 if is_turbo else 0.85
+                    if self._stop_evt.wait(pause):
+                        break
+
+                with self._lock:
+                    self._total_cycles += 1
+                    is_turbo = time.time() < self._turbo_until
+                if not scanned_any:
+                    self._stop_evt.wait(1.0)
+                elif not is_turbo:
+                    self._stop_evt.wait(0.6)
+            except Exception as loop_err:
+                logger.warning(f"Patrol loop notice: {loop_err}")
+                self._stop_evt.wait(2.0)
+
+
+multi_cam_patrol = MultiCamPatrolWorker()

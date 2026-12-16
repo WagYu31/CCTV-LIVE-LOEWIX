@@ -51,6 +51,9 @@ services:
       - LOEWIX_DB_PATH=/app/data/loewix_ai.db
       - LOEWIX_FAISS_PATH=/app/assets/uploads/faces/faiss_arcface.index
       - LOEWIX_MATCH_THRESHOLD=0.42
+      - LOEWIX_MEDIAMTX_API=http://mediamtx:9997
+      - LOEWIX_MEDIAMTX_RTSP=rtsp://mediamtx:8555
+      - LOEWIX_WEB_URL=http://web
     volumes:
       - ./data:/app/data
       - ./assets/uploads/faces:/app/assets/uploads/faces

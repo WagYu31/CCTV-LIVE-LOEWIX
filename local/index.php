@@ -1615,6 +1615,156 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       pointer-events: none;
     }
 
+    /* Multi-Cam AI Wall Grid (Huawei IVS Multi-Channel Surveillance View) */
+    .ai-multicam-wall {
+      display: grid;
+      gap: 0.65rem;
+      width: 100%;
+    }
+    .ai-multicam-wall.cols-2 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .ai-multicam-wall.cols-3 {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    @media (max-width: 1180px) {
+      .ai-multicam-wall.cols-3 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+    @media (max-width: 680px) {
+      .ai-multicam-wall.cols-2,
+      .ai-multicam-wall.cols-3 {
+        grid-template-columns: 1fr;
+      }
+    }
+    .ai-wall-tile {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #06080b;
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      border: 1px solid var(--border-strong);
+      cursor: pointer;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .ai-wall-tile:hover {
+      border-color: rgba(47, 124, 246, 0.72);
+    }
+    .ai-wall-tile.is-scanning {
+      border-color: rgba(20, 184, 166, 0.78);
+      box-shadow: inset 0 0 0 1px rgba(20, 184, 166, 0.35);
+    }
+    .ai-wall-tile video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #000;
+      display: block;
+    }
+    .ai-wall-tile canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 3;
+    }
+    .ai-wall-tile-head {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      right: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.35rem;
+      z-index: 5;
+      pointer-events: none;
+    }
+    .ai-wall-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      background: rgba(8, 10, 13, 0.84);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 3px;
+      padding: 0.14rem 0.42rem;
+      font-family: var(--font-mono);
+      font-size: 0.64rem;
+      font-weight: 600;
+      color: var(--text-main);
+      max-width: 65%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .ai-wall-focus-btn {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      background: rgba(15, 20, 28, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 3px;
+      padding: 0.14rem 0.42rem;
+      font-family: var(--font-mono);
+      font-size: 0.62rem;
+      font-weight: 600;
+      color: #E2E8F0;
+      cursor: pointer;
+    }
+    .ai-wall-focus-btn:hover {
+      background: #D4000F;
+      border-color: #D4000F;
+      color: #FFFFFF;
+    }
+    .ai-wall-tile-foot {
+      position: absolute;
+      bottom: 6px;
+      left: 6px;
+      right: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.35rem;
+      z-index: 5;
+      pointer-events: none;
+    }
+    .ai-wall-names {
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+      flex-wrap: wrap;
+      max-width: 74%;
+    }
+    .ai-wall-name-chip {
+      background: rgba(10, 12, 16, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-left: 2.5px solid #2F7CF6;
+      border-radius: 2px;
+      padding: 0.1rem 0.36rem;
+      font-family: var(--font-mono);
+      font-size: 0.62rem;
+      font-weight: 600;
+      color: #F3F5F8;
+    }
+    .ai-wall-name-chip.vip { border-left-color: #E09600; color: #F7CA5C; }
+    .ai-wall-name-chip.blacklist { border-left-color: #E53935; color: #FCA5A5; }
+    .ai-wall-name-chip.repeat { border-left-color: #14B8A6; color: #5EEAD4; }
+    .ai-wall-name-chip.auto { border-left-color: #38BDF8; color: #7DD3FC; }
+    .ai-wall-meta {
+      background: rgba(8, 10, 13, 0.80);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 3px;
+      padding: 0.1rem 0.36rem;
+      font-family: var(--font-mono);
+      font-size: 0.60rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
     .ai-screen-hud-tl,
     .ai-screen-hud-tr {
       position: absolute;
@@ -2468,6 +2618,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               <button id="btn-toggle-autovisitor" class="ai-btn-pill active" onclick="toggleAutoVisitorMode()" title="Auto-ID Pengunjung Tak Dikenal (VIS-001...) &amp; Hitung Frekuensi Kedatangan" aria-pressed="true">
                 <i class="fas fa-fingerprint"></i> <span id="autovisitor-btn-label">Auto-ID Tamu: ON</span>
               </button>
+              <button id="btn-toggle-server-patrol" class="ai-btn-pill active" onclick="toggleServerPatrol()" title="Patrol AI 24/7 di server: otomatis memantau semua kamera di belakang layar walau hanya buka 1 channel / browser ditutup" aria-pressed="true">
+                <i class="fas fa-satellite-dish"></i> <span id="server-patrol-btn-label">Patrol 24/7: AKTIF</span>
+              </button>
               <button id="btn-toggle-clothing-color" class="ai-btn-pill" onclick="toggleClothingColorDetection()" title="Aktifkan / Matikan Deteksi Warna Baju" aria-pressed="false">
                 <i class="fas fa-tshirt" id="clothing-color-icon"></i> <span id="clothing-color-label">Warna Baju: OFF</span>
               </button>
@@ -2493,6 +2646,13 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               <span class="ai-strip-label">
                 <i class="fas fa-th-large"></i> CHANNEL
               </span>
+              <button type="button" id="btn-toggle-multicam-wall" class="ai-nvr-btn" onclick="toggleMultiCamWall()" title="Pantau &amp; scan AI semua kamera sekaligus dalam Grid Multi-Cam">
+                <i class="fas fa-th" style="font-size: 0.68rem;"></i> Semua Kamera (AI Wall)
+              </button>
+              <div id="ai-wall-layout-controls" style="display: none; align-items: center; gap: 0.25rem;">
+                <button type="button" id="btn-wall-cols-2" class="ai-btn-pill" onclick="setMultiCamWallCols(2)" title="Tampilan Grid 2x2">2&times;2</button>
+                <button type="button" id="btn-wall-cols-3" class="ai-btn-pill active" onclick="setMultiCamWallCols(3)" title="Tampilan Grid 3x2 (6 Kamera)">3&times;2</button>
+              </div>
               <div class="ai-channel-strip" id="ai-channel-quick-pills">
                 <!-- Populated dynamically -->
               </div>
@@ -2641,6 +2801,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                 <small id="ai-hud-sub" style="color: var(--text-secondary); font-size: 0.72rem;">Biometric Verified</small>
               </div>
             </div>
+          </div>
+
+          <!-- Multi-Cam AI Wall Viewport (All Registered Cameras Live + Server AI Overlay) -->
+          <div id="ai-multicam-wall" class="ai-multicam-wall cols-3" style="display: none;">
+            <!-- Populated dynamically when Semua Kamera (AI Wall) is active -->
           </div>
 
           <!-- Live Detected Personnel Strip -->
@@ -4519,11 +4684,14 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         if (analyticsBtn) analyticsBtn.classList.remove('active');
         if (aiBtn) aiBtn.classList.add('active');
         initAIFaceSuite();
+        if (typeof startPatrolPolling === 'function') startPatrolPolling();
         if (typeof updateAICameraLists === 'function') {
           updateAICameraLists();
         }
       } else if (tab === 'analytics') {
         stopCameraGridPreviews();
+        if (typeof stopMultiCamWall === 'function') stopMultiCamWall(false);
+        if (typeof stopPatrolPolling === 'function') stopPatrolPolling();
         if (cctvPane) cctvPane.style.display = 'none';
         if (aiPane) aiPane.style.display = 'none';
         if (analyticsPane) analyticsPane.style.display = 'block';
@@ -4537,6 +4705,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           loadVisitorAnalytics();
         }
       } else {
+        if (typeof stopMultiCamWall === 'function') stopMultiCamWall(false);
+        if (typeof stopPatrolPolling === 'function') stopPatrolPolling();
         if (aiPane) aiPane.style.display = 'none';
         if (analyticsPane) analyticsPane.style.display = 'none';
         if (cctvPane) cctvPane.style.display = 'block';
@@ -4969,7 +5139,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const bar = document.getElementById('ai-channel-quick-pills');
       if (!bar) return;
 
-      const activeId = (currentAICamera && currentAICamera.id) ? String(currentAICamera.id) : 'webcam';
+      const activeId = isMultiCamWallActive ? '__wall__' : ((currentAICamera && currentAICamera.id) ? String(currentAICamera.id) : 'webcam');
+      const wallBtn = document.getElementById('btn-toggle-multicam-wall');
+      if (wallBtn) wallBtn.classList.toggle('active', Boolean(isMultiCamWallActive));
       
       let html = `
         <button type="button" class="ai-nvr-btn ${activeId === 'webcam' ? 'active' : ''}" onclick="startAIWebcamLive()" title="Live Webcam Laptop">
@@ -5011,7 +5183,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         return;
       }
 
-      const activeId = (currentAICamera && currentAICamera.id) ? String(currentAICamera.id) : 'webcam';
+      const activeId = isMultiCamWallActive ? '__wall__' : ((currentAICamera && currentAICamera.id) ? String(currentAICamera.id) : 'webcam');
+      const wallBtn = document.getElementById('btn-toggle-multicam-wall');
+      if (wallBtn) wallBtn.classList.toggle('active', Boolean(isMultiCamWallActive));
 
       grid.innerHTML = localCameras.map((cam, idx) => {
         const isActive = String(cam.id) === activeId;
@@ -5470,6 +5644,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     }
 
     async function startAIWebcamLive() {
+      if (typeof isMultiCamWallActive !== 'undefined' && isMultiCamWallActive) {
+        stopMultiCamWall(false);
+      }
       const video = document.getElementById('ai-video-player');
       const select = document.getElementById('ai-camera-selector');
       const statusLabel = document.getElementById('ai-active-status-label');
@@ -5527,6 +5704,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     }
 
     async function changeAICamera(camId) {
+      if (typeof isMultiCamWallActive !== 'undefined' && isMultiCamWallActive) {
+        stopMultiCamWall(false);
+      }
       if (camId === 'webcam') {
         startAIWebcamLive();
         return;
@@ -9038,6 +9218,506 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     let autoVisitorEnabled = true;
     let autoVisitorCooldownSec = 5;
     let _lastAutoVisitorHeartbeat = 0;
+    let isMultiCamWallActive = false;
+    let multiCamWallCols = 3;
+    let serverPatrolEnabled = true;
+    let _wallConnections = {};
+    let _patrolPollTimer = null;
+    let _patrolLastEventId = 0;
+    let _patrolLatestCameras = {};
+
+    function setMultiCamWallCols(cols) {
+      multiCamWallCols = (cols === 2) ? 2 : 3;
+      const wall = document.getElementById('ai-multicam-wall');
+      if (wall) {
+        wall.classList.toggle('cols-2', multiCamWallCols === 2);
+        wall.classList.toggle('cols-3', multiCamWallCols === 3);
+      }
+      const b2 = document.getElementById('btn-wall-cols-2');
+      const b3 = document.getElementById('btn-wall-cols-3');
+      if (b2) b2.classList.toggle('active', multiCamWallCols === 2);
+      if (b3) b3.classList.toggle('active', multiCamWallCols === 3);
+      if (isMultiCamWallActive) {
+        setTimeout(() => renderMultiCamWallOverlays(_patrolLatestCameras), 80);
+      }
+    }
+
+    function connectWallTileStream(cam, chIdx) {
+      const cid = String(cam.id);
+      const video = document.getElementById(`ai-wall-video-${cid}`);
+      const badgeMode = document.getElementById(`ai-wall-mode-${cid}`);
+      if (!video) return;
+
+      // Always use lightweight SD (800px) stream on Multi-Cam AI Wall so 6 tiles run silky-smooth realtime
+      const hlsUrl = resolveStreamUrl(cam.hls_url, cam, 'sd');
+      const whepUrl = getLocalWhepUrl(hlsUrl);
+
+      const conn = { pc: null, hls: null, video, mode: 'connecting' };
+      _wallConnections[cid] = conn;
+
+      const startWallHlsFallback = () => {
+        if (!_wallConnections[cid] || _wallConnections[cid] !== conn) return;
+        if (conn.pc) {
+          try { conn.pc.close(); } catch (e) {}
+          conn.pc = null;
+        }
+        if (badgeMode) badgeMode.textContent = 'HLS';
+        if (typeof Hls !== 'undefined' && Hls.isSupported()) {
+          const hls = new Hls({
+            lowLatencyMode: true,
+            liveSyncDurationCount: 1,
+            liveMaxLatencyDurationCount: 3,
+            maxBufferLength: 4,
+            maxMaxBufferLength: 8,
+            enableWorker: true
+          });
+          conn.hls = hls;
+          hls.loadSource(hlsUrl);
+          hls.attachMedia(video);
+          hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            video.muted = true;
+            video.play().catch(() => {});
+          });
+        } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+          video.src = hlsUrl;
+          video.muted = true;
+          video.play().catch(() => {});
+        }
+      };
+
+      if (whepUrl && typeof connectMediaMtxWebRTC === 'function') {
+        connectMediaMtxWebRTC(
+          whepUrl,
+          video,
+          (pc) => {
+            if (!_wallConnections[cid] || _wallConnections[cid] !== conn) {
+              try { pc.close(); } catch (e) {}
+              return;
+            }
+            conn.pc = pc;
+            conn.mode = 'webrtc';
+            if (badgeMode) badgeMode.textContent = 'WEBRTC';
+          },
+          () => startWallHlsFallback()
+        ).then((pc) => {
+          if (pc && _wallConnections[cid] === conn) conn.pc = pc;
+        }).catch(() => startWallHlsFallback());
+      } else {
+        startWallHlsFallback();
+      }
+    }
+
+    function startMultiCamWall() {
+      const cams = Array.isArray(localCameras) ? localCameras : [];
+      if (cams.length === 0) {
+        showToast('Belum ada kamera CCTV terdaftar.', 'warning');
+        return;
+      }
+
+      stopMultiCamWall(false);
+      isMultiCamWallActive = true;
+
+      // Pause single-camera video so browser doesn't waste CPU running COCO-SSD on hidden player
+      const singleVideo = document.getElementById('ai-video-player');
+      if (singleVideo && !singleVideo.paused) {
+        try { singleVideo.pause(); } catch (e) {}
+      }
+
+      const singleBox = document.getElementById('ai-screen-box');
+      const wall = document.getElementById('ai-multicam-wall');
+      const layoutCtrl = document.getElementById('ai-wall-layout-controls');
+      const qualCtrl = document.getElementById('ai-quality-control');
+      const tripBar = document.getElementById('ai-tripwire-hud');
+      const rfBar = document.getElementById('ai-rangefinder-hud');
+      if (singleBox) singleBox.style.display = 'none';
+      if (tripBar) tripBar.style.display = 'none';
+      if (rfBar) rfBar.style.display = 'none';
+      if (qualCtrl) qualCtrl.style.display = 'none';
+      if (layoutCtrl) layoutCtrl.style.display = 'inline-flex';
+      if (wall) {
+        wall.style.display = 'grid';
+        wall.classList.toggle('cols-2', multiCamWallCols === 2);
+        wall.classList.toggle('cols-3', multiCamWallCols === 3);
+        wall.innerHTML = cams.map((cam, idx) => {
+          const cid = String(cam.id);
+          const chNum = idx + 1;
+          const titleTxt = escapeHtml(cam.title || ('Kamera ' + cid));
+          const cityTxt = cam.city ? ` (${escapeHtml(cam.city)})` : '';
+          return `
+            <div class="ai-wall-tile" id="ai-wall-tile-${cid}" onclick="focusCameraFromWall('${cid}')">
+              <div class="ai-wall-tile-head">
+                <span class="ai-wall-badge">
+                  <span class="status-indicator online" id="ai-wall-dot-${cid}" style="width:6px;height:6px;"></span>
+                  <span>[CH ${chNum}] ${titleTxt}${cityTxt}</span>
+                </span>
+                <div style="display:flex;align-items:center;gap:0.25rem;">
+                  <span class="ai-wall-badge" id="ai-wall-mode-${cid}" style="color:#38BDF8;">LIVE</span>
+                  <button type="button" class="ai-wall-focus-btn" onclick="event.stopPropagation(); focusCameraFromWall('${cid}')" title="Buka fokus penuh dengan Garis Hitung &amp; Meteran">
+                    <i class="fas fa-expand-arrows-alt"></i> Fokus
+                  </button>
+                </div>
+              </div>
+              <video id="ai-wall-video-${cid}" playsinline muted autoplay crossorigin="anonymous"></video>
+              <canvas id="ai-wall-canvas-${cid}"></canvas>
+              <div class="ai-wall-tile-foot">
+                <div class="ai-wall-names" id="ai-wall-names-${cid}"></div>
+                <span class="ai-wall-meta" id="ai-wall-meta-${cid}">Memindai AI...</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      const footerCam = document.getElementById('ai-footer-cam-name');
+      if (footerCam) footerCam.innerHTML = `<i class="fas fa-th text-info mr-1"></i> Multi-Cam AI Wall (${cams.length} Kamera Aktif)`;
+      const resTag = document.getElementById('ai-feed-resolution');
+      if (resTag) resTag.innerHTML = `<i class="fas fa-th text-success mr-1"></i> AI WALL · ${cams.length} CH`;
+
+      if (typeof renderAICameraPills === 'function') renderAICameraPills();
+
+      // Connect each camera stream staggered slightly (80ms) so ICE handshakes settle cleanly
+      cams.forEach((cam, idx) => {
+        setTimeout(() => {
+          if (isMultiCamWallActive) connectWallTileStream(cam, idx);
+        }, idx * 90);
+      });
+
+      startPatrolPolling(true);
+    }
+
+    function stopMultiCamWall(resumeSingleCam = false) {
+      isMultiCamWallActive = false;
+      for (const cid of Object.keys(_wallConnections)) {
+        const c = _wallConnections[cid];
+        if (c && c.pc) {
+          try { c.pc.close(); } catch (e) {}
+        }
+        if (c && c.hls) {
+          try { c.hls.destroy(); } catch (e) {}
+        }
+        if (c && c.video) {
+          try {
+            c.video.pause();
+            c.video.srcObject = null;
+            c.video.removeAttribute('src');
+          } catch (e) {}
+        }
+      }
+      _wallConnections = {};
+
+      const wall = document.getElementById('ai-multicam-wall');
+      const singleBox = document.getElementById('ai-screen-box');
+      const layoutCtrl = document.getElementById('ai-wall-layout-controls');
+      const qualCtrl = document.getElementById('ai-quality-control');
+      if (wall) {
+        wall.style.display = 'none';
+        wall.innerHTML = '';
+      }
+      if (singleBox) singleBox.style.display = 'block';
+      if (layoutCtrl) layoutCtrl.style.display = 'none';
+      if (qualCtrl) qualCtrl.style.display = 'flex';
+      if (typeof renderAICameraPills === 'function') renderAICameraPills();
+
+      if (resumeSingleCam) {
+        const targetId = (currentAICamera && currentAICamera.id) ? currentAICamera.id : ((localCameras && localCameras[0]) ? localCameras[0].id : 'webcam');
+        changeAICamera(targetId);
+      }
+    }
+
+    function toggleMultiCamWall() {
+      if (isMultiCamWallActive) {
+        stopMultiCamWall(true);
+      } else {
+        startMultiCamWall();
+      }
+    }
+
+    function focusCameraFromWall(camId) {
+      stopMultiCamWall(false);
+      changeAICamera(camId);
+    }
+
+    async function toggleServerPatrol() {
+      const nextState = !serverPatrolEnabled;
+      try {
+        const res = await fetch('../api/deepface_proxy.php?endpoint=/api/v1/patrol/toggle', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: nextState })
+        });
+        const data = await res.json();
+        serverPatrolEnabled = (data && data.enabled !== undefined) ? Boolean(data.enabled) : nextState;
+      } catch (e) {
+        serverPatrolEnabled = nextState;
+      }
+      updatePatrolBadgeUI(null);
+      showToast(
+        serverPatrolEnabled
+          ? 'Patrol AI 24/7 Server diaktifkan (memantau semua kamera otomatis)'
+          : 'Patrol AI 24/7 Server dijeda sementara',
+        serverPatrolEnabled ? 'success' : 'info'
+      );
+    }
+
+    function updatePatrolBadgeUI(patrolData) {
+      const btn = document.getElementById('btn-toggle-server-patrol');
+      const lbl = document.getElementById('server-patrol-btn-label');
+      if (patrolData && patrolData.enabled !== undefined) {
+        serverPatrolEnabled = Boolean(patrolData.enabled);
+      }
+      if (btn) {
+        btn.classList.toggle('active', Boolean(serverPatrolEnabled));
+        btn.setAttribute('aria-pressed', serverPatrolEnabled ? 'true' : 'false');
+      }
+      if (lbl) {
+        if (!serverPatrolEnabled) {
+          lbl.textContent = 'Patrol 24/7: OFF';
+        } else if (patrolData && patrolData.tracked_cameras > 0) {
+          const totalCams = Math.max(patrolData.tracked_cameras, (localCameras || []).length);
+          lbl.textContent = `Patrol 24/7: ${patrolData.online_cameras}/${totalCams} CH`;
+        } else {
+          lbl.textContent = 'Patrol 24/7: AKTIF';
+        }
+      }
+    }
+
+    function drawWallTileOverlay(cid, camState) {
+      const canvas = document.getElementById(`ai-wall-canvas-${cid}`);
+      const video = document.getElementById(`ai-wall-video-${cid}`);
+      const tile = document.getElementById(`ai-wall-tile-${cid}`);
+      const namesEl = document.getElementById(`ai-wall-names-${cid}`);
+      const metaEl = document.getElementById(`ai-wall-meta-${cid}`);
+      const dotEl = document.getElementById(`ai-wall-dot-${cid}`);
+      if (!canvas || !tile) return;
+
+      tile.classList.toggle('is-scanning', Boolean(camState && camState.is_scanning_now));
+
+      if (!camState) {
+        if (metaEl) metaEl.textContent = 'Menunggu scan AI...';
+        return;
+      }
+
+      if (dotEl) {
+        dotEl.className = 'status-indicator ' + (camState.status === 'online' ? 'online' : 'offline');
+      }
+
+      const persons = Array.isArray(camState.persons) ? camState.persons : [];
+      if (metaEl) {
+        metaEl.textContent = camState.status === 'online'
+          ? `${persons.length} Orang · ${camState.last_scan_iso || '-'}`
+          : 'Kamera Offline';
+      }
+
+      if (namesEl) {
+        const rec = Array.isArray(camState.recognized) ? camState.recognized : [];
+        if (rec.length > 0) {
+          namesEl.innerHTML = rec.slice(0, 4).map(r => {
+            const cat = (r.category || '').toLowerCase();
+            const cls = cat === 'vip' ? 'vip' : (cat === 'blacklist' ? 'blacklist' : (r.is_auto_visitor ? ((r.visit_count >= 2) ? 'repeat' : 'auto') : ''));
+            const txt = r.is_auto_visitor ? `${r.name} (${r.visit_count}x)` : `${r.name} ${Math.round(r.confidence || 0)}%`;
+            return `<span class="ai-wall-name-chip ${cls}">${escapeHtml(txt)}</span>`;
+          }).join('');
+        } else {
+          namesEl.innerHTML = '';
+        }
+      }
+
+      const cw = Math.max(1, tile.clientWidth);
+      const ch = Math.max(1, tile.clientHeight);
+      if (canvas.width !== cw || canvas.height !== ch) {
+        canvas.width = cw;
+        canvas.height = ch;
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, cw, ch);
+
+      if (persons.length === 0) return;
+
+      const rect = (video && video.videoWidth > 0)
+        ? getVideoRenderRect(video)
+        : { x: 0, y: 0, width: cw, height: ch };
+
+      const uiFont = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      const monoFont = '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+
+      for (const p of persons) {
+        if (!p || !p.box_norm) continue;
+        const bx = Math.round(rect.x + p.box_norm.x * rect.width);
+        const by = Math.round(rect.y + p.box_norm.y * rect.height);
+        const bw = Math.max(14, Math.round(p.box_norm.w * rect.width));
+        const bh = Math.max(18, Math.round(p.box_norm.h * rect.height));
+
+        const cat = (p.category || 'guest').toLowerCase();
+        const isVIP = cat === 'vip';
+        const isEmp = cat === 'employee';
+        const isBl = cat === 'blacklist';
+        const hasAuto = Boolean(!p.identity && p.auto_visitor_id);
+        const isRepeat = hasAuto && Number(p.visit_count || 0) >= 2;
+        const accent = isBl ? '#E53935'
+          : (isVIP ? '#E09600'
+          : (isEmp ? '#2F7CF6'
+          : (isRepeat ? '#14B8A6'
+          : (hasAuto ? '#38BDF8' : '#9FB2C9'))));
+
+        // Crisp Huawei IVS corner brackets
+        const arm = Math.min(12, Math.max(6, Math.round(Math.min(bw, bh) * 0.18)));
+        ctx.save();
+        ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(bx, by + arm); ctx.lineTo(bx, by); ctx.lineTo(bx + arm, by);
+        ctx.moveTo(bx + bw - arm, by); ctx.lineTo(bx + bw, by); ctx.lineTo(bx + bw, by + arm);
+        ctx.moveTo(bx, by + bh - arm); ctx.lineTo(bx, by + bh); ctx.lineTo(bx + arm, by + bh);
+        ctx.moveTo(bx + bw - arm, by + bh); ctx.lineTo(bx + bw, by + bh); ctx.lineTo(bx + bw, by + bh - arm);
+        ctx.stroke();
+
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        // Compact obsidian identity plate
+        const labelTxt = p.identity
+          ? `${p.identity} ${Math.round(p.confidence || 0)}%`
+          : (hasAuto ? `${p.auto_visitor_id} ${p.visit_count || 1}x` : 'Tamu');
+        ctx.font = `600 9.5px ${p.identity || hasAuto ? uiFont : monoFont}`;
+        const tw = ctx.measureText(labelTxt).width;
+        const ph = 16;
+        const pw = Math.ceil(tw + 11);
+        const px = Math.max(2, Math.min(cw - pw - 2, bx));
+        const py = (by - ph - 2 >= 2) ? (by - ph - 2) : Math.min(ch - ph - 2, by + 2);
+
+        ctx.fillStyle = 'rgba(10, 12, 16, 0.88)';
+        ctx.fillRect(px, py, pw, ph);
+        ctx.fillStyle = accent;
+        ctx.fillRect(px, py, 2.5, ph);
+        ctx.fillStyle = '#F3F5F8';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(labelTxt, px + 6, py + ph / 2 + 0.5);
+        ctx.restore();
+      }
+    }
+
+    function renderMultiCamWallOverlays(camerasMap) {
+      if (!isMultiCamWallActive || !Array.isArray(localCameras)) return;
+      let totalPeople = 0;
+      const wallSummaryChips = [];
+      for (const cam of localCameras) {
+        const cid = String(cam.id);
+        const st = camerasMap ? camerasMap[cid] : null;
+        drawWallTileOverlay(cid, st);
+        if (st && st.status === 'online') {
+          totalPeople += Number(st.persons_count || 0);
+          const chNum = localCameras.findIndex(c => String(c.id) === cid) + 1;
+          for (const r of (st.recognized || [])) {
+            wallSummaryChips.push({ chNum, camId: cid, ...r });
+          }
+        }
+      }
+      const badge = document.getElementById('ai-active-count-badge');
+      const chipsCont = document.getElementById('ai-active-chips-container');
+      if (badge) badge.textContent = `${totalPeople} Orang (${localCameras.length} CH)`;
+      if (chipsCont) {
+        if (wallSummaryChips.length === 0) {
+          chipsCont.innerHTML = `<span style="color: var(--text-muted); font-size: 0.74rem;">Patrol AI memantau ${localCameras.length} kamera sekaligus — klik kamera mana saja untuk masuk mode fokus penuh.</span>`;
+        } else {
+          chipsCont.innerHTML = wallSummaryChips.slice(0, 10).map(item => {
+            const cat = (item.category || '').toLowerCase();
+            const dot = cat === 'vip' ? '#E09600' : (cat === 'employee' ? '#2F7CF6' : (cat === 'blacklist' ? '#E53935' : (item.visit_count >= 2 ? '#14B8A6' : '#38BDF8')));
+            const txt = item.is_auto_visitor ? `${item.name} (${item.visit_count}x)` : item.name;
+            return `
+              <button type="button" class="ai-btn-pill" onclick="focusCameraFromWall('${item.camId}')" style="min-block-size: 25px; padding: 0.12rem 0.5rem; font-size: 0.71rem;">
+                <span style="width:6px;height:6px;border-radius:50%;background:${dot};"></span>
+                <span class="font-mono" style="color:var(--text-muted);font-size:0.64rem;">CH ${item.chNum}</span>
+                <span style="color:var(--text-main);font-weight:600;">${escapeHtml(txt)}</span>
+              </button>
+            `;
+          }).join('');
+        }
+      }
+    }
+
+    async function pollServerPatrolOnce() {
+      const aiPane = document.getElementById('view-ai-pane');
+      if (!aiPane || aiPane.style.display === 'none') return;
+
+      try {
+        const skipCam = (!isMultiCamWallActive && currentAICamera && currentAICamera.id && currentAICamera.id !== 'webcam')
+          ? String(currentAICamera.id)
+          : '';
+        const params = new URLSearchParams({
+          endpoint: '/api/v1/patrol/status',
+          wall: isMultiCamWallActive ? '1' : '0',
+          since_event_id: String(_patrolLastEventId || 0)
+        });
+        if (skipCam) params.set('skip_camera_id', skipCam);
+
+        const res = await fetch('../api/deepface_proxy.php?' + params.toString(), { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data || !data.success) return;
+
+        updatePatrolBadgeUI(data);
+        _patrolLatestCameras = data.cameras || {};
+
+        if (isMultiCamWallActive) {
+          renderMultiCamWallOverlays(_patrolLatestCameras);
+        }
+
+        // Stream multi-camera detections from ALL other cameras into Live Log Feed!
+        if (typeof data.latest_event_id === 'number' && _patrolLastEventId === 0) {
+          // Initialize watermark on first poll so historical events don't replay with beep spam
+          _patrolLastEventId = data.latest_event_id;
+        } else if (Array.isArray(data.events) && data.events.length > 0) {
+          const ordered = [...data.events].reverse();
+          for (const ev of ordered) {
+            if (ev.event_id > _patrolLastEventId) _patrolLastEventId = ev.event_id;
+            const chIdx = (localCameras || []).findIndex(c => String(c.id) === String(ev.camera_id));
+            const chTag = chIdx >= 0 ? `CH ${chIdx + 1}` : (ev.camera_title || 'CCTV');
+            const labelTxt = ev.is_auto_visitor
+              ? `[${chTag}] ${ev.label} (${ev.visit_count || 1}x)`
+              : `[${chTag}] ${ev.label}`;
+            const snapUrl = ev.snapshot ? (ev.snapshot.startsWith('assets/') ? ('../' + ev.snapshot) : ev.snapshot) : '';
+            appendRealtimeAILog(labelTxt, ev.category || 'guest', ev.confidence || 95.0, snapUrl);
+            if ((ev.category || '').toLowerCase() === 'blacklist') {
+              showToast(`ALERT WASPADA: ${ev.label} terdeteksi di ${chTag} (${ev.camera_title})!`, 'error');
+            }
+          }
+        }
+      } catch (e) {}
+    }
+
+    function startPatrolPolling(immediate = false) {
+      stopPatrolPolling();
+      const tick = async () => {
+        await pollServerPatrolOnce();
+        const aiPane = document.getElementById('view-ai-pane');
+        if (aiPane && aiPane.style.display !== 'none') {
+          const delay = isMultiCamWallActive ? 900 : 2800;
+          _patrolPollTimer = setTimeout(tick, delay);
+        }
+      };
+      if (immediate) {
+        tick();
+      } else {
+        _patrolPollTimer = setTimeout(tick, 600);
+      }
+    }
+
+    function stopPatrolPolling() {
+      if (_patrolPollTimer) {
+        clearTimeout(_patrolPollTimer);
+        _patrolPollTimer = null;
+      }
+    }
+
+    window.toggleMultiCamWall = toggleMultiCamWall;
+    window.setMultiCamWallCols = setMultiCamWallCols;
+    window.focusCameraFromWall = focusCameraFromWall;
+    window.toggleServerPatrol = toggleServerPatrol;
+    window.addEventListener('resize', () => {
+      if (isMultiCamWallActive) renderMultiCamWallOverlays(_patrolLatestCameras);
+    });
 
     function syncAutoVisitorControlsUI() {
       const liveBtn = document.getElementById('btn-toggle-autovisitor');
@@ -10627,7 +11307,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const video = document.getElementById('ai-video-player');
         const canvas = document.getElementById('ai-canvas-overlay');
 
-        if (!video || video.paused || video.ended || !isAutoScanActive || window._isEnrollingFace) {
+        if (!video || video.paused || video.ended || !isAutoScanActive || window._isEnrollingFace || isMultiCamWallActive) {
           aiDetectionLoopId = requestAnimationFrame(loop);
           return;
         }
