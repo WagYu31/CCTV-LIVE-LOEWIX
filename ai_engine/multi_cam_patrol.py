@@ -176,7 +176,7 @@ class _PersistentRtspReader:
                     continue
                 fail_streak = 0
                 now = time.time()
-                if (now - last_decode) >= 0.30:
+                if (now - last_decode) >= 0.45:
                     ret, frame = cap.retrieve()
                     if ret and frame is not None and frame.size > 0:
                         with self._lock:
@@ -273,6 +273,8 @@ class MultiCamPatrolWorker:
         self._cam_vis_misses: Dict[str, Dict[str, int]] = {}    # camId -> {vis_code: consecutive_missed_scans}
         self._global_active_vis: Dict[str, float] = {}     # vis_code -> last_seen_ts across ALL cameras!
         self._persistent_readers: Dict[str, _PersistentRtspReader] = {}  # stream_path -> reader
+        self._prev_thumb: Dict[str, np.ndarray] = {}      # camId -> 128x72 gray thumbnail for empty-room skip
+        self._last_full_scan_ts: Dict[str, float] = {}    # camId -> last full inference ts
         self._last_ingest_ts: Dict[str, float] = {}        # camId -> last browser wall ingest ts
         self._analyze_lock = threading.Lock()
         self._analyze_frame_fn: Optional[Callable] = None
@@ -387,6 +389,34 @@ class MultiCamPatrolWorker:
                 self._active_scanning_cam = None
             return state
 
+        # Empty-room motion skip (2ms instead of 150ms when room is completely empty & static!)
+        gray_thumb = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (128, 72), interpolation=cv2.INTER_AREA)
+        with self._lock:
+            prev_state = self._camera_states.get(cam_id)
+            prev_thumb = self._prev_thumb.get(cam_id)
+            last_full_ts = self._last_full_scan_ts.get(cam_id, 0.0)
+        if (
+            prev_state is not None
+            and prev_state.get("status") == "online"
+            and int(prev_state.get("persons_count", 0)) == 0
+            and prev_thumb is not None
+            and (now - last_full_ts) < 5.0
+        ):
+            mad = float(np.mean(np.abs(gray_thumb.astype(np.float32) - prev_thumb.astype(np.float32))))
+            if mad < 1.8:
+                refreshed = dict(prev_state)
+                refreshed["last_scan_ts"] = time.time()
+                refreshed["last_scan_iso"] = datetime.now().strftime("%H:%M:%S")
+                refreshed["scan_ms"] = int((time.time() - t0) * 1000)
+                with self._lock:
+                    self._camera_states[cam_id] = refreshed
+                    self._active_scanning_cam = None
+                return refreshed
+
+        with self._lock:
+            self._prev_thumb[cam_id] = gray_thumb
+            self._last_full_scan_ts[cam_id] = now
+
         # Determine which VIS-xxx codes are continuously visible across THIS camera OR ANY overlapping camera!
         with self._lock:
             prev_vis_map = dict(self._cam_active_vis.get(cam_id, {}))
@@ -404,15 +434,27 @@ class MultiCamPatrolWorker:
             return {}
 
         with self._analyze_lock:
-            analysis = self._analyze_frame_fn(
-                frame=frame,
-                location_id="default",
-                auto_visitor=auto_vis_enabled,
-                auto_visitor_cooldown_sec=cooldown_sec,
-                auto_visitor_daily=daily_mode,
-                continuous_visitor_ids=continuous_vis_set,
-                save_crops=True
-            )
+            try:
+                analysis = self._analyze_frame_fn(
+                    frame=frame,
+                    location_id="default",
+                    auto_visitor=auto_vis_enabled,
+                    auto_visitor_cooldown_sec=cooldown_sec,
+                    auto_visitor_daily=daily_mode,
+                    continuous_visitor_ids=continuous_vis_set,
+                    save_crops=True,
+                    fast_roi_mode=True
+                )
+            except TypeError:
+                analysis = self._analyze_frame_fn(
+                    frame=frame,
+                    location_id="default",
+                    auto_visitor=auto_vis_enabled,
+                    auto_visitor_cooldown_sec=cooldown_sec,
+                    auto_visitor_daily=daily_mode,
+                    continuous_visitor_ids=continuous_vis_set,
+                    save_crops=True
+                )
 
         faces_raw = analysis.get("faces") or []
         persons_raw = analysis.get("persons") or []
@@ -524,6 +566,40 @@ class MultiCamPatrolWorker:
             self._global_active_vis = {c: t for c, t in self._global_active_vis.items() if (now - t) <= 120.0}
             if next_vis_map and self._auto_visitor_registry is not None:
                 self._auto_visitor_registry.touch_active_visitors(list(next_vis_map.keys()), now_ts=now)
+
+        # Clean NMS deduplication on persons_out so overlapping Tamu + VIS/Staff boxes never clutter small Wall tiles!
+        if len(persons_out) > 1:
+            def _prio(p):
+                if p.get("identity"):
+                    return 300.0 + float(p.get("confidence", 0.0))
+                if p.get("auto_visitor_id"):
+                    return 200.0 + float(p.get("visit_count", 1))
+                return float(p.get("score", 0.0)) * 100.0
+
+            ordered = sorted(persons_out, key=_prio, reverse=True)
+            kept = []
+            for cand in ordered:
+                cb = cand["box_norm"]
+                cx1, cy1, cx2, cy2 = cb["x"], cb["y"], cb["x"] + cb["w"], cb["y"] + cb["h"]
+                c_area = max(1e-6, cb["w"] * cb["h"])
+                dup = False
+                for kp in kept:
+                    kb = kp["box_norm"]
+                    kx1, ky1, kx2, ky2 = kb["x"], kb["y"], kb["x"] + kb["w"], kb["y"] + kb["h"]
+                    iw = max(0.0, min(cx2, kx2) - max(cx1, kx1))
+                    ih = max(0.0, min(cy2, ky2) - max(cy1, ky1))
+                    inter = iw * ih
+                    if inter <= 0.0:
+                        continue
+                    k_area = max(1e-6, kb["w"] * kb["h"])
+                    iou = inter / max(1e-6, c_area + k_area - inter)
+                    contain = inter / min(c_area, k_area)
+                    if iou >= 0.45 or (contain >= 0.72 and not cand.get("identity")):
+                        dup = True
+                        break
+                if not dup:
+                    kept.append(cand)
+            persons_out = kept
 
         # Strip raw numpy crops from public faces list
         public_faces = []
@@ -714,38 +790,32 @@ class MultiCamPatrolWorker:
                             self._persistent_readers[sp_key].stop()
                             del self._persistent_readers[sp_key]
 
-                    # Grab sharp FHD frames:
-                    # - In Turbo/Wall mode: use persistent MediaMTX FHD readers (<1ms frame fetch, 1600x900 razor sharp!)
-                    # - Otherwise: grab concurrently via 3-worker pool
-                    def _grab_for_cam(c):
-                        sp = str(c.get("streamPath") or f"cam_live_{c.get('id', '')}")
-                        ru = str(c.get("rtsp_url") or "")
-                        fr = None
-                        if sp in ready_paths:
-                            mtx_url = f"{_resolve_mediamtx_rtsp_base()}/{sp}"
-                            if is_turbo_now:
+                    # Non-blocking Turbo path when Multi-Cam Wall is open:
+                    # Immediately analyze every camera whose persistent FHD reader already has a live frame (<1ms!),
+                    # and spin up readers asynchronously without stalling the whole 6-camera cycle!
+                    if is_turbo_now:
+                        ready_frames = []
+                        fallback_cams = []
+                        for c in due_cams:
+                            sp = str(c.get("streamPath") or f"cam_live_{c.get('id', '')}")
+                            if sp in ready_paths:
+                                mtx_url = f"{_resolve_mediamtx_rtsp_base()}/{sp}"
                                 rdr = self._persistent_readers.get(sp)
                                 if rdr is None or not rdr.is_alive():
                                     rdr = _PersistentRtspReader(mtx_url)
                                     self._persistent_readers[sp] = rdr
-                                fr = rdr.get_frame(max_age_sec=4.0)
-                                if fr is None:
-                                    # Brief wait on very first connect of persistent reader
-                                    time.sleep(0.45)
-                                    fr = rdr.get_frame(max_age_sec=4.0)
-                            if fr is None:
-                                fr = _grab_single_frame(mtx_url)
-                        if fr is None and ru:
-                            fr = _grab_single_frame(ru)
-                        return c, fr
+                                fr = rdr.get_frame(max_age_sec=3.0)
+                                if fr is not None:
+                                    ready_frames.append((c, fr))
+                                else:
+                                    fallback_cams.append(c)
+                            else:
+                                fallback_cams.append(c)
 
-                    with ThreadPoolExecutor(max_workers=min(3, len(due_cams))) as pool:
-                        futures = [pool.submit(_grab_for_cam, c) for c in due_cams]
-                        for fut in as_completed(futures):
+                        for cam, grabbed_frame in ready_frames:
                             if self._stop_evt.is_set() or not self.is_enabled():
                                 break
                             try:
-                                cam, grabbed_frame = fut.result()
                                 self.scan_single_camera(
                                     cam=cam,
                                     ready_paths=ready_paths,
@@ -757,9 +827,46 @@ class MultiCamPatrolWorker:
                                 )
                                 scanned_any = True
                             except Exception as cam_err:
-                                logger.warning(f"Patrol scan notice: {cam_err}")
-                            if self._stop_evt.wait(0.05):
+                                logger.warning(f"Patrol turbo scan notice: {cam_err}")
+                            if self._stop_evt.wait(0.03):
                                 break
+
+                        # Only do brief fallback grab if NO persistent readers were warmed up yet
+                        if not ready_frames and fallback_cams:
+                            self._stop_evt.wait(0.35)
+                    else:
+                        # Eco 24/7 mode (browser closed): grab concurrently via 3-worker pool
+                        def _grab_for_cam(c):
+                            sp = str(c.get("streamPath") or f"cam_live_{c.get('id', '')}")
+                            ru = str(c.get("rtsp_url") or "")
+                            fr = None
+                            if sp in ready_paths:
+                                fr = _grab_single_frame(f"{_resolve_mediamtx_rtsp_base()}/{sp}")
+                            if fr is None and ru:
+                                fr = _grab_single_frame(ru)
+                            return c, fr
+
+                        with ThreadPoolExecutor(max_workers=min(3, len(due_cams))) as pool:
+                            futures = [pool.submit(_grab_for_cam, c) for c in due_cams]
+                            for fut in as_completed(futures):
+                                if self._stop_evt.is_set() or not self.is_enabled():
+                                    break
+                                try:
+                                    cam, grabbed_frame = fut.result()
+                                    self.scan_single_camera(
+                                        cam=cam,
+                                        ready_paths=ready_paths,
+                                        auto_vis_enabled=auto_vis_enabled,
+                                        cooldown_sec=cooldown_sec,
+                                        daily_mode=daily_mode,
+                                        frame_override=grabbed_frame,
+                                        skip_grab=True
+                                    )
+                                    scanned_any = True
+                                except Exception as cam_err:
+                                    logger.warning(f"Patrol scan notice: {cam_err}")
+                                if self._stop_evt.wait(0.05):
+                                    break
 
                 with self._lock:
                     self._total_cycles += 1

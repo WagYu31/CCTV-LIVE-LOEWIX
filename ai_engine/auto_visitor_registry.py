@@ -473,11 +473,11 @@ class AutoVisitorRegistry:
                 return None
 
             # Registered-Staff Shield: never mint VIS-xxx for a blurry/sideways/distant registered employee!
-            if reg_sf_sim >= 0.28 or reg_arc_sim >= 0.28:
+            if reg_sf_sim >= 0.26 or reg_arc_sim >= 0.26:
                 return None
 
             # Strict Enrollment Quality Gate (prevents blurry/motion-smear/distant duplicate IDs)
-            if conf < 0.70 or yaw_sym < 0.22 or sharpness < 18.0 or box_min < 22:
+            if conf < 0.72 or yaw_sym < 0.25 or sharpness < 20.0 or box_min < 24:
                 return None
 
             # Final ArcFace anti-duplicate cross-check before minting a brand-new ID

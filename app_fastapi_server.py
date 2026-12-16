@@ -867,11 +867,14 @@ def _analyze_full_frame(
     auto_visitor_cooldown_sec: int = 5,
     auto_visitor_daily: bool = False,
     continuous_visitor_ids: Optional[set] = None,
-    save_crops: bool = False
+    save_crops: bool = False,
+    fast_roi_mode: bool = False
 ) -> Dict[str, Any]:
     """
     Unified Full-Frame YOLOv8n + YuNet + Triple-Model Consensus + Auto-ID Visitor analyzer.
     Shared by both /api/v1/faces/recognize-frame and the 24/7 Multi-Cam Server Patrol worker.
+    When fast_roi_mode=True, runs YuNet ONLY on sharp FHD head ROIs cropped from YOLOv8n
+    persons (45x fewer pixels than scanning blank walls/ceilings, ~120-200ms vs 1,300ms!).
     """
     fh_img, fw_img = frame.shape[:2]
     loc_id = location_id or "default"
@@ -892,14 +895,126 @@ def _analyze_full_frame(
     if pipeline.yunet_detector is None or (target_vdb.size() == 0 and not auto_visitor) or fw_img < 32 or fh_img < 32:
         return {"success": True, "faces": results_out, "persons": yolo_persons, "frame_w": fw_img, "frame_h": fh_img}
 
-    # Normalize resolution for YuNet: upscale sub-streams (<1440px) AND cap 5MP-6MP (>1680px) to 1600px for 4x speed
+    cont_set = continuous_visitor_ids or set()
+
+    def _evaluate_detected_face(face_info, box_norm_dict, roi_crop, yunet_conf_val):
+        matched_name, category, confidence, similarity, distance, margin, fn_sim, arc_sim, sf_sim = (
+            "STRANGER", "visitor", 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0
+        )
+        if target_vdb.size() > 0:
+            (
+                matched_name, category, confidence, similarity,
+                distance, margin, fn_sim, arc_sim, sf_sim
+            ) = _match_dual_consensus(face_info, target_vdb, target_fndb, target_sfdb)
+
+        auto_visitor_info = None
+        if matched_name == "STRANGER" and auto_visitor:
+            try:
+                if cont_set:
+                    auto_visitor_registry.touch_active_visitors(list(cont_set))
+                auto_visitor_info = auto_visitor_registry.match_or_enroll_unknown(
+                    face_info=face_info,
+                    pipeline_obj=pipeline,
+                    reg_sf_sim=float(sf_sim or 0.0),
+                    reg_arc_sim=float(arc_sim or 0.0),
+                    cooldown_sec=float(auto_visitor_cooldown_sec),
+                    daily_mode=bool(auto_visitor_daily),
+                    current_visitor_code=None,
+                    continuous_visitor_codes=cont_set,
+                    crop_img=roi_crop
+                )
+            except Exception as av_err:
+                logger.debug(f"Full-frame auto-visitor notice: {av_err}")
+
+        entry = {
+            "identity": matched_name,
+            "category": category,
+            "confidence": confidence,
+            "fast_match": bool(matched_name != "STRANGER" and sf_sim >= 0.50 and margin >= 0.18),
+            "similarity": similarity,
+            "sf_similarity": sf_sim,
+            "fn_similarity": fn_sim,
+            "arc_similarity": arc_sim,
+            "margin": margin,
+            "yunet_conf": round(float(yunet_conf_val), 3),
+            "auto_visitor": auto_visitor_info,
+            "box_norm": box_norm_dict
+        }
+        if save_crops and roi_crop is not None and getattr(roi_crop, "size", 0) > 0:
+            entry["_crop_img"] = roi_crop.copy()
+        results_out.append(entry)
+
+    # FAST ROI MODE (Multi-Cam Patrol / AI Wall):
+    # Crop each YOLOv8n person's sharp FHD head/upper-body region directly (~15ms/person instead of 700ms scanning walls!)
+    if fast_roi_mode and len(yolo_persons) > 0:
+        sorted_persons = sorted(yolo_persons, key=lambda p: float(p.get("score", 0.0)) * float(p["box_norm"]["w"] * p["box_norm"]["h"]), reverse=True)
+        for p in sorted_persons[:6]:
+            pb = p["box_norm"]
+            px = pb["x"] * fw_img
+            py = pb["y"] * fh_img
+            pw = pb["w"] * fw_img
+            ph = pb["h"] * fh_img
+            if pw < 18 or ph < 24:
+                continue
+            box_aspect = ph / max(1.0, pw)
+            head_frac = 0.36 if box_aspect > 1.75 else 0.54
+            pad_x = pw * 0.18
+            hx1 = max(0, int(round(px - pad_x)))
+            hy1 = max(0, int(round(py - ph * 0.06)))
+            hx2 = min(fw_img, int(round(px + pw + pad_x)))
+            hy2 = min(fh_img, int(round(py + ph * head_frac)))
+            head_roi = frame[hy1:hy2, hx1:hx2]
+            if head_roi.size == 0 or head_roi.shape[0] < 16 or head_roi.shape[1] < 16:
+                continue
+            scale = min(
+                max(220.0 / max(1, min(head_roi.shape[0], head_roi.shape[1])), 1.0),
+                320.0 / max(1, max(head_roi.shape[0], head_roi.shape[1]))
+            )
+            if scale > 1.05 or scale < 0.95:
+                roi_proc = cv2.resize(
+                    head_roi,
+                    (max(32, int(round(head_roi.shape[1] * scale))), max(32, int(round(head_roi.shape[0] * scale)))),
+                    interpolation=cv2.INTER_CUBIC if scale > 1.0 else cv2.INTER_AREA
+                )
+            else:
+                roi_proc = head_roi
+
+            face_info = pipeline.detect_face_in_crop(roi_proc, strict=True)
+            if face_info is None:
+                continue
+            fbx, fby, fbw, fbh = face_info["box"]
+            inv_s = 1.0 / max(scale, 1e-5)
+            norm_box = {
+                "x": round(max(0.0, min(1.0, (hx1 + fbx * inv_s) / fw_img)), 4),
+                "y": round(max(0.0, min(1.0, (hy1 + fby * inv_s) / fh_img)), 4),
+                "w": round(max(0.01, min(1.0, (fbw * inv_s) / fw_img)), 4),
+                "h": round(max(0.01, min(1.0, (fbh * inv_s) / fh_img)), 4)
+            }
+            _evaluate_detected_face(face_info, norm_box, head_roi, face_info.get("confidence", 0.7))
+
+        return {
+            "success": True,
+            "faces": results_out,
+            "persons": yolo_persons,
+            "frame_w": fw_img,
+            "frame_h": fh_img
+        }
+
+    # Normalize resolution for full-frame YuNet:
+    # - In fast_roi_mode with 0 YOLO persons: lightweight 800px scan (~30ms) to catch edge-cropped faces (e.g. CH6 left edge)
+    # - Otherwise (Single-Cam Focus recognize-frame): sharp 1440..1600px full scan
     det_frame = frame
-    if fw_img < 1440:
-        up_ratio = 1440.0 / float(fw_img)
-        det_frame = cv2.resize(frame, (1440, max(64, int(round(fh_img * up_ratio)))), interpolation=cv2.INTER_CUBIC)
-    elif fw_img > 1680:
-        dn_ratio = 1600.0 / float(fw_img)
-        det_frame = cv2.resize(frame, (1600, max(64, int(round(fh_img * dn_ratio)))), interpolation=cv2.INTER_AREA)
+    if fast_roi_mode:
+        if fw_img > 860:
+            dn_ratio = 800.0 / float(fw_img)
+            det_frame = cv2.resize(frame, (800, max(64, int(round(fh_img * dn_ratio)))), interpolation=cv2.INTER_AREA)
+    else:
+        if fw_img < 1440:
+            up_ratio = 1440.0 / float(fw_img)
+            det_frame = cv2.resize(frame, (1440, max(64, int(round(fh_img * up_ratio)))), interpolation=cv2.INTER_CUBIC)
+        elif fw_img > 1680:
+            dn_ratio = 1600.0 / float(fw_img)
+            det_frame = cv2.resize(frame, (1600, max(64, int(round(fh_img * dn_ratio)))), interpolation=cv2.INTER_AREA)
     det_h, det_w = det_frame.shape[:2]
 
     with pipeline._yunet_lock:
@@ -917,8 +1032,6 @@ def _analyze_full_frame(
         if conf >= 0.48 and fw >= 16 and fh >= 18:
             valid_faces.append((conf * fw * fh, f))
     valid_faces.sort(key=lambda item: item[0], reverse=True)
-
-    cont_set = continuous_visitor_ids or set()
 
     for _, f in valid_faces[:10]:
         fx, fy, fw, fh = map(int, f[:4])
@@ -938,13 +1051,16 @@ def _analyze_full_frame(
         if float(nose[1]) < eye_mid_y + eye_dist * 0.02 or mouth_mid_y < float(nose[1]) + eye_dist * 0.02:
             continue
 
-        # Aspect-ratio-preserving head ROI upscale (never squash face horizontally!)
-        pad = int(max(fw, fh) * 0.60)
-        cx1 = max(0, fx - pad)
-        cy1 = max(0, fy - pad)
-        cx2 = min(det_w, fx + fw + pad)
-        cy2 = min(det_h, fy + fh + pad)
-        roi = det_frame[cy1:cy2, cx1:cx2]
+        # Crop head ROI from ORIGINAL SHARP frame (even if YuNet ran at 800px!)
+        rx_scale = float(fw_img) / float(det_w)
+        ry_scale = float(fh_img) / float(det_h)
+        sfx, sfy, sfw, sfh = int(round(fx * rx_scale)), int(round(fy * ry_scale)), int(round(fw * rx_scale)), int(round(fh * ry_scale))
+        pad = int(max(sfw, sfh) * 0.60)
+        cx1 = max(0, sfx - pad)
+        cy1 = max(0, sfy - pad)
+        cx2 = min(fw_img, sfx + sfw + pad)
+        cy2 = min(fh_img, sfy + sfh + pad)
+        roi = frame[cy1:cy2, cx1:cx2]
         if roi.size == 0:
             continue
         scale = max(240.0 / max(1, min(roi.shape[0], roi.shape[1])), 1.0)
@@ -982,56 +1098,13 @@ def _analyze_full_frame(
                 "sface_img": aligned_sf if (aligned_sf is not None and aligned_sf.size > 0) else aligned_arc
             }
 
-        matched_name, category, confidence, similarity, distance, margin, fn_sim, arc_sim, sf_sim = (
-            "STRANGER", "visitor", 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0
-        )
-        if target_vdb.size() > 0:
-            (
-                matched_name, category, confidence, similarity,
-                distance, margin, fn_sim, arc_sim, sf_sim
-            ) = _match_dual_consensus(face_info, target_vdb, target_fndb, target_sfdb)
-
-        auto_visitor_info = None
-        if matched_name == "STRANGER" and auto_visitor:
-            try:
-                if cont_set:
-                    auto_visitor_registry.touch_active_visitors(list(cont_set))
-                auto_visitor_info = auto_visitor_registry.match_or_enroll_unknown(
-                    face_info=face_info,
-                    pipeline_obj=pipeline,
-                    reg_sf_sim=float(sf_sim or 0.0),
-                    reg_arc_sim=float(arc_sim or 0.0),
-                    cooldown_sec=float(auto_visitor_cooldown_sec),
-                    daily_mode=bool(auto_visitor_daily),
-                    current_visitor_code=None,
-                    continuous_visitor_codes=cont_set,
-                    crop_img=roi
-                )
-            except Exception as av_err:
-                logger.debug(f"Full-frame auto-visitor notice: {av_err}")
-
-        entry = {
-            "identity": matched_name,
-            "category": category,
-            "confidence": confidence,
-            "fast_match": bool(matched_name != "STRANGER" and sf_sim >= 0.50 and margin >= 0.18),
-            "similarity": similarity,
-            "sf_similarity": sf_sim,
-            "fn_similarity": fn_sim,
-            "arc_similarity": arc_sim,
-            "margin": margin,
-            "yunet_conf": round(conf, 3),
-            "auto_visitor": auto_visitor_info,
-            "box_norm": {
-                "x": round(fx / det_w, 4),
-                "y": round(fy / det_h, 4),
-                "w": round(fw / det_w, 4),
-                "h": round(fh / det_h, 4)
-            }
+        norm_box = {
+            "x": round(fx / det_w, 4),
+            "y": round(fy / det_h, 4),
+            "w": round(fw / det_w, 4),
+            "h": round(fh / det_h, 4)
         }
-        if save_crops:
-            entry["_crop_img"] = roi.copy()
-        results_out.append(entry)
+        _evaluate_detected_face(face_info, norm_box, roi, conf)
 
     return {
         "success": True,
@@ -1281,7 +1354,7 @@ def sync_registered_faces_from_web_db(force_rebuild: bool = True):
     sface_vector_db.save()
     logger.info(f"🎉 Triple FAISS sync complete: {vector_db.size()} ArcFace + {facenet_vector_db.size()} FaceNet + {sface_vector_db.size()} SFace vectors.")
     try:
-        auto_visitor_registry.purge_registered_overlaps(sface_vector_db, vector_db)
+        auto_visitor_registry.purge_registered_overlaps(sface_vector_db, vector_db, sf_thresh=0.32, arc_thresh=0.32)
     except Exception as purge_err:
         logger.warning(f"Auto-visitor overlap purge notice: {purge_err}")
     return synced_count

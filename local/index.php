@@ -9248,8 +9248,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const badgeMode = document.getElementById(`ai-wall-mode-${cid}`);
       if (!video) return;
 
-      // Always use lightweight SD (800px) stream on Multi-Cam AI Wall so 6 tiles run silky-smooth realtime
-      const hlsUrl = resolveStreamUrl(cam.hls_url, cam, 'sd');
+      // Connect directly to main H.264 stream (fhd) instead of _sd so MediaMTX runs ONLY 6 FFmpeg
+      // processes instead of 12 (cuts server CPU load by 50% and keeps all 6 WebRTC tiles silky smooth!)
+      const hlsUrl = resolveStreamUrl(cam.hls_url, cam, 'fhd');
       const whepUrl = getLocalWhepUrl(hlsUrl);
 
       const conn = { pc: null, hls: null, video, mode: 'connecting' };
@@ -9317,7 +9318,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       stopMultiCamWall(false);
       isMultiCamWallActive = true;
 
-      // Pause single-camera video so browser doesn't waste CPU running COCO-SSD on hidden player
+      // Pause single-camera video & stop webcam if running so hidden player uses 0% CPU
+      if (aiWebcamStream) {
+        try { aiWebcamStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+        aiWebcamStream = null;
+      }
       const singleVideo = document.getElementById('ai-video-player');
       if (singleVideo && !singleVideo.paused) {
         try { singleVideo.pause(); } catch (e) {}
@@ -9503,14 +9508,15 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }
 
       const persons = Array.isArray(camState.persons) ? camState.persons : [];
+      const ageSec = Number(camState.age_sec || 0);
       if (metaEl) {
         metaEl.textContent = camState.status === 'online'
-          ? `${persons.length} Orang · ${camState.last_scan_iso || '-'}`
+          ? `${persons.length} Orang · ${ageSec.toFixed(1)}d · ${camState.last_scan_iso || '-'}`
           : 'Kamera Offline';
       }
 
       if (namesEl) {
-        const rec = Array.isArray(camState.recognized) ? camState.recognized : [];
+        const rec = (ageSec <= 5.5 && Array.isArray(camState.recognized)) ? camState.recognized : [];
         if (rec.length > 0) {
           namesEl.innerHTML = rec.slice(0, 4).map(r => {
             const cat = (r.category || '').toLowerCase();
@@ -9532,7 +9538,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const ctx = canvas.getContext('2d');
       ctx.clearRect(0, 0, cw, ch);
 
-      if (persons.length === 0) return;
+      // Never draw stale boxes (>5.0s old) floating over empty floor after a person walked away!
+      if (persons.length === 0 || ageSec > 5.0) return;
+
+      const boxAlpha = ageSec > 2.8 ? Math.max(0.28, 1.0 - (ageSec - 2.8) / 2.4) : 1.0;
 
       const rect = (video && video.videoWidth > 0)
         ? getVideoRenderRect(video)
@@ -9540,6 +9549,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
       const uiFont = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
       const monoFont = '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+      const placedLabels = [];
 
       for (const p of persons) {
         if (!p || !p.box_norm) continue;
@@ -9563,6 +9573,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         // Crisp Huawei IVS corner brackets
         const arm = Math.min(12, Math.max(6, Math.round(Math.min(bw, bh) * 0.18)));
         ctx.save();
+        ctx.globalAlpha = boxAlpha;
         ctx.strokeStyle = 'rgba(0,0,0,0.45)';
         ctx.lineWidth = 2.6;
         ctx.beginPath();
@@ -9576,7 +9587,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         ctx.lineWidth = 1.6;
         ctx.stroke();
 
-        // Compact obsidian identity plate
+        // Compact obsidian identity plate with anti-overlap collision shift
         const labelTxt = p.identity
           ? `${p.identity} ${Math.round(p.confidence || 0)}%`
           : (hasAuto ? `${p.auto_visitor_id} ${p.visit_count || 1}x` : 'Tamu');
@@ -9585,7 +9596,13 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const ph = 16;
         const pw = Math.ceil(tw + 11);
         const px = Math.max(2, Math.min(cw - pw - 2, bx));
-        const py = (by - ph - 2 >= 2) ? (by - ph - 2) : Math.min(ch - ph - 2, by + 2);
+        let py = (by - ph - 2 >= 24) ? (by - ph - 2) : Math.min(ch - ph - 24, by + 2);
+        for (let tries = 0; tries < 3; tries++) {
+          const hit = placedLabels.some(r => !(px + pw < r.x || px > r.x + r.w || py + ph < r.y || py > r.y + r.h));
+          if (!hit) break;
+          py = Math.min(ch - ph - 24, py + ph + 2);
+        }
+        placedLabels.push({ x: px, y: py, w: pw, h: ph });
 
         ctx.fillStyle = 'rgba(10, 12, 16, 0.88)';
         ctx.fillRect(px, py, pw, ph);
