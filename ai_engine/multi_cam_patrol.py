@@ -27,6 +27,7 @@ import json
 import time
 import logging
 import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import urllib.request
 import urllib.parse
 from pathlib import Path
@@ -46,7 +47,7 @@ SNAPSHOTS_DIR = PROJECT_ROOT / "assets" / "uploads" / "snapshots"
 def _set_ffmpeg_rtsp_env():
     opts = os.environ.get("OPENCV_FFMPEG_CAPTURE_OPTIONS", "")
     if "rtsp_transport" not in opts:
-        os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|stimeout;5000000"
+        os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|stimeout;4000000|analyzeduration;600000|probesize;600000"
 
 
 def _read_web_db_safe() -> Dict[str, Any]:
@@ -198,6 +199,9 @@ class MultiCamPatrolWorker:
         self._event_seq = 0
         self._last_logged_staff: Dict[str, float] = {}     # "camId:name" -> ts
         self._cam_active_vis: Dict[str, Dict[str, float]] = {}  # camId -> {vis_code: last_seen_ts}
+        self._cam_vis_misses: Dict[str, Dict[str, int]] = {}    # camId -> {vis_code: consecutive_missed_scans}
+        self._last_ingest_ts: Dict[str, float] = {}        # camId -> last browser wall ingest ts
+        self._analyze_lock = threading.Lock()
         self._analyze_frame_fn: Optional[Callable] = None
         self._auto_visitor_registry = None
         self._total_cycles = 0
@@ -262,7 +266,8 @@ class MultiCamPatrolWorker:
         auto_vis_enabled: bool,
         cooldown_sec: int,
         daily_mode: bool,
-        frame_override: Optional[np.ndarray] = None
+        frame_override: Optional[np.ndarray] = None,
+        skip_grab: bool = False
     ) -> Dict[str, Any]:
         """Grab & analyze one camera frame, update live state, and log events."""
         cam_id = str(cam.get("id", ""))
@@ -276,8 +281,8 @@ class MultiCamPatrolWorker:
             self._active_scanning_cam = cam_id
 
         frame = frame_override
-        source_used = "override"
-        if frame is None:
+        source_used = "wall_live" if frame is not None else "rtsp"
+        if frame is None and not skip_grab:
             # Prefer already-ready MediaMTX H.264 stream (never wakes idle runOnDemand transcoders!)
             if stream_path in ready_paths:
                 mtx_url = f"{_resolve_mediamtx_rtsp_base()}/{stream_path}"
@@ -312,23 +317,26 @@ class MultiCamPatrolWorker:
         # Determine which VIS-xxx codes were continuously visible on this camera in recent cycles
         with self._lock:
             prev_vis_map = dict(self._cam_active_vis.get(cam_id, {}))
-        # A visitor seen on this camera within the last 18s (2-3 patrol rounds) counts as continuous presence
-        active_vis_for_cam = {code for code, ts in prev_vis_map.items() if (now - ts) <= 18.0}
+            prev_miss_map = dict(self._cam_vis_misses.get(cam_id, {}))
+        # Keep continuous presence across slow cycles (up to 65s) so seated people NEVER inflate visit counts!
+        presence_window = max(65.0, float(cooldown_sec) * 3.0)
+        active_vis_for_cam = {code for code, ts in prev_vis_map.items() if (now - ts) <= presence_window}
 
         if self._analyze_frame_fn is None:
             with self._lock:
                 self._active_scanning_cam = None
             return {}
 
-        analysis = self._analyze_frame_fn(
-            frame=frame,
-            location_id="default",
-            auto_visitor=auto_vis_enabled,
-            auto_visitor_cooldown_sec=cooldown_sec,
-            auto_visitor_daily=daily_mode,
-            continuous_visitor_ids=active_vis_for_cam,
-            save_crops=True
-        )
+        with self._analyze_lock:
+            analysis = self._analyze_frame_fn(
+                frame=frame,
+                location_id="default",
+                auto_visitor=auto_vis_enabled,
+                auto_visitor_cooldown_sec=cooldown_sec,
+                auto_visitor_daily=daily_mode,
+                continuous_visitor_ids=active_vis_for_cam,
+                save_crops=True
+            )
 
         faces_raw = analysis.get("faces") or []
         persons_raw = analysis.get("persons") or []
@@ -418,11 +426,24 @@ class MultiCamPatrolWorker:
                         crop_img=None, now=now
                     )
 
-        # Refresh active VIS-xxx presence map for this camera
+        # Refresh active VIS-xxx presence map for this camera:
+        # Allow up to 2 consecutive scans without visible face while people are still present in the room
+        # (prevents seated desk workers glancing down at their keyboard from incrementing visit counts!)
+        next_vis_map = dict(seen_vis_this_frame)
+        next_miss_map: Dict[str, int] = {code: 0 for code in seen_vis_this_frame}
+        for old_code, old_ts in prev_vis_map.items():
+            if old_code in next_vis_map:
+                continue
+            misses = int(prev_miss_map.get(old_code, 0)) + 1
+            if len(persons_out) > 0 and misses <= 2 and (now - old_ts) <= presence_window:
+                next_vis_map[old_code] = old_ts
+                next_miss_map[old_code] = misses
+
         with self._lock:
-            self._cam_active_vis[cam_id] = seen_vis_this_frame
-            if seen_vis_this_frame and self._auto_visitor_registry is not None:
-                self._auto_visitor_registry.touch_active_visitors(list(seen_vis_this_frame.keys()), now_ts=now)
+            self._cam_active_vis[cam_id] = next_vis_map
+            self._cam_vis_misses[cam_id] = next_miss_map
+            if next_vis_map and self._auto_visitor_registry is not None:
+                self._auto_visitor_registry.touch_active_visitors(list(next_vis_map.keys()), now_ts=now)
 
         # Strip raw numpy crops from public faces list
         public_faces = []
@@ -517,6 +538,28 @@ class MultiCamPatrolWorker:
 
         threading.Thread(target=_post_visitor_event_to_php, args=(payload,), daemon=True).start()
 
+    def ingest_browser_frame(self, camera_id: str, frame: np.ndarray) -> Dict[str, Any]:
+        """
+        Ultra-fast (~120ms) frame analysis for an already-playing Multi-Cam AI Wall tile.
+        Eliminates 3-4s RTSP handshake latency so all 6 tiles get live AI boxes in ~1-2 seconds!
+        """
+        cams, auto_vis_enabled, cooldown_sec, daily_mode = self._get_cameras_and_settings()
+        cam_id_str = str(camera_id)
+        cam_obj = next((c for c in cams if str(c.get("id", "")) == cam_id_str), None)
+        if cam_obj is None:
+            cam_obj = {"id": cam_id_str, "title": f"Camera {cam_id_str}", "city": "", "streamPath": f"cam_live_{cam_id_str}", "rtsp_url": ""}
+        with self._lock:
+            self._last_ingest_ts[cam_id_str] = time.time()
+            self._turbo_until = max(self._turbo_until, time.time() + 12.0)
+        return self.scan_single_camera(
+            cam=cam_obj,
+            ready_paths=set(),
+            auto_vis_enabled=auto_vis_enabled,
+            cooldown_sec=cooldown_sec,
+            daily_mode=daily_mode,
+            frame_override=frame
+        )
+
     def get_status(self, since_event_id: int = 0) -> Dict[str, Any]:
         now = time.time()
         with self._lock:
@@ -530,7 +573,8 @@ class MultiCamPatrolWorker:
                 copy_st["age_sec"] = age
                 copy_st["is_scanning_now"] = (self._active_scanning_cam == cid)
                 cams_out[cid] = copy_st
-                if st.get("status") == "online" and age < 45.0:
+                is_skipped_live = self._is_camera_skipped(cid, now)
+                if st.get("status") == "online" and (age < 65.0 or is_skipped_live):
                     online_cnt += 1
                     total_persons += int(st.get("persons_count", 0))
             new_events = [e for e in self._recent_events if e["event_id"] > since_event_id][:25]
@@ -565,34 +609,54 @@ class MultiCamPatrolWorker:
                 ready_paths = _get_ready_mediamtx_paths()
                 scanned_any = False
 
+                # Filter cameras that actually need a server RTSP grab (skip active single-cam & freshly wall-ingested tiles!)
+                now_cycle = time.time()
+                due_cams = []
                 for cam in cams:
-                    if self._stop_evt.is_set() or not self.is_enabled():
-                        break
                     cam_id = str(cam.get("id", ""))
                     if not cam_id:
                         continue
-                    now = time.time()
-                    if self._is_camera_skipped(cam_id, now):
+                    if self._is_camera_skipped(cam_id, now_cycle):
                         continue
-
-                    try:
-                        self.scan_single_camera(
-                            cam=cam,
-                            ready_paths=ready_paths,
-                            auto_vis_enabled=auto_vis_enabled,
-                            cooldown_sec=cooldown_sec,
-                            daily_mode=daily_mode
-                        )
-                        scanned_any = True
-                    except Exception as cam_err:
-                        logger.warning(f"Patrol scan notice [CH {cam_id}]: {cam_err}")
-
-                    # Yield cleanly between cameras so live WebRTC recognition never waits!
                     with self._lock:
-                        is_turbo = time.time() < self._turbo_until
-                    pause = 0.22 if is_turbo else 0.85
-                    if self._stop_evt.wait(pause):
-                        break
+                        last_ing = self._last_ingest_ts.get(cam_id, 0.0)
+                    if (now_cycle - last_ing) < 7.0:
+                        continue
+                    due_cams.append(cam)
+
+                if due_cams:
+                    # Grab RTSP frames concurrently (max 3 workers) so 6 cameras finish in ~3-5s instead of 24s!
+                    def _grab_for_cam(c):
+                        sp = str(c.get("streamPath") or f"cam_live_{c.get('id', '')}")
+                        ru = str(c.get("rtsp_url") or "")
+                        fr = None
+                        if sp in ready_paths:
+                            fr = _grab_single_frame(f"{_resolve_mediamtx_rtsp_base()}/{sp}")
+                        if fr is None and ru:
+                            fr = _grab_single_frame(ru)
+                        return c, fr
+
+                    with ThreadPoolExecutor(max_workers=min(3, len(due_cams))) as pool:
+                        futures = [pool.submit(_grab_for_cam, c) for c in due_cams]
+                        for fut in as_completed(futures):
+                            if self._stop_evt.is_set() or not self.is_enabled():
+                                break
+                            try:
+                                cam, grabbed_frame = fut.result()
+                                self.scan_single_camera(
+                                    cam=cam,
+                                    ready_paths=ready_paths,
+                                    auto_vis_enabled=auto_vis_enabled,
+                                    cooldown_sec=cooldown_sec,
+                                    daily_mode=daily_mode,
+                                    frame_override=grabbed_frame,
+                                    skip_grab=True
+                                )
+                                scanned_any = True
+                            except Exception as cam_err:
+                                logger.warning(f"Patrol scan notice: {cam_err}")
+                            if self._stop_evt.wait(0.08):
+                                break
 
                 with self._lock:
                     self._total_cycles += 1

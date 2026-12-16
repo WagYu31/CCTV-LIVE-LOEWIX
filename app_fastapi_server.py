@@ -1069,6 +1069,27 @@ class PatrolToggleRequest(BaseModel):
     enabled: bool = True
 
 
+class PatrolIngestFrameRequest(BaseModel):
+    camera_id: str
+    img: str
+
+
+@app.post("/api/v1/patrol/ingest-frame")
+def api_patrol_ingest_frame(req: PatrolIngestFrameRequest):
+    """
+    Ultra-fast (~120ms) AI analysis for an already-playing Multi-Cam AI Wall tile in the browser.
+    Updates live patrol state immediately without waiting for server RTSP handshakes.
+    """
+    if not req.img:
+        raise HTTPException(status_code=400, detail="img base64 is required")
+    try:
+        frame = decode_image_input(req.img)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Invalid image: {e}")
+    state = multi_cam_patrol.ingest_browser_frame(req.camera_id, frame)
+    return {"success": True, "camera": state}
+
+
 @app.get("/api/v1/patrol/status")
 def api_patrol_status(
     wall: int = 0,

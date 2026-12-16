@@ -9383,10 +9383,94 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       });
 
       startPatrolPolling(true);
+      startWallFrameScanner();
+    }
+
+    let _wallFrameScanTimer = null;
+    let _wallFrameScanCursor = 0;
+    let _wallFrameScanBusy = false;
+    let _wallFrameCaptureCanvas = null;
+
+    function stopWallFrameScanner() {
+      if (_wallFrameScanTimer) {
+        clearTimeout(_wallFrameScanTimer);
+        _wallFrameScanTimer = null;
+      }
+      _wallFrameScanBusy = false;
+    }
+
+    function startWallFrameScanner() {
+      stopWallFrameScanner();
+      const tick = async () => {
+        if (!isMultiCamWallActive) return;
+        const cams = Array.isArray(localCameras) ? localCameras : [];
+        if (cams.length === 0) return;
+
+        if (!_wallFrameScanBusy && isAutoScanActive) {
+          // Pick next playing camera tile in round-robin order
+          let pickedCam = null;
+          let pickedVideo = null;
+          for (let i = 0; i < cams.length; i++) {
+            const idx = (_wallFrameScanCursor + i) % cams.length;
+            const c = cams[idx];
+            const v = document.getElementById(`ai-wall-video-${c.id}`);
+            if (v && v.videoWidth > 0 && v.videoHeight > 0 && v.readyState >= 2) {
+              pickedCam = c;
+              pickedVideo = v;
+              _wallFrameScanCursor = (idx + 1) % cams.length;
+              break;
+            }
+          }
+
+          if (pickedCam && pickedVideo) {
+            _wallFrameScanBusy = true;
+            const cid = String(pickedCam.id);
+            const tile = document.getElementById(`ai-wall-tile-${cid}`);
+            if (tile) tile.classList.add('is-scanning');
+            try {
+              const vw = pickedVideo.videoWidth;
+              const vh = pickedVideo.videoHeight;
+              const scale = Math.min(1, 860 / Math.max(vw, vh));
+              const cw = Math.max(64, Math.round(vw * scale));
+              const ch = Math.max(64, Math.round(vh * scale));
+              if (!_wallFrameCaptureCanvas) _wallFrameCaptureCanvas = document.createElement('canvas');
+              if (_wallFrameCaptureCanvas.width !== cw || _wallFrameCaptureCanvas.height !== ch) {
+                _wallFrameCaptureCanvas.width = cw;
+                _wallFrameCaptureCanvas.height = ch;
+              }
+              _wallFrameCaptureCanvas.getContext('2d').drawImage(pickedVideo, 0, 0, cw, ch);
+              const imgB64 = _wallFrameCaptureCanvas.toDataURL('image/jpeg', 0.80);
+
+              const res = await fetch('../api/deepface_proxy.php?endpoint=/api/v1/patrol/ingest-frame', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ camera_id: cid, img: imgB64 })
+              });
+              if (res.ok && isMultiCamWallActive) {
+                const data = await res.json();
+                if (data && data.success && data.camera) {
+                  _patrolLatestCameras[cid] = data.camera;
+                  renderMultiCamWallOverlays(_patrolLatestCameras);
+                }
+              }
+            } catch (e) {
+            } finally {
+              if (tile) tile.classList.remove('is-scanning');
+              _wallFrameScanBusy = false;
+            }
+          }
+        }
+
+        if (isMultiCamWallActive) {
+          _wallFrameScanTimer = setTimeout(tick, 140);
+        }
+      };
+      _wallFrameScanTimer = setTimeout(tick, 350);
     }
 
     function stopMultiCamWall(resumeSingleCam = false) {
       isMultiCamWallActive = false;
+      stopWallFrameScanner();
       for (const cid of Object.keys(_wallConnections)) {
         const c = _wallConnections[cid];
         if (c && c.pc) {
@@ -9493,7 +9577,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       tile.classList.toggle('is-scanning', Boolean(camState && camState.is_scanning_now));
 
       if (!camState) {
-        if (metaEl) metaEl.textContent = 'Menunggu scan AI...';
+        if (metaEl) metaEl.textContent = (video && video.videoWidth > 0) ? 'Memindai AI...' : 'Menghubungkan...';
         return;
       }
 
