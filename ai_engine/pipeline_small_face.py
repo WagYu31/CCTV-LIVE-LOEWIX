@@ -500,15 +500,25 @@ class SmallFaceRecognitionPipeline:
 
                         dl = abs(float(nose[0] - eye_l[0]))
                         dr = abs(float(eye_r[0] - nose[0]))
-                        yaw_sym = min(dl, dr) / max(dl, dr, 1e-5)
-                        is_frontal = bool(yaw_sym >= 0.30 and conf >= 0.72)
+                        raw_yaw_sym = min(dl, dr) / max(dl, dr, 1e-5)
+
+                        # Signed nose-between-eyes symmetry: prevents extreme 70-85 deg side profiles
+                        # (where the nose protrudes PAST both collapsed eyes) from falsely scoring high via abs()!
+                        eye_min_x = min(float(eye_l[0]), float(eye_r[0]))
+                        eye_max_x = max(float(eye_l[0]), float(eye_r[0]))
+                        signed_dl = float(nose[0]) - eye_min_x
+                        signed_dr = eye_max_x - float(nose[0])
+                        nose_inside_eyes = bool(signed_dl > 0.0 and signed_dr > 0.0)
+                        frontal_sym = (min(signed_dl, signed_dr) / max(signed_dl, signed_dr, 1e-5)) if nose_inside_eyes else 0.0
+                        eye_width_ratio = eye_dist / max(1.0, float(fw))
+                        is_frontal = bool(nose_inside_eyes and frontal_sym >= 0.35 and eye_width_ratio >= 0.28 and conf >= 0.72)
 
                         if strict:
-                            # Allow frontal + 3/4 side-profile (up to ~65 deg yaw & ceiling-camera downward pitch)
+                            # Allow frontal + 3/4 side-profile (for matching existing staff/VIS)
                             # while rejecting collapsed extreme 90-deg profiles / inverted noise
                             if eye_dist < max(6.5, fw * 0.12):
                                 return None
-                            if yaw_sym < 0.04:
+                            if raw_yaw_sym < 0.04:
                                 return None
                             if float(nose[1]) < eye_mid_y + eye_dist * 0.02 or mouth_mid_y < float(nose[1]) + eye_dist * 0.02:
                                 return None
@@ -531,7 +541,10 @@ class SmallFaceRecognitionPipeline:
                             return {
                                 "box": (fx, fy, fw, fh),
                                 "confidence": conf,
-                                "yaw_sym": round(yaw_sym, 3),
+                                "yaw_sym": round(frontal_sym, 3),
+                                "frontal_sym": round(frontal_sym, 3),
+                                "nose_inside_eyes": nose_inside_eyes,
+                                "eye_width_ratio": round(eye_width_ratio, 3),
                                 "is_frontal": is_frontal,
                                 "landmarks": landmarks.tolist(),
                                 "face_img": aligned_arc,

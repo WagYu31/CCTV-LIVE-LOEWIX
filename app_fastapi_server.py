@@ -1050,9 +1050,16 @@ def _analyze_full_frame(
             continue
         dl = abs(float(nose[0] - eye_l[0]))
         dr = abs(float(eye_r[0] - nose[0]))
-        yaw_sym = min(dl, dr) / max(dl, dr, 1e-5)
-        if yaw_sym < 0.04:
+        raw_yaw_sym = min(dl, dr) / max(dl, dr, 1e-5)
+        if raw_yaw_sym < 0.04:
             continue
+        eye_min_x = min(float(eye_l[0]), float(eye_r[0]))
+        eye_max_x = max(float(eye_l[0]), float(eye_r[0]))
+        signed_dl = float(nose[0]) - eye_min_x
+        signed_dr = eye_max_x - float(nose[0])
+        nose_inside_eyes = bool(signed_dl > 0.0 and signed_dr > 0.0)
+        frontal_sym = (min(signed_dl, signed_dr) / max(signed_dl, signed_dr, 1e-5)) if nose_inside_eyes else 0.0
+        eye_width_ratio = eye_dist / max(1.0, float(fw))
         if float(nose[1]) < eye_mid_y + eye_dist * 0.02 or mouth_mid_y < float(nose[1]) + eye_dist * 0.02:
             continue
 
@@ -1095,8 +1102,11 @@ def _analyze_full_frame(
             face_info = {
                 "box": (fx, fy, fw, fh),
                 "confidence": conf,
-                "yaw_sym": round(yaw_sym, 3),
-                "is_frontal": bool(yaw_sym >= 0.30 and conf >= 0.72),
+                "yaw_sym": round(frontal_sym, 3),
+                "frontal_sym": round(frontal_sym, 3),
+                "nose_inside_eyes": nose_inside_eyes,
+                "eye_width_ratio": round(eye_width_ratio, 3),
+                "is_frontal": bool(nose_inside_eyes and frontal_sym >= 0.35 and eye_width_ratio >= 0.28 and conf >= 0.72),
                 "landmarks": lm.tolist(),
                 "face_img": aligned_arc,
                 "facenet_img": aligned_fn,
@@ -1421,6 +1431,10 @@ async def websocket_live_feed(websocket: WebSocket, camera_id: str):
 async def startup_event():
     init_db()
     auto_visitor_registry.init_and_load()
+    try:
+        auto_visitor_registry.merge_duplicate_visitors(sf_thresh=0.42, arc_thresh=0.42)
+    except Exception as merge_err:
+        logger.warning(f"Auto-visitor dedup notice: {merge_err}")
     # Rebuild Dual FAISS (ArcFace 512-D + FaceNet 128-D) cleanly from web DB (no stale/duplicate vectors)
     try:
         sync_registered_faces_from_web_db(force_rebuild=True)

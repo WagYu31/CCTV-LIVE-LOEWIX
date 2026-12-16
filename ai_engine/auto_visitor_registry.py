@@ -316,14 +316,37 @@ class AutoVisitorRegistry:
             return None
 
         conf = float(face_info.get("confidence", 0.0))
-        yaw_sym = float(face_info.get("yaw_sym", 0.0))
-        sharpness = _compute_sharpness(sf_img)
         box = face_info.get("box") or (0, 0, 40, 40)
-        box_min = min(int(box[2]), int(box[3])) if len(box) >= 4 else 40
+        box_w = int(box[2]) if len(box) >= 4 else 40
+        box_h = int(box[3]) if len(box) >= 4 else 40
+        box_min = min(box_w, box_h)
+
+        # True signed frontal symmetry (blocks 65-85 deg extreme side profiles whose nose pokes past both eyes)
+        if "frontal_sym" in face_info and "nose_inside_eyes" in face_info and "eye_width_ratio" in face_info:
+            frontal_sym = float(face_info.get("frontal_sym", 0.0))
+            nose_inside_eyes = bool(face_info.get("nose_inside_eyes", False))
+            eye_width_ratio = float(face_info.get("eye_width_ratio", 0.0))
+        elif isinstance(face_info.get("landmarks"), (list, tuple)) and len(face_info["landmarks"]) >= 3:
+            el, er, nose = face_info["landmarks"][0], face_info["landmarks"][1], face_info["landmarks"][2]
+            emin = min(float(el[0]), float(er[0]))
+            emax = max(float(el[0]), float(er[0]))
+            sdl = float(nose[0]) - emin
+            sdr = emax - float(nose[0])
+            nose_inside_eyes = bool(sdl > 0.0 and sdr > 0.0)
+            frontal_sym = (min(sdl, sdr) / max(sdl, sdr, 1e-5)) if nose_inside_eyes else 0.0
+            edist = float(((float(er[0]) - float(el[0])) ** 2 + (float(er[1]) - float(el[1])) ** 2) ** 0.5)
+            eye_width_ratio = edist / max(1.0, float(box_w))
+        else:
+            frontal_sym = float(face_info.get("yaw_sym", 0.0))
+            nose_inside_eyes = frontal_sym >= 0.30
+            eye_width_ratio = 0.42 if nose_inside_eyes else 0.20
+
+        sharpness = _compute_sharpness(sf_img)
         quality = round(
-            min(1.0, conf) * 0.45
-            + min(1.0, yaw_sym / 0.65) * 0.35
-            + min(1.0, sharpness / 90.0) * 0.20,
+            min(1.0, conf) * 0.40
+            + min(1.0, frontal_sym / 0.70) * 0.35
+            + min(1.0, eye_width_ratio / 0.48) * 0.10
+            + min(1.0, sharpness / 90.0) * 0.15,
             4
         )
 
@@ -339,11 +362,11 @@ class AutoVisitorRegistry:
             sf_margin = best_sf - second_sf
 
             # Fast SFace match (~0.2ms search!)
-            if best_sf_vid is not None and best_sf >= 0.44 and (len(sf_ranked) == 1 or sf_margin >= 0.05):
+            if best_sf_vid is not None and best_sf >= 0.42 and (len(sf_ranked) == 1 or sf_margin >= 0.05):
                 matched_vid = best_sf_vid
                 match_sim = best_sf
-            elif best_sf_vid is not None and best_sf >= 0.32:
-                # Borderline zone: verify with ArcFace 512-D before deciding match vs ambiguous
+            elif best_sf_vid is not None and best_sf >= 0.28:
+                # Borderline zone (different camera lens / glasses glare / slight angle): verify with ArcFace 512-D
                 if arc_norm is None and pipeline_obj is not None and face_info.get("face_img") is not None:
                     raw_arc = pipeline_obj.extract_arcface_embedding(face_info["face_img"], detect_if_needed=False)
                     face_info["_arc_emb"] = raw_arc
@@ -352,16 +375,18 @@ class AutoVisitorRegistry:
                 arc_map = dict(arc_ranked)
                 best_arc_vid = arc_ranked[0][0] if arc_ranked else None
                 best_arc = arc_ranked[0][1] if arc_ranked else 0.0
+                second_arc = arc_ranked[1][1] if len(arc_ranked) > 1 else 0.0
+                arc_margin = best_arc - second_arc
                 cand_arc = float(arc_map.get(best_sf_vid, 0.0))
 
-                if best_arc_vid == best_sf_vid and (cand_arc >= 0.34 or (best_sf >= 0.37 and cand_arc >= 0.29)):
+                if best_arc_vid == best_sf_vid and (cand_arc >= 0.32 or (best_sf >= 0.35 and cand_arc >= 0.28)):
                     matched_vid = best_sf_vid
                     match_sim = round(0.55 * best_sf + 0.45 * cand_arc, 4)
-                elif best_arc_vid is not None and best_arc >= 0.42:
+                elif best_arc_vid is not None and best_arc >= 0.40 and (len(arc_ranked) == 1 or arc_margin >= 0.05):
                     matched_vid = best_arc_vid
                     match_sim = best_arc
-                elif best_sf >= 0.33 or best_arc >= 0.30:
-                    # Ambiguous zone — wait for a clearer frame instead of creating duplicate ID!
+                elif best_sf >= 0.28 or best_arc >= 0.27:
+                    # Ambiguous zone — wait for a clearer frontal frame instead of creating duplicate ID!
                     ambiguous = True
 
             # ------------------------------------------------------------------
@@ -399,9 +424,15 @@ class AutoVisitorRegistry:
                     vis["last_visit_ts"] = ts
                 vis["last_seen_ts"] = ts
 
-                # Upgrade portrait if new crop is noticeably sharper & more frontal
+                # Upgrade portrait ONLY if new crop is genuinely frontal, sharp, and noticeably better
                 new_snap = vis.get("snapshot_path") or ""
-                if quality > float(vis.get("best_quality", 0.0)) + 0.08 and conf >= 0.70 and yaw_sym >= 0.28:
+                if (
+                    quality > float(vis.get("best_quality", 0.0)) + 0.06
+                    and conf >= 0.78
+                    and nose_inside_eyes
+                    and frontal_sym >= 0.38
+                    and eye_width_ratio >= 0.30
+                ):
                     saved_snap = _save_visitor_thumbnail(vis_code, crop_img, face_info.get("face_img"))
                     if saved_snap:
                         new_snap = saved_snap
@@ -422,13 +453,19 @@ class AutoVisitorRegistry:
                     float(vis["best_quality"]), new_snap, matched_vid
                 ))
 
-                # Adaptive multi-angle enrichment (up to 5 diverse angle pairs = 10 SFace vectors)
+                # Adaptive multi-angle & multi-lens enrichment (up to 10 diverse vectors per visitor).
+                # Allows a verified frontal ID to gradually recognize slight 3/4 turns & different camera lenses
+                # without ever absorbing another person or extreme side-profile noise.
                 if (
                     sf_norm is not None
-                    and match_sim >= 0.46
-                    and quality >= 0.62
-                    and conf >= 0.72
-                    and yaw_sym >= 0.25
+                    and match_sim >= 0.44
+                    and (len(sf_ranked) == 1 or second_sf < 0.28)
+                    and reg_sf_sim < 0.26
+                    and quality >= 0.58
+                    and conf >= 0.74
+                    and nose_inside_eyes
+                    and frontal_sym >= 0.26
+                    and eye_width_ratio >= 0.25
                     and self._count_vectors_for_visitor_locked(matched_vid, "sface") < 10
                     and self._max_self_sim_locked(matched_vid, sf_norm, "sface") <= 0.90
                 ):
@@ -476,8 +513,18 @@ class AutoVisitorRegistry:
             if reg_sf_sim >= 0.26 or reg_arc_sim >= 0.26:
                 return None
 
-            # Strict Enrollment Quality Gate (prevents blurry/motion-smear/distant duplicate IDs)
-            if conf < 0.72 or yaw_sym < 0.25 or sharpness < 20.0 or box_min < 24:
+            # Strict True-Frontal Enrollment Quality Gate:
+            # Side profiles (65-85 deg) and blurry distant faces wait as 'Pengunjung' until the person
+            # turns reasonably frontal (nose strictly between both eyes, both eyes clearly separated),
+            # preventing 1 visitor from splitting into multiple VIS-xxx IDs across angles/cameras!
+            if (
+                conf < 0.78
+                or not nose_inside_eyes
+                or frontal_sym < 0.38
+                or eye_width_ratio < 0.30
+                or sharpness < 20.0
+                or box_min < 24
+            ):
                 return None
 
             # Final ArcFace anti-duplicate cross-check before minting a brand-new ID
@@ -490,8 +537,10 @@ class AutoVisitorRegistry:
                 arc_ranked = self._search_vectors_locked(arc_norm, self._arc_ids, self._arc_vecs)
                 if arc_ranked:
                     arc_vid, arc_top = arc_ranked[0]
-                    if arc_top >= 0.38 and arc_vid in self._visitors:
-                        # Caught by ArcFace across extreme angle/lighting -> match existing visitor!
+                    arc_second = arc_ranked[1][1] if len(arc_ranked) > 1 else 0.0
+                    arc_margin = arc_top - arc_second
+                    if arc_top >= 0.36 and (len(arc_ranked) == 1 or arc_margin >= 0.04) and arc_vid in self._visitors:
+                        # Caught by ArcFace across extreme angle/lighting/lens -> match existing visitor!
                         vis = self._visitors[arc_vid]
                         vis_code = str(vis["visitor_code"])
                         prev_last_seen = float(vis["last_seen_ts"] or 0.0)
@@ -520,6 +569,21 @@ class AutoVisitorRegistry:
                             SET visit_count = ?, today_date = ?, today_visits = ?, last_seen_ts = ?, last_visit_ts = ?
                             WHERE id = ?
                         """, (int(vis["visit_count"]), vis["today_date"], int(vis["today_visits"]), ts, float(vis["last_visit_ts"]), arc_vid))
+                        # Also adapt this new camera-lens embedding so future SFace lookups match instantly
+                        if arc_top >= 0.44 and sf_norm is not None and self._count_vectors_for_visitor_locked(arc_vid, "sface") < 10:
+                            cur.execute(
+                                "INSERT INTO auto_visitor_vectors (visitor_id, model_type, vector_blob, quality) VALUES (?, ?, ?, ?)",
+                                (arc_vid, "sface", sf_norm.astype(np.float32).tobytes(), quality)
+                            )
+                            self._sf_ids.append(arc_vid)
+                            self._sf_vecs.append(sf_norm)
+                            if self._count_vectors_for_visitor_locked(arc_vid, "arcface") < 10:
+                                cur.execute(
+                                    "INSERT INTO auto_visitor_vectors (visitor_id, model_type, vector_blob, quality) VALUES (?, ?, ?, ?)",
+                                    (arc_vid, "arcface", arc_norm.astype(np.float32).tobytes(), quality)
+                                )
+                                self._arc_ids.append(arc_vid)
+                                self._arc_vecs.append(arc_norm)
                         conn.commit()
                         conn.close()
                         return {
@@ -533,7 +597,7 @@ class AutoVisitorRegistry:
                             "first_seen": datetime.fromtimestamp(float(vis["first_seen_ts"])).strftime("%Y-%m-%d %H:%M:%S"),
                             "last_seen": datetime.fromtimestamp(float(vis["last_seen_ts"])).strftime("%Y-%m-%d %H:%M:%S"),
                         }
-                    if arc_top >= 0.31:
+                    if arc_top >= 0.27:
                         return None
 
             # ------------------------------------------------------------------
@@ -601,7 +665,7 @@ class AutoVisitorRegistry:
                 "is_active": 1
             }
             self._code_to_id[vis_code.upper()] = new_vid
-            logger.info(f"🆕 Auto-generated visitor {vis_code} (conf={conf:.2f}, yaw={yaw_sym:.2f}, sharp={sharpness:.1f})")
+            logger.info(f"🆕 Auto-generated visitor {vis_code} (conf={conf:.2f}, frontal={frontal_sym:.2f}, eye_r={eye_width_ratio:.2f}, sharp={sharpness:.1f})")
 
             return {
                 "visitor_code": vis_code,
@@ -695,6 +759,114 @@ class AutoVisitorRegistry:
                 self._reload_cache_locked()
                 logger.info(f"🛡️ Auto-purged {len(retired_codes)} VIS profile(s) overlapping registered staff: {retired_codes}")
         return retired_codes
+
+    def merge_duplicate_visitors(self, sf_thresh: float = 0.42, arc_thresh: float = 0.42) -> List[Tuple[str, str]]:
+        """
+        Auto-merge active VIS-xxx profiles whose stored vectors strongly match the same person
+        (e.g. two frontal profiles minted across different lighting/lenses). Keeps the earlier ID
+        (upgrading its portrait if the duplicate was sharper/more frontal), combines visit counts,
+        transfers diverse vectors up to 10/model, and retires the duplicate.
+        """
+        self._ensure_ready()
+        merged_pairs: List[Tuple[str, str]] = []
+        with self._lock:
+            ordered_ids = sorted(self._visitors.keys())
+            if len(ordered_ids) < 2:
+                return merged_pairs
+
+            sf_by_vid: Dict[int, List[np.ndarray]] = {}
+            for vid, vec in zip(self._sf_ids, self._sf_vecs):
+                sf_by_vid.setdefault(vid, []).append(vec)
+            arc_by_vid: Dict[int, List[np.ndarray]] = {}
+            for vid, vec in zip(self._arc_ids, self._arc_vecs):
+                arc_by_vid.setdefault(vid, []).append(vec)
+
+            def _pair_max(a_vecs, b_vecs) -> float:
+                if not a_vecs or not b_vecs:
+                    return 0.0
+                return float(np.max(np.dot(np.vstack(a_vecs), np.vstack(b_vecs).T)))
+
+            retired = set()
+            conn = None
+            try:
+                for i, keep_id in enumerate(ordered_ids):
+                    if keep_id in retired:
+                        continue
+                    for dup_id in ordered_ids[i + 1:]:
+                        if dup_id in retired:
+                            continue
+                        sf_sim = _pair_max(sf_by_vid.get(keep_id), sf_by_vid.get(dup_id))
+                        arc_sim = _pair_max(arc_by_vid.get(keep_id), arc_by_vid.get(dup_id))
+                        same_person = (
+                            (sf_sim >= sf_thresh and (arc_sim == 0.0 or arc_sim >= 0.34))
+                            or (arc_sim >= arc_thresh and (sf_sim == 0.0 or sf_sim >= 0.32))
+                        )
+                        if not same_person:
+                            continue
+                        if conn is None:
+                            conn = get_db_connection()
+                        cur = conn.cursor()
+                        keep = self._visitors[keep_id]
+                        dup = self._visitors[dup_id]
+                        keep_code = str(keep["visitor_code"])
+                        dup_code = str(dup["visitor_code"])
+
+                        new_total = int(keep["visit_count"]) + int(dup["visit_count"])
+                        same_day = str(keep.get("today_date", "")) == str(dup.get("today_date", ""))
+                        new_today = (int(keep["today_visits"]) + int(dup["today_visits"])) if same_day else max(int(keep["today_visits"]), int(dup["today_visits"]))
+                        new_today_date = max(str(keep.get("today_date", "")), str(dup.get("today_date", "")))
+                        new_first = min(float(keep["first_seen_ts"]), float(dup["first_seen_ts"]))
+                        new_last = max(float(keep["last_seen_ts"]), float(dup["last_seen_ts"]))
+                        new_last_visit = max(float(keep["last_visit_ts"]), float(dup["last_visit_ts"]))
+                        new_qual = float(keep.get("best_quality", 0.0))
+                        new_snap = str(keep.get("snapshot_path") or "")
+                        if float(dup.get("best_quality", 0.0)) > new_qual and dup.get("snapshot_path"):
+                            new_qual = float(dup["best_quality"])
+                            new_snap = str(dup["snapshot_path"])
+
+                        cur.execute("""
+                            UPDATE auto_visitors
+                            SET visit_count = ?, today_date = ?, today_visits = ?,
+                                first_seen_ts = ?, last_seen_ts = ?, last_visit_ts = ?,
+                                best_quality = ?, snapshot_path = ?
+                            WHERE id = ?
+                        """, (new_total, new_today_date, new_today, new_first, new_last, new_last_visit, new_qual, new_snap, keep_id))
+
+                        for mtype, store in (("sface", sf_by_vid), ("arcface", arc_by_vid)):
+                            existing_vecs = store.setdefault(keep_id, [])
+                            for dv in store.get(dup_id, []):
+                                if len(existing_vecs) >= 10:
+                                    break
+                                max_s = max((float(np.dot(ev, dv)) for ev in existing_vecs), default=-1.0)
+                                if max_s <= 0.90:
+                                    cur.execute(
+                                        "INSERT INTO auto_visitor_vectors (visitor_id, model_type, vector_blob, quality) VALUES (?, ?, ?, ?)",
+                                        (keep_id, mtype, dv.astype(np.float32).tobytes(), new_qual)
+                                    )
+                                    existing_vecs.append(dv)
+
+                        cur.execute(
+                            "UPDATE auto_visitors SET is_active = 0, promoted_to_name = ? WHERE id = ?",
+                            (f"MERGED_INTO_{keep_code}", dup_id)
+                        )
+                        keep.update({
+                            "visit_count": new_total, "today_date": new_today_date, "today_visits": new_today,
+                            "first_seen_ts": new_first, "last_seen_ts": new_last, "last_visit_ts": new_last_visit,
+                            "best_quality": new_qual, "snapshot_path": new_snap
+                        })
+                        retired.add(dup_id)
+                        merged_pairs.append((dup_code, keep_code))
+
+                if conn is not None:
+                    conn.commit()
+                    conn.close()
+                    self._reload_cache_locked()
+                    logger.info(f"🔗 Auto-merged {len(merged_pairs)} duplicate VIS profile(s): {merged_pairs}")
+            except Exception as e:
+                if conn is not None:
+                    conn.close()
+                logger.warning(f"Auto-merge duplicate notice: {e}")
+        return merged_pairs
 
     def reset_all(self) -> int:
         """Clear all anonymous auto-generated VIS-xxx profiles and their vectors."""
