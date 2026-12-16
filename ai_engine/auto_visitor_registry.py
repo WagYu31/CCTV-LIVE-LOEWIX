@@ -361,17 +361,22 @@ class AutoVisitorRegistry:
             second_sf = sf_ranked[1][1] if len(sf_ranked) > 1 else 0.0
             sf_margin = best_sf - second_sf
 
-            # Fast SFace match (~0.2ms search!)
-            if best_sf_vid is not None and best_sf >= 0.42 and (len(sf_ranked) == 1 or sf_margin >= 0.05):
+            # Dual-model anti-hijack matching:
+            # - SFace-only express path ONLY at ultra-high similarity (>= 0.56) & wide margin (>= 0.14)
+            #   so two different people of the same gender can never merge in a small 2-3 person gallery!
+            # - All other candidates (>= 0.28) are ALWAYS cross-verified with ArcFace 512-D.
+            cand_arc = 0.0
+            has_arc_gallery = bool(self._arc_vecs)
+            if best_sf_vid is not None and best_sf >= 0.56 and (len(sf_ranked) == 1 or sf_margin >= 0.14):
                 matched_vid = best_sf_vid
                 match_sim = best_sf
+                cand_arc = best_sf if not has_arc_gallery else 0.0
             elif best_sf_vid is not None and best_sf >= 0.28:
-                # Borderline zone (different camera lens / glasses glare / slight angle): verify with ArcFace 512-D
-                if arc_norm is None and pipeline_obj is not None and face_info.get("face_img") is not None:
+                if has_arc_gallery and arc_norm is None and pipeline_obj is not None and face_info.get("face_img") is not None:
                     raw_arc = pipeline_obj.extract_arcface_embedding(face_info["face_img"], detect_if_needed=False)
                     face_info["_arc_emb"] = raw_arc
                     arc_norm = _l2_normalize(raw_arc)
-                arc_ranked = self._search_vectors_locked(arc_norm, self._arc_ids, self._arc_vecs) if arc_norm is not None else []
+                arc_ranked = self._search_vectors_locked(arc_norm, self._arc_ids, self._arc_vecs) if (has_arc_gallery and arc_norm is not None) else []
                 arc_map = dict(arc_ranked)
                 best_arc_vid = arc_ranked[0][0] if arc_ranked else None
                 best_arc = arc_ranked[0][1] if arc_ranked else 0.0
@@ -379,15 +384,18 @@ class AutoVisitorRegistry:
                 arc_margin = best_arc - second_arc
                 cand_arc = float(arc_map.get(best_sf_vid, 0.0))
 
-                if best_arc_vid == best_sf_vid and (cand_arc >= 0.32 or (best_sf >= 0.35 and cand_arc >= 0.28)):
+                if best_arc_vid == best_sf_vid and (cand_arc >= 0.34 or (best_sf >= 0.40 and cand_arc >= 0.29)):
                     matched_vid = best_sf_vid
                     match_sim = round(0.55 * best_sf + 0.45 * cand_arc, 4)
-                elif best_arc_vid is not None and best_arc >= 0.40 and (len(arc_ranked) == 1 or arc_margin >= 0.05):
+                elif best_arc_vid is not None and best_arc >= 0.46 and (len(arc_ranked) == 1 or arc_margin >= 0.08) and best_sf >= 0.22:
                     matched_vid = best_arc_vid
                     match_sim = best_arc
-                elif best_sf >= 0.28 or best_arc >= 0.27:
-                    # Ambiguous zone — wait for a clearer frontal frame instead of creating duplicate ID!
+                    cand_arc = best_arc
+                elif best_arc >= 0.29 or (best_sf >= 0.34 and (not has_arc_gallery or arc_norm is None or cand_arc >= 0.24)):
+                    # Ambiguous zone (both models moderately close, or ArcFace unavailable) — wait for clearer frame!
                     ambiguous = True
+                # Otherwise SFace was moderate (e.g. 0.32-0.43) while ArcFace strongly disagreed (< 0.24):
+                # treat as a genuinely different person and allow enrollment into their own VIS-xxx ID!
 
             # ------------------------------------------------------------------
             # CASE A: MATCHED EXISTING ANONYMOUS VISITOR (VIS-xxx)
@@ -454,18 +462,26 @@ class AutoVisitorRegistry:
                 ))
 
                 # Adaptive multi-angle & multi-lens enrichment (up to 10 diverse vectors per visitor).
-                # Allows a verified frontal ID to gradually recognize slight 3/4 turns & different camera lenses
-                # without ever absorbing another person or extreme side-profile noise.
+                # Requires strong dual-model consensus (SFace + ArcFace) so a different person's face can NEVER
+                # poison an existing VIS-xxx profile!
+                is_likely_staff = (
+                    ((reg_sf_sim >= 0.32 and reg_arc_sim >= 0.28) or reg_sf_sim >= 0.44 or reg_arc_sim >= 0.38)
+                    if reg_arc_sim > 0.0
+                    else (reg_sf_sim >= 0.36)
+                )
+                arc_enrichment_ok = (not has_arc_gallery) or (cand_arc >= 0.38) or (best_sf >= 0.62)
                 if (
                     sf_norm is not None
-                    and match_sim >= 0.44
+                    and match_sim >= 0.48
+                    and best_sf >= 0.46
+                    and arc_enrichment_ok
                     and (len(sf_ranked) == 1 or second_sf < 0.28)
-                    and reg_sf_sim < 0.26
-                    and quality >= 0.58
-                    and conf >= 0.74
+                    and not is_likely_staff
+                    and quality >= 0.62
+                    and conf >= 0.78
                     and nose_inside_eyes
-                    and frontal_sym >= 0.26
-                    and eye_width_ratio >= 0.25
+                    and frontal_sym >= 0.30
+                    and eye_width_ratio >= 0.28
                     and self._count_vectors_for_visitor_locked(matched_vid, "sface") < 10
                     and self._max_self_sim_locked(matched_vid, sf_norm, "sface") <= 0.90
                 ):
@@ -509,8 +525,14 @@ class AutoVisitorRegistry:
             if ambiguous:
                 return None
 
-            # Registered-Staff Shield: never mint VIS-xxx for a blurry/sideways/distant registered employee!
-            if reg_sf_sim >= 0.26 or reg_arc_sim >= 0.26:
+            # Dual-Model Registered-Staff Shield: never mint VIS-xxx for a blurry/sideways/distant registered
+            # employee, while allowing genuinely distinct strangers (e.g. SFace 0.32 but ArcFace 0.18) to enroll!
+            is_likely_staff_enroll = (
+                ((reg_sf_sim >= 0.32 and reg_arc_sim >= 0.28) or reg_sf_sim >= 0.44 or reg_arc_sim >= 0.38)
+                if reg_arc_sim > 0.0
+                else (reg_sf_sim >= 0.36)
+            )
+            if is_likely_staff_enroll:
                 return None
 
             # Strict True-Frontal Enrollment Quality Gate:
@@ -539,7 +561,7 @@ class AutoVisitorRegistry:
                     arc_vid, arc_top = arc_ranked[0]
                     arc_second = arc_ranked[1][1] if len(arc_ranked) > 1 else 0.0
                     arc_margin = arc_top - arc_second
-                    if arc_top >= 0.36 and (len(arc_ranked) == 1 or arc_margin >= 0.04) and arc_vid in self._visitors:
+                    if arc_top >= 0.38 and (len(arc_ranked) == 1 or arc_margin >= 0.05) and (best_sf >= 0.20 or arc_top >= 0.46) and arc_vid in self._visitors:
                         # Caught by ArcFace across extreme angle/lighting/lens -> match existing visitor!
                         vis = self._visitors[arc_vid]
                         vis_code = str(vis["visitor_code"])
@@ -597,7 +619,7 @@ class AutoVisitorRegistry:
                             "first_seen": datetime.fromtimestamp(float(vis["first_seen_ts"])).strftime("%Y-%m-%d %H:%M:%S"),
                             "last_seen": datetime.fromtimestamp(float(vis["last_seen_ts"])).strftime("%Y-%m-%d %H:%M:%S"),
                         }
-                    if arc_top >= 0.27:
+                    if arc_top >= 0.30:
                         return None
 
             # ------------------------------------------------------------------
@@ -728,21 +750,37 @@ class AutoVisitorRegistry:
         self._ensure_ready()
         retired_codes: List[str] = []
         with self._lock:
-            to_retire = set()
-            if sf_vdb is not None and sf_vdb.size() > 0:
+            max_sf: Dict[int, float] = {}
+            max_arc: Dict[int, float] = {}
+            has_sf_db = sf_vdb is not None and sf_vdb.size() > 0
+            has_arc_db = arc_vdb is not None and arc_vdb.size() > 0
+            if has_sf_db:
                 for vid, vec in zip(self._sf_ids, self._sf_vecs):
-                    if vid in to_retire or vid not in self._visitors:
+                    if vid not in self._visitors:
                         continue
                     hits = sf_vdb.search(vec.tolist(), top_k=1)
-                    if hits and float(hits[0].get("similarity", 0.0)) >= sf_thresh:
-                        to_retire.add(vid)
-            if arc_vdb is not None and arc_vdb.size() > 0:
+                    if hits:
+                        sv = float(hits[0].get("similarity", 0.0))
+                        if sv > max_sf.get(vid, 0.0):
+                            max_sf[vid] = sv
+            if has_arc_db:
                 for vid, vec in zip(self._arc_ids, self._arc_vecs):
-                    if vid in to_retire or vid not in self._visitors:
+                    if vid not in self._visitors:
                         continue
                     hits = arc_vdb.search(vec.tolist(), top_k=1)
-                    if hits and float(hits[0].get("similarity", 0.0)) >= arc_thresh:
+                    if hits:
+                        av = float(hits[0].get("similarity", 0.0))
+                        if av > max_arc.get(vid, 0.0):
+                            max_arc[vid] = av
+            to_retire = set()
+            for vid in list(self._visitors.keys()):
+                ms = max_sf.get(vid, 0.0)
+                ma = max_arc.get(vid, 0.0)
+                if has_sf_db and has_arc_db and ma > 0.0:
+                    if (ms >= sf_thresh and ma >= max(0.28, arc_thresh - 0.04)) or ms >= 0.46 or ma >= 0.42:
                         to_retire.add(vid)
+                elif ms >= max(0.40, sf_thresh + 0.06) or ma >= max(0.40, arc_thresh + 0.06):
+                    to_retire.add(vid)
 
             if to_retire:
                 conn = get_db_connection()
@@ -798,8 +836,10 @@ class AutoVisitorRegistry:
                         sf_sim = _pair_max(sf_by_vid.get(keep_id), sf_by_vid.get(dup_id))
                         arc_sim = _pair_max(arc_by_vid.get(keep_id), arc_by_vid.get(dup_id))
                         same_person = (
-                            (sf_sim >= sf_thresh and (arc_sim == 0.0 or arc_sim >= 0.34))
-                            or (arc_sim >= arc_thresh and (sf_sim == 0.0 or sf_sim >= 0.32))
+                            (sf_sim >= sf_thresh and arc_sim >= 0.36)
+                            or (arc_sim >= arc_thresh and sf_sim >= 0.38)
+                            or (sf_sim >= 0.58)
+                            or (arc_sim >= 0.54)
                         )
                         if not same_person:
                             continue

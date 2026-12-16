@@ -9094,6 +9094,15 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               bestEntity._strangerStrikes = 0;
             }
 
+            if (!bestEntity.customTagged && !bestEntity.isIdentified && bestEntity.autoVisitorId && ((bestEntity.missedFrames || 0) >= 3 || matchInfo.dist > 65) && reidMismatch) {
+              bestEntity.autoVisitorId = '';
+              bestEntity.autoVisitCount = 0;
+              bestEntity.autoTodayVisits = 0;
+              bestEntity.autoSnapshotPath = '';
+              bestEntity._visMismatchStrikes = 0;
+              bestEntity.label = 'ORANG (Pengunjung)';
+            }
+
             // Compute instantaneous velocity (vx, vy) from detector target coords for accurate fast-walk prediction
             const prevTx = bestEntity.targetX !== undefined ? bestEntity.targetX : bestEntity.x;
             const prevTy = bestEntity.targetY !== undefined ? bestEntity.targetY : bestEntity.y;
@@ -9913,7 +9922,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         ));
 
         const activeVisitorIds = activeHumanEntities
-          .filter(e => !e.isIdentified && !e.customTagged && e.autoVisitorId)
+          .filter(e => !e.isIdentified && !e.customTagged && e.autoVisitorId && (now - (e._visLastConfirmedAt || e.createdAt || 0)) <= 12000)
           .map(e => e.autoVisitorId);
 
         // Build crisp compact head crops synchronously and send ALL in 1 single batch HTTP request (zero 6x proxy lag!)
@@ -10103,7 +10112,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               const lastLog = lastLoggedPersonTime[matchedFace.name] || 0;
               if (now - lastLog > 12000) {
                 lastLoggedPersonTime[matchedFace.name] = now;
-                appendRealtimeAILog(ent.label, cat, matchedConfPct);
+                appendRealtimeAILog(ent.label, cat, matchedConfPct, cropB64);
                 sendVisitorLog({
                   label: matchedFace.name,
                   category: cat,
@@ -10155,6 +10164,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                 ent.autoVisitCount = Math.max(1, Number(av.visit_count || 1));
                 ent.autoTodayVisits = Math.max(1, Number(av.today_visits || 1));
                 ent.autoSnapshotPath = av.snapshot_path || '';
+                ent._visMismatchStrikes = 0;
+                ent._visLastConfirmedAt = now;
                 ent.label = `[TAMU] ${visCode} (${ent.autoVisitCount}x)`;
                 enforceUniqueActiveIdentities();
 
@@ -10162,7 +10173,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                   const statusTxt = av.is_new_visitor
                     ? `Tamu Baru • ID dibuat otomatis (1x)`
                     : `Datang Kembali • Kunjungan ke-${ent.autoVisitCount}`;
-                  appendRealtimeAILog(`[AUTO-ID] ${visCode} — ${statusTxt}`, 'guest', 96.0);
+                  const liveSnap = cropB64 || av.snapshot_path || '';
+                  appendRealtimeAILog(`[AUTO-ID] ${visCode} — ${statusTxt}`, 'guest', 96.0, liveSnap);
                   sendVisitorLog({
                     label: visCode,
                     category: 'stranger',
@@ -10174,11 +10186,22 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                     camera_title: currentAICamera ? currentAICamera.title : 'Kamera CCTV',
                     direction: 'melintas',
                     confidence: 96.0,
-                    snapshot: av.snapshot_path || cropB64,
+                    snapshot: liveSnap,
                     descriptor: null,
                     bypassDebounce: true
                   });
                 }
+              }
+            } else if (!matchedFace && !ent.isIdentified && !ent.customTagged && ent.autoVisitorId && faceWasVisible && faceWasFrontal) {
+              // Drop stale/hijacked VIS-xxx label quickly (2 frontal scans) when the visible face no longer matches it
+              ent._visMismatchStrikes = (ent._visMismatchStrikes || 0) + 1;
+              if (ent._visMismatchStrikes >= 2) {
+                ent.autoVisitorId = '';
+                ent.autoVisitCount = 0;
+                ent.autoTodayVisits = 0;
+                ent.autoSnapshotPath = '';
+                ent._visMismatchStrikes = 0;
+                ent.label = 'ORANG (Pengunjung)';
               }
             }
           } catch (eDet) {}
