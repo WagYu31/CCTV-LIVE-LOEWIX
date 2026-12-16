@@ -123,6 +123,77 @@ def _grab_single_frame(rtsp_url: str) -> Optional[np.ndarray]:
                 pass
 
 
+class _PersistentRtspReader:
+    """
+    Lightweight persistent MediaMTX FHD H.264 stream reader.
+    Keeps buffer drained to the live edge via grab() and decodes ~3-4 FPS so AI Patrol
+    can fetch a sharp 1600x900 FHD frame in <1ms (zero 3.5s RTSP handshake delay!).
+    Auto-closes cleanly after 20s idle so idle runOnDemand transcoders sleep normally.
+    """
+
+    def __init__(self, url: str):
+        self.url = url
+        self._lock = threading.Lock()
+        self._latest_frame: Optional[np.ndarray] = None
+        self._latest_ts: float = 0.0
+        self._last_used_ts: float = time.time()
+        self._stop_evt = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    def get_frame(self, max_age_sec: float = 4.0) -> Optional[np.ndarray]:
+        with self._lock:
+            self._last_used_ts = time.time()
+            if self._latest_frame is not None and (time.time() - self._latest_ts) <= max_age_sec:
+                return self._latest_frame.copy()
+            return None
+
+    def is_alive(self) -> bool:
+        return self._thread.is_alive() and not self._stop_evt.is_set()
+
+    def stop(self):
+        self._stop_evt.set()
+
+    def _loop(self):
+        _set_ffmpeg_rtsp_env()
+        cap = None
+        try:
+            cap = cv2.VideoCapture(self.url, cv2.CAP_FFMPEG)
+            if not cap.isOpened():
+                return
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            last_decode = 0.0
+            fail_streak = 0
+            while not self._stop_evt.is_set():
+                if (time.time() - self._last_used_ts) > 20.0:
+                    break
+                ok = cap.grab()
+                if not ok:
+                    fail_streak += 1
+                    if fail_streak >= 15:
+                        break
+                    time.sleep(0.05)
+                    continue
+                fail_streak = 0
+                now = time.time()
+                if (now - last_decode) >= 0.30:
+                    ret, frame = cap.retrieve()
+                    if ret and frame is not None and frame.size > 0:
+                        with self._lock:
+                            self._latest_frame = frame
+                            self._latest_ts = now
+                        last_decode = now
+        except Exception:
+            pass
+        finally:
+            self._stop_evt.set()
+            if cap is not None:
+                try:
+                    cap.release()
+                except Exception:
+                    pass
+
+
 def _save_patrol_crop(prefix: str, img: Optional[np.ndarray]) -> str:
     if img is None or getattr(img, "size", 0) == 0:
         return ""
@@ -200,6 +271,8 @@ class MultiCamPatrolWorker:
         self._last_logged_staff: Dict[str, float] = {}     # "camId:name" -> ts
         self._cam_active_vis: Dict[str, Dict[str, float]] = {}  # camId -> {vis_code: last_seen_ts}
         self._cam_vis_misses: Dict[str, Dict[str, int]] = {}    # camId -> {vis_code: consecutive_missed_scans}
+        self._global_active_vis: Dict[str, float] = {}     # vis_code -> last_seen_ts across ALL cameras!
+        self._persistent_readers: Dict[str, _PersistentRtspReader] = {}  # stream_path -> reader
         self._last_ingest_ts: Dict[str, float] = {}        # camId -> last browser wall ingest ts
         self._analyze_lock = threading.Lock()
         self._analyze_frame_fn: Optional[Callable] = None
@@ -314,13 +387,16 @@ class MultiCamPatrolWorker:
                 self._active_scanning_cam = None
             return state
 
-        # Determine which VIS-xxx codes were continuously visible on this camera in recent cycles
+        # Determine which VIS-xxx codes are continuously visible across THIS camera OR ANY overlapping camera!
         with self._lock:
             prev_vis_map = dict(self._cam_active_vis.get(cam_id, {}))
             prev_miss_map = dict(self._cam_vis_misses.get(cam_id, {}))
-        # Keep continuous presence across slow cycles (up to 65s) so seated people NEVER inflate visit counts!
+            global_vis_snap = dict(self._global_active_vis)
+        # Keep continuous presence across overlapping cameras (CH3/4/5/6 looking at same room) & slow cycles!
         presence_window = max(65.0, float(cooldown_sec) * 3.0)
         active_vis_for_cam = {code for code, ts in prev_vis_map.items() if (now - ts) <= presence_window}
+        active_vis_global = {code for code, ts in global_vis_snap.items() if (now - ts) <= max(35.0, float(cooldown_sec) * 2.5)}
+        continuous_vis_set = active_vis_for_cam | active_vis_global
 
         if self._analyze_frame_fn is None:
             with self._lock:
@@ -334,7 +410,7 @@ class MultiCamPatrolWorker:
                 auto_visitor=auto_vis_enabled,
                 auto_visitor_cooldown_sec=cooldown_sec,
                 auto_visitor_daily=daily_mode,
-                continuous_visitor_ids=active_vis_for_cam,
+                continuous_visitor_ids=continuous_vis_set,
                 save_crops=True
             )
 
@@ -442,6 +518,10 @@ class MultiCamPatrolWorker:
         with self._lock:
             self._cam_active_vis[cam_id] = next_vis_map
             self._cam_vis_misses[cam_id] = next_miss_map
+            for code in seen_vis_this_frame:
+                self._global_active_vis[code] = now
+            # Prune stale global presence entries (> 120s unseen on ALL cameras)
+            self._global_active_vis = {c: t for c, t in self._global_active_vis.items() if (now - t) <= 120.0}
             if next_vis_map and self._auto_visitor_registry is not None:
                 self._auto_visitor_registry.touch_active_visitors(list(next_vis_map.keys()), now_ts=now)
 
@@ -625,13 +705,36 @@ class MultiCamPatrolWorker:
                     due_cams.append(cam)
 
                 if due_cams:
-                    # Grab RTSP frames concurrently (max 3 workers) so 6 cameras finish in ~3-5s instead of 24s!
+                    with self._lock:
+                        is_turbo_now = time.time() < self._turbo_until
+
+                    # Prune dead/stale persistent readers
+                    for sp_key in list(self._persistent_readers.keys()):
+                        if (not self._persistent_readers[sp_key].is_alive()) or (sp_key not in ready_paths):
+                            self._persistent_readers[sp_key].stop()
+                            del self._persistent_readers[sp_key]
+
+                    # Grab sharp FHD frames:
+                    # - In Turbo/Wall mode: use persistent MediaMTX FHD readers (<1ms frame fetch, 1600x900 razor sharp!)
+                    # - Otherwise: grab concurrently via 3-worker pool
                     def _grab_for_cam(c):
                         sp = str(c.get("streamPath") or f"cam_live_{c.get('id', '')}")
                         ru = str(c.get("rtsp_url") or "")
                         fr = None
                         if sp in ready_paths:
-                            fr = _grab_single_frame(f"{_resolve_mediamtx_rtsp_base()}/{sp}")
+                            mtx_url = f"{_resolve_mediamtx_rtsp_base()}/{sp}"
+                            if is_turbo_now:
+                                rdr = self._persistent_readers.get(sp)
+                                if rdr is None or not rdr.is_alive():
+                                    rdr = _PersistentRtspReader(mtx_url)
+                                    self._persistent_readers[sp] = rdr
+                                fr = rdr.get_frame(max_age_sec=4.0)
+                                if fr is None:
+                                    # Brief wait on very first connect of persistent reader
+                                    time.sleep(0.45)
+                                    fr = rdr.get_frame(max_age_sec=4.0)
+                            if fr is None:
+                                fr = _grab_single_frame(mtx_url)
                         if fr is None and ru:
                             fr = _grab_single_frame(ru)
                         return c, fr
@@ -655,7 +758,7 @@ class MultiCamPatrolWorker:
                                 scanned_any = True
                             except Exception as cam_err:
                                 logger.warning(f"Patrol scan notice: {cam_err}")
-                            if self._stop_evt.wait(0.08):
+                            if self._stop_evt.wait(0.05):
                                 break
 
                 with self._lock:

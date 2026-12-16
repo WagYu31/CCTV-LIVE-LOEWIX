@@ -994,11 +994,7 @@ def _analyze_full_frame(
         auto_visitor_info = None
         if matched_name == "STRANGER" and auto_visitor:
             try:
-                # Pass any matching continuous_visitor_id if patrol already saw them on this camera
-                cont_code = None
                 if cont_set:
-                    # Quick peek match: if registry matches a code in cont_set, treat as continuous track
-                    # AutoVisitorRegistry checks exact equality with current_visitor_code, so touch first
                     auto_visitor_registry.touch_active_visitors(list(cont_set))
                 auto_visitor_info = auto_visitor_registry.match_or_enroll_unknown(
                     face_info=face_info,
@@ -1007,7 +1003,8 @@ def _analyze_full_frame(
                     reg_arc_sim=float(arc_sim or 0.0),
                     cooldown_sec=float(auto_visitor_cooldown_sec),
                     daily_mode=bool(auto_visitor_daily),
-                    current_visitor_code=cont_code,
+                    current_visitor_code=None,
+                    continuous_visitor_codes=cont_set,
                     crop_img=roi
                 )
             except Exception as av_err:
@@ -1283,6 +1280,10 @@ def sync_registered_faces_from_web_db(force_rebuild: bool = True):
     facenet_vector_db.save()
     sface_vector_db.save()
     logger.info(f"🎉 Triple FAISS sync complete: {vector_db.size()} ArcFace + {facenet_vector_db.size()} FaceNet + {sface_vector_db.size()} SFace vectors.")
+    try:
+        auto_visitor_registry.purge_registered_overlaps(sface_vector_db, vector_db)
+    except Exception as purge_err:
+        logger.warning(f"Auto-visitor overlap purge notice: {purge_err}")
     return synced_count
 
 

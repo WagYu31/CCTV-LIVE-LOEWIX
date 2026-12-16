@@ -271,6 +271,7 @@ class AutoVisitorRegistry:
         cooldown_sec: float = 5.0,
         daily_mode: bool = False,
         current_visitor_code: Optional[str] = None,
+        continuous_visitor_codes: Optional[set] = None,
         crop_img: Optional[np.ndarray] = None,
         now_ts: Optional[float] = None
     ) -> Optional[Dict[str, Any]]:
@@ -377,9 +378,10 @@ class AutoVisitorRegistry:
                     vis["today_date"] = today_str
                     vis["today_visits"] = 0
 
+                cont_codes_up = {str(c).strip().upper() for c in (continuous_visitor_codes or set()) if c}
                 is_continuous_track = bool(
-                    current_visitor_code
-                    and str(current_visitor_code).strip().upper() == vis_code.upper()
+                    (current_visitor_code and str(current_visitor_code).strip().upper() == vis_code.upper())
+                    or (vis_code.upper() in cont_codes_up)
                 )
 
                 is_new_visit = False
@@ -470,12 +472,12 @@ class AutoVisitorRegistry:
             if ambiguous:
                 return None
 
-            # Registered-Staff Shield: never mint VIS-xxx for a blurry/sideways registered employee!
-            if reg_sf_sim >= 0.34 or reg_arc_sim >= 0.34:
+            # Registered-Staff Shield: never mint VIS-xxx for a blurry/sideways/distant registered employee!
+            if reg_sf_sim >= 0.28 or reg_arc_sim >= 0.28:
                 return None
 
-            # Strict Enrollment Quality Gate (prevents blurry/motion-smear/profile duplicate IDs)
-            if conf < 0.64 or yaw_sym < 0.18 or sharpness < 14.0 or box_min < 18:
+            # Strict Enrollment Quality Gate (prevents blurry/motion-smear/distant duplicate IDs)
+            if conf < 0.70 or yaw_sym < 0.22 or sharpness < 18.0 or box_min < 22:
                 return None
 
             # Final ArcFace anti-duplicate cross-check before minting a brand-new ID
@@ -497,7 +499,11 @@ class AutoVisitorRegistry:
                         if str(vis.get("today_date", "")) != today_str:
                             vis["today_date"] = today_str
                             vis["today_visits"] = 0
-                        is_continuous = bool(current_visitor_code and str(current_visitor_code).strip().upper() == vis_code.upper())
+                        cont_codes_up = {str(c).strip().upper() for c in (continuous_visitor_codes or set()) if c}
+                        is_continuous = bool(
+                            (current_visitor_code and str(current_visitor_code).strip().upper() == vis_code.upper())
+                            or (vis_code.upper() in cont_codes_up)
+                        )
                         is_new_visit = False if is_continuous else (
                             (int(vis["today_visits"]) == 0) if (daily_mode or cooldown_sec >= 86400)
                             else (absence_gap >= max(1.0, float(cooldown_sec)))
@@ -649,6 +655,46 @@ class AutoVisitorRegistry:
             self._reload_cache_locked()
             logger.info(f"⭐ Promoted & retired anonymous {code_up} -> '{promoted_to_name}'")
             return True
+
+    def purge_registered_overlaps(self, sf_vdb=None, arc_vdb=None, sf_thresh: float = 0.36, arc_thresh: float = 0.36) -> List[str]:
+        """
+        Auto-heal: retire any active VIS-xxx profile whose stored face vectors clearly match
+        an officially registered Staff/VIP/Blacklist identity (prevents stale VIS-003 hijacking Chika).
+        """
+        self._ensure_ready()
+        retired_codes: List[str] = []
+        with self._lock:
+            to_retire = set()
+            if sf_vdb is not None and sf_vdb.size() > 0:
+                for vid, vec in zip(self._sf_ids, self._sf_vecs):
+                    if vid in to_retire or vid not in self._visitors:
+                        continue
+                    hits = sf_vdb.search(vec.tolist(), top_k=1)
+                    if hits and float(hits[0].get("similarity", 0.0)) >= sf_thresh:
+                        to_retire.add(vid)
+            if arc_vdb is not None and arc_vdb.size() > 0:
+                for vid, vec in zip(self._arc_ids, self._arc_vecs):
+                    if vid in to_retire or vid not in self._visitors:
+                        continue
+                    hits = arc_vdb.search(vec.tolist(), top_k=1)
+                    if hits and float(hits[0].get("similarity", 0.0)) >= arc_thresh:
+                        to_retire.add(vid)
+
+            if to_retire:
+                conn = get_db_connection()
+                cur = conn.cursor()
+                for vid in to_retire:
+                    code = str(self._visitors[vid]["visitor_code"])
+                    retired_codes.append(code)
+                    cur.execute(
+                        "UPDATE auto_visitors SET is_active = 0, promoted_to_name = 'AUTO_PURGED_REGISTERED' WHERE id = ?",
+                        (vid,)
+                    )
+                conn.commit()
+                conn.close()
+                self._reload_cache_locked()
+                logger.info(f"🛡️ Auto-purged {len(retired_codes)} VIS profile(s) overlapping registered staff: {retired_codes}")
+        return retired_codes
 
     def reset_all(self) -> int:
         """Clear all anonymous auto-generated VIS-xxx profiles and their vectors."""
