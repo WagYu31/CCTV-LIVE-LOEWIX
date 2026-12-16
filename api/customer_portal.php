@@ -448,7 +448,22 @@ if ($action === 'save_camera') {
                 $rtsp_url = 'rtsp://admin:123456@192.168.11.162:554/stream2';
             }
         }
-        sync_rtsp_to_mediamtx($streamPath, $rtsp_url);
+        $existingRtsp = '';
+        if ($camId > 0) {
+            foreach ($db['cameras'] as $ec) {
+                if ((int)$ec['id'] === $camId) {
+                    $existingRtsp = trim((string)($ec['rtsp_url'] ?? ''));
+                    if (!empty($ec['streamPath']) && trim((string)($_POST['streamPath'] ?? '')) === '') {
+                        $streamPath = $ec['streamPath'];
+                    }
+                    break;
+                }
+            }
+        }
+        // Only sync to MediaMTX on new camera creation or when the RTSP URL actually changed
+        if ($camId <= 0 || trim($rtsp_url) !== $existingRtsp) {
+            sync_rtsp_to_mediamtx($streamPath, $rtsp_url);
+        }
     }
 
     if ($camId > 0) {

@@ -259,7 +259,7 @@ function sync_local_rtsp_to_mediamtx($streamPath, $rtspUrl) {
     if (empty($streamPath) || empty($rtspUrl)) return false;
 
     $cleanRtspUrl = str_replace('"', '', trim($rtspUrl));
-    $ffmpegCmd = "ffmpeg -nostdin -loglevel error -fflags nobuffer -max_delay 0 -probesize 500000 -analyzeduration 500000 -use_wallclock_as_timestamps 1 -rtsp_transport tcp -timeout 8000000 -i \"{$cleanRtspUrl}\" -map 0:v:0 -map 0:a:0? -vf \"scale='min(1280,iw)':-2\" -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -r 20 -g 20 -keyint_min 20 -sc_threshold 0 -b:v 1500k -maxrate 2000k -bufsize 3000k -c:a libopus -ar 48000 -ac 1 -b:a 48k -application lowdelay -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:\$RTSP_PORT/{$streamPath}";
+    $ffmpegCmd = "ffmpeg -nostdin -loglevel error -fflags nobuffer -flags low_delay -max_delay 0 -probesize 3000000 -analyzeduration 3000000 -use_wallclock_as_timestamps 1 -rtsp_transport tcp -timeout 12000000 -i \"{$cleanRtspUrl}\" -map 0:v:0 -map 0:a:0? -vf \"scale='min(1440,iw)':-2\" -c:v libx264 -preset ultrafast -tune zerolatency -threads 1 -pix_fmt yuv420p -r 12 -g 12 -keyint_min 12 -sc_threshold 0 -b:v 1600k -maxrate 2000k -bufsize 1600k -c:a libopus -ar 48000 -ac 1 -b:a 48k -application lowdelay -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:\$RTSP_PORT/{$streamPath}";
 
     $mediamtxFile = __DIR__ . '/../mediamtx.yml';
     if (file_exists($mediamtxFile)) {
@@ -351,13 +351,21 @@ if ($action === 'save_camera') {
     // If editing existing camera
     if ($camId > 0) {
         $found = false;
+        $rtspChanged = false;
+        $effectiveRtspUrl = $rtspUrl;
         foreach ($db['cameras'] as &$c) {
             if ((int)$c['id'] === $camId) {
+                $oldRtspUrl = trim((string)($c['rtsp_url'] ?? ''));
+                $oldHlsUrl = trim((string)($c['hls_url'] ?? ''));
+                $effectiveRtspUrl = ($rtspUrl !== '') ? $rtspUrl : $oldRtspUrl;
+                $rtspChanged = ($effectiveRtspUrl !== '' && $effectiveRtspUrl !== $oldRtspUrl);
+
                 $c['title'] = $title;
                 $c['city'] = $city;
                 $c['connection_type'] = $connType;
-                $c['rtsp_url'] = $rtspUrl;
-                $c['hls_url'] = $hlsUrl;
+                $c['rtsp_url'] = $effectiveRtspUrl;
+                $postedHlsUrl = trim((string)($_POST['hls_url'] ?? ''));
+                $c['hls_url'] = ($postedHlsUrl !== '') ? $postedHlsUrl : ($oldHlsUrl !== '' ? $oldHlsUrl : $hlsUrl);
                 $c['streamPath'] = $streamPath;
                 $c['serial_number'] = $serialNumber;
                 $c['channel'] = $channel;
@@ -371,8 +379,10 @@ if ($action === 'save_camera') {
 
         if ($found) {
             save_db_data($db);
-            if (!empty($rtspUrl)) {
-                sync_local_rtsp_to_mediamtx($streamPath, $rtspUrl);
+            // Only rewrite mediamtx.yml / live MediaMTX path when the RTSP URL actually changed!
+            // Renaming title/city/status must NEVER disrupt or overwrite a tuned live camera stream.
+            if ($rtspChanged) {
+                sync_local_rtsp_to_mediamtx($streamPath, $effectiveRtspUrl);
             }
             echo json_encode(['success' => true, 'message' => 'Kamera CCTV berhasil diperbarui!', 'camera_id' => $camId]);
         } else {
