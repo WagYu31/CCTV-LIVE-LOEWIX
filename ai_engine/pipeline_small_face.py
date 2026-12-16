@@ -540,6 +540,12 @@ class SmallFaceRecognitionPipeline:
                         if aligned_arc is not None and aligned_arc.size > 0 and aligned_fn is not None and aligned_fn.size > 0:
                             return {
                                 "box": (fx, fy, fw, fh),
+                                "face_box_norm": {
+                                    "x": round(max(0.0, min(1.0, float(fx) / max(1.0, float(w)))), 4),
+                                    "y": round(max(0.0, min(1.0, float(fy) / max(1.0, float(h)))), 4),
+                                    "w": round(max(0.01, min(1.0, float(fw) / max(1.0, float(w)))), 4),
+                                    "h": round(max(0.01, min(1.0, float(fh) / max(1.0, float(h)))), 4)
+                                },
                                 "confidence": conf,
                                 "yaw_sym": round(frontal_sym, 3),
                                 "frontal_sym": round(frontal_sym, 3),

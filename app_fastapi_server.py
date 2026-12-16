@@ -550,49 +550,51 @@ def _match_dual_consensus(face_info: Dict[str, Any], target_vdb, target_fndb, ta
         # Tier-1 (Standard / HD & Distant CCTV): SFace + ArcFace strictly agree #1 with clear margins + FaceNet Top-2 confirms
         tier1_triple = (
             sf_arc_agree
-            and (sf_sim >= 0.35) and ((len(sf_ranked) == 1) or (sf_margin >= 0.05))
-            and (arc_sim >= 0.28) and ((len(arc_ranked) == 1) or (arc_margin >= 0.05))
+            and (sf_sim >= 0.43) and ((len(sf_ranked) == 1) or (sf_margin >= 0.09))
+            and (arc_sim >= 0.37) and ((len(arc_ranked) == 1) or (arc_margin >= 0.08))
             and (
                 (not use_fn)
-                or (fn_rank_of_winner <= 2 and fn_sim_of_winner >= 0.52)
-                or (sf_sim >= 0.45 and sf_margin >= 0.14 and arc_sim >= 0.44 and arc_margin >= 0.08 and fn_sim_of_winner >= 0.46)
+                or (fn_rank_of_winner <= 2 and fn_sim_of_winner >= 0.58)
+                or (sf_sim >= 0.48 and sf_margin >= 0.15 and arc_sim >= 0.45 and arc_margin >= 0.10 and fn_sim_of_winner >= 0.50)
             )
         )
-        # Tier-2 (Unanimous Triple-Model for Distant / Angled / Looking-Down CCTV): ALL 3 independent models strictly agree #1
+        # Tier-2 (Unanimous Triple-Model for Distant / Angled CCTV): ALL 3 independent models strictly agree #1
+        # Kept strictly above look-alike stranger ceiling (eliminates 83-84% Dhika/Fikry/Aul false positives!).
         unanimous_margin_ok = (
-            ((len(sf_ranked) == 1) or (sf_margin >= 0.06))
-            and ((len(arc_ranked) == 1) or (arc_margin >= 0.04))
-            and ((len(fn_ranked) == 1) or (fn_margin >= 0.06))
+            ((len(sf_ranked) == 1) or (sf_margin >= 0.08))
+            and ((len(arc_ranked) == 1) or (arc_margin >= 0.07))
+            and ((len(fn_ranked) == 1) or (fn_margin >= 0.08))
         ) or (
-            (sf_margin + arc_margin + fn_margin) >= 0.22
-            and max(sf_margin, arc_margin, fn_margin) >= 0.10
+            (sf_margin + arc_margin + fn_margin) >= 0.30
+            and max(sf_margin, arc_margin, fn_margin) >= 0.13
         )
         tier2_unanimous = (
             all_three_unanimous
-            and (sf_sim >= 0.30)
-            and (arc_sim >= 0.23)
-            and (fn_sim >= 0.44)
+            and (sf_sim >= 0.40)
+            and (arc_sim >= 0.35)
+            and (fn_sim >= 0.58)
             and unanimous_margin_ok
         )
         # Tier-2b (Strong SFace + ArcFace #1 Consensus on Distant/Sub-Stream Faces where FaceNet is Top-2)
         tier2b_strong_sf_arc = (
             sf_arc_agree
-            and (sf_sim >= 0.42) and ((len(sf_ranked) == 1) or (sf_margin >= 0.10))
-            and (arc_sim >= 0.22) and ((len(arc_ranked) == 1) or (arc_margin >= 0.06))
-            and ((not use_fn) or (fn_rank_of_winner <= 2 and fn_sim_of_winner >= 0.48))
+            and (sf_sim >= 0.46) and ((len(sf_ranked) == 1) or (sf_margin >= 0.13))
+            and (arc_sim >= 0.35) and ((len(arc_ranked) == 1) or (arc_margin >= 0.09))
+            and ((not use_fn) or (fn_rank_of_winner <= 2 and fn_sim_of_winner >= 0.55))
         )
-        # Tier-3 (Sub-22px Low-Res / Looking-Down Distant CCTV Rescue): strong SFace + FaceNet Top-1/Top-2 confirmation
+        # Tier-3 (Low-Res / Distant CCTV Rescue): requires strong SFace + FaceNet agreement AND ArcFace floor >= 0.28
         tier3_lowres_rescue = (
             use_fn
+            and (arc_sim >= 0.28)
             and (
                 (
                     (sf_best_id == fn_best_id)
-                    and (sf_sim >= 0.42) and ((len(sf_ranked) == 1) or (sf_margin >= 0.12))
-                    and (fn_sim >= 0.56) and ((len(fn_ranked) == 1) or (fn_margin >= 0.08))
+                    and (sf_sim >= 0.48) and ((len(sf_ranked) == 1) or (sf_margin >= 0.15))
+                    and (fn_sim >= 0.62) and ((len(fn_ranked) == 1) or (fn_margin >= 0.10))
                 )
                 or (
-                    (sf_sim >= 0.48) and ((len(sf_ranked) == 1) or (sf_margin >= 0.15))
-                    and (fn_rank_of_winner <= 2) and (fn_sim_of_winner >= 0.58)
+                    (sf_sim >= 0.52) and ((len(sf_ranked) == 1) or (sf_margin >= 0.17))
+                    and (fn_rank_of_winner <= 2) and (fn_sim_of_winner >= 0.64)
                 )
             )
         )
@@ -795,6 +797,7 @@ def recognize_batch(req: BatchRecognizeRequest):
             "id": item.id,
             "success": True,
             "face_detected": face_detected,
+            "face_box_norm": face_info.get("face_box_norm") if face_info else None,
             "is_frontal": bool(face_info.get("is_frontal", False)) if face_info else False,
             "yaw_sym": float(face_info.get("yaw_sym", 0.0)) if face_info else 0.0,
             "identity": matched_name,

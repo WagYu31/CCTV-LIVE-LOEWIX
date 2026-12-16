@@ -2621,6 +2621,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               <button id="btn-toggle-server-patrol" class="ai-btn-pill active" onclick="toggleServerPatrol()" title="Patrol AI 24/7 di server: otomatis memantau semua kamera di belakang layar walau hanya buka 1 channel / browser ditutup" aria-pressed="true">
                 <i class="fas fa-satellite-dish"></i> <span id="server-patrol-btn-label">Patrol 24/7: AKTIF</span>
               </button>
+              <button id="btn-toggle-facebox" class="ai-btn-pill active" onclick="toggleFaceBoxOnlyMode()" title="Tampilkan kotak fokus di wajah saja (ON) atau seluruh badan (OFF). Pencocokan AI &amp; Garis Hitung tetap akurat." aria-pressed="true">
+                <i class="fas fa-expand" id="facebox-only-icon"></i> <span id="facebox-only-label">Fokus Wajah: ON</span>
+              </button>
               <button id="btn-toggle-clothing-color" class="ai-btn-pill" onclick="toggleClothingColorDetection()" title="Aktifkan / Matikan Deteksi Warna Baju" aria-pressed="false">
                 <i class="fas fa-tshirt" id="clothing-color-icon"></i> <span id="clothing-color-label">Warna Baju: OFF</span>
               </button>
@@ -5605,6 +5608,103 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     }
 
     window.toggleClothingColorDetection = toggleClothingColorDetection;
+
+    // Face-Only Bounding Box Mode (default ON): draws crisp Huawei IVS reticle tightly around the face/head
+    // while keeping internal full-body coords intact for floor-contact Tripwire & DORI distance measurement!
+    const FACE_BOX_ONLY_STORAGE_KEY = 'loewix_face_box_only';
+    let isFaceBoxOnlyMode = true;
+    try {
+      const savedFb = localStorage.getItem(FACE_BOX_ONLY_STORAGE_KEY);
+      if (savedFb === '0') isFaceBoxOnlyMode = false;
+    } catch (e) {}
+
+    function updateFaceBoxOnlyUI() {
+      const btn = document.getElementById('btn-toggle-facebox');
+      const lbl = document.getElementById('facebox-only-label');
+      if (btn) {
+        btn.classList.toggle('active', isFaceBoxOnlyMode);
+        btn.setAttribute('aria-pressed', isFaceBoxOnlyMode ? 'true' : 'false');
+      }
+      if (lbl) {
+        lbl.textContent = isFaceBoxOnlyMode ? 'Fokus Wajah: ON' : 'Fokus Wajah: OFF';
+      }
+    }
+
+    function toggleFaceBoxOnlyMode() {
+      isFaceBoxOnlyMode = !isFaceBoxOnlyMode;
+      try {
+        localStorage.setItem(FACE_BOX_ONLY_STORAGE_KEY, isFaceBoxOnlyMode ? '1' : '0');
+      } catch (e) {}
+      updateFaceBoxOnlyUI();
+      if (typeof _patrolLastStates === 'object' && _patrolLastStates && typeof drawWallTileOverlay === 'function') {
+        Object.keys(_patrolLastStates).forEach(cid => drawWallTileOverlay(cid, _patrolLastStates[cid]));
+      }
+      showAIHUDBanner(
+        isFaceBoxOnlyMode ? 'Mode Kotak: Fokus Wajah Saja' : 'Mode Kotak: Seluruh Badan',
+        'employee',
+        100
+      );
+    }
+
+    window.toggleFaceBoxOnlyMode = toggleFaceBoxOnlyMode;
+
+    function updateEntityFaceRelBox(ent, fx, fy, fw, fh, nowTs) {
+      if (!ent || !ent.w || !ent.h || fw < 8 || fh < 8) return;
+      const bw = Math.max(1, ent.targetW !== undefined ? ent.targetW : ent.w);
+      const bh = Math.max(1, ent.targetH !== undefined ? ent.targetH : ent.h);
+      const bx = ent.targetX !== undefined ? ent.targetX : ent.x;
+      const by = ent.targetY !== undefined ? ent.targetY : ent.y;
+      const rx = (fx - bx) / bw;
+      const ry = (fy - by) / bh;
+      const rw = fw / bw;
+      const rh = fh / bh;
+      // Sanity guard: keep relative face box anchored near the tracked person's upper/mid region
+      if (rx < -0.35 || rx > 1.15 || ry < -0.35 || ry > 0.85 || rw <= 0.04 || rh <= 0.04) return;
+      if (ent._faceRelBox && (nowTs - (ent._faceBoxAt || 0)) < 2500) {
+        const a = 0.58;
+        ent._faceRelBox.rx = ent._faceRelBox.rx * (1 - a) + rx * a;
+        ent._faceRelBox.ry = ent._faceRelBox.ry * (1 - a) + ry * a;
+        ent._faceRelBox.rw = ent._faceRelBox.rw * (1 - a) + rw * a;
+        ent._faceRelBox.rh = ent._faceRelBox.rh * (1 - a) + rh * a;
+      } else {
+        ent._faceRelBox = { rx, ry, rw, rh };
+      }
+      ent._faceBoxAt = nowTs;
+    }
+
+    function getEntityDisplayBox(ent, nowTs) {
+      if (!ent) return { x: 0, y: 0, w: 0, h: 0 };
+      if (!isFaceBoxOnlyMode) {
+        return { x: ent.x, y: ent.y, w: ent.w, h: ent.h };
+      }
+      const ts = nowTs || Date.now();
+      if (ent._faceRelBox && (ts - (ent._faceBoxAt || 0)) <= 3500) {
+        const rawW = ent._faceRelBox.rw * ent.w;
+        const rawH = ent._faceRelBox.rh * ent.h;
+        const rawX = ent.x + ent._faceRelBox.rx * ent.w;
+        const rawY = ent.y + ent._faceRelBox.ry * ent.h;
+        const padX = Math.max(5, rawW * 0.18);
+        const padTop = Math.max(6, rawH * 0.24);
+        const padBot = Math.max(5, rawH * 0.16);
+        const dw = Math.max(36, rawW + padX * 2);
+        const dh = Math.max(40, rawH + padTop + padBot);
+        const dx = rawX - (dw - rawW) * 0.5;
+        const dy = rawY - padTop;
+        return { x: dx, y: dy, w: dw, h: dh, isExactFace: true };
+      }
+      // Fallback compact head-zone box before YuNet detects a face (e.g. walking away / entering)
+      const aspect = ent.h / Math.max(1, ent.w);
+      if (aspect <= 1.25 && ent.w <= 150) {
+        return { x: ent.x, y: ent.y, w: ent.w, h: ent.h, isExactFace: false };
+      }
+      const headFrac = aspect > 1.75 ? 0.22 : 0.30;
+      const side = Math.max(38, Math.min(ent.w * 0.48, ent.h * headFrac));
+      const dw = side;
+      const dh = side * 1.16;
+      const dx = ent.x + (ent.w - dw) * 0.5;
+      const dy = ent.y + Math.max(0, ent.h * 0.02);
+      return { x: dx, y: dy, w: dw, h: dh, isExactFace: false };
+    }
 
     function toggleAIFullscreen() {
       const screen = document.getElementById('ai-screen-box');
@@ -9628,12 +9728,46 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const monoFont = '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
       const placedLabels = [];
 
+      const wallFaces = Array.isArray(camState.faces) ? camState.faces : [];
       for (const p of persons) {
         if (!p || !p.box_norm) continue;
-        const bx = Math.round(rect.x + p.box_norm.x * rect.width);
-        const by = Math.round(rect.y + p.box_norm.y * rect.height);
-        const bw = Math.max(14, Math.round(p.box_norm.w * rect.width));
-        const bh = Math.max(18, Math.round(p.box_norm.h * rect.height));
+        let bx = Math.round(rect.x + p.box_norm.x * rect.width);
+        let by = Math.round(rect.y + p.box_norm.y * rect.height);
+        let bw = Math.max(14, Math.round(p.box_norm.w * rect.width));
+        let bh = Math.max(18, Math.round(p.box_norm.h * rect.height));
+        if (typeof isFaceBoxOnlyMode !== 'undefined' && isFaceBoxOnlyMode) {
+          let matchedFaceBox = null;
+          for (const wf of wallFaces) {
+            if (!wf || !wf.box_norm) continue;
+            const fcx = wf.box_norm.x + wf.box_norm.w * 0.5;
+            const fcy = wf.box_norm.y + wf.box_norm.h * 0.5;
+            if (fcx >= p.box_norm.x - 0.02 && fcx <= p.box_norm.x + p.box_norm.w + 0.02 &&
+                fcy >= p.box_norm.y - 0.03 && fcy <= p.box_norm.y + p.box_norm.h * 0.65) {
+              matchedFaceBox = wf.box_norm;
+              break;
+            }
+          }
+          if (matchedFaceBox) {
+            const fw = matchedFaceBox.w * rect.width;
+            const fh = matchedFaceBox.h * rect.height;
+            const px = Math.max(3, fw * 0.20);
+            const pt = Math.max(3, fh * 0.25);
+            const pb = Math.max(2, fh * 0.16);
+            bx = Math.round(rect.x + matchedFaceBox.x * rect.width - px);
+            by = Math.round(rect.y + matchedFaceBox.y * rect.height - pt);
+            bw = Math.max(18, Math.round(fw + px * 2));
+            bh = Math.max(20, Math.round(fh + pt + pb));
+          } else {
+            const asp = bh / Math.max(1, bw);
+            if (!(asp <= 1.25 && bw <= 72)) {
+              const side = Math.max(18, Math.min(bw * 0.50, bh * (asp > 1.75 ? 0.24 : 0.34)));
+              bx = Math.round(bx + (bw - side) * 0.5);
+              by = Math.round(by + bh * 0.02);
+              bw = Math.round(side);
+              bh = Math.round(side * 1.15);
+            }
+          }
+        }
 
         const cat = (p.category || 'guest').toLowerCase();
         const isVIP = cat === 'vip';
@@ -9977,7 +10111,13 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           cropCanvas.getContext('2d').drawImage(video, headX, headY, headW, headH, 0, 0, outW, outH);
           const cropB64 = cropCanvas.toDataURL('image/jpeg', 0.85);
 
-          scanTargets.push({ ent, cropB64 });
+          const cropCanvasRect = {
+            x: headX / Math.max(0.0001, scaleX),
+            y: headY / Math.max(0.0001, scaleY),
+            w: headW / Math.max(0.0001, scaleX),
+            h: headH / Math.max(0.0001, scaleY)
+          };
+          scanTargets.push({ ent, cropB64, cropCanvasRect });
         }
 
         if (scanTargets.length === 0) {
@@ -10023,9 +10163,21 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const resList = Array.isArray(batchJson && batchJson.results) ? batchJson.results : [];
 
         for (let bIdx = 0; bIdx < batch.length; bIdx++) {
-          const { ent, cropB64 } = batch[bIdx];
+          const { ent, cropB64, cropCanvasRect } = batch[bIdx];
           const afData = resList.find(r => String(r.id) === String(bIdx)) || resList[bIdx];
           if (!afData) continue;
+
+          if (afData.face_detected && afData.face_box_norm && cropCanvasRect) {
+            const fb = afData.face_box_norm;
+            updateEntityFaceRelBox(
+              ent,
+              cropCanvasRect.x + fb.x * cropCanvasRect.w,
+              cropCanvasRect.y + fb.y * cropCanvasRect.h,
+              fb.w * cropCanvasRect.w,
+              fb.h * cropCanvasRect.h,
+              now
+            );
+          }
 
           try {
             let matchedFace = null;
@@ -10073,9 +10225,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                 ent._matchVotes = 1;
               }
 
-              // If switching from an already-identified person to a different person, always require 2 consecutive confirmations
+              // If switching from an already-identified person (or already-locked VIS-xxx) to a different staff name,
+              // require stronger confirmation (2 frames normally, 3 frames when overriding an active VIS-xxx with a soft hit).
               const isSwitchingIdentity = ent.isIdentified && ent.name && (ent.name.toLowerCase() !== matchedFace.name.toLowerCase());
-              if ((isSwitchingIdentity || !isStrongInstantLock) && ent._matchVotes < 2) continue;
+              const isOverridingVis = Boolean(!ent.isIdentified && ent.autoVisitorId && !isStrongInstantLock);
+              const reqVotes = isOverridingVis ? 3 : 2;
+              if ((isSwitchingIdentity || isOverridingVis || !isStrongInstantLock) && ent._matchVotes < reqVotes) continue;
 
               if (existingClaimer && existingClaimer._reidRecovered && !existingClaimer.customTagged) {
                 existingClaimer.name = '';
@@ -10126,10 +10281,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                 });
               }
             } else if (faceWasVisible && faceWasFrontal) {
-              // Distinguish genuinely unrelated stranger (sfSim < 0.26) from brief blink/head-bow of registered staff (sfSim >= 0.26):
-              // - Never erase an already face-verified staff member just because they blinked or looked down!
-              // - Still clear clothing Re-ID guesses immediately (1 strike) so uniform mistakes never stick.
-              const isClearUnrelatedFace = (sfSim < 0.26);
+              // Distinguish genuinely unrelated stranger from brief blink of registered staff:
+              // - Dual-model check: ArcFace strongly disagreeing (< 0.22) clears look-alikes whose SFace alone was ~0.32-0.36!
+              // - Soft borderline staff locks (< 90%) clear faster (3 strikes) than rock-solid >= 90% locks (6 strikes).
+              const isClearUnrelatedFace = (sfSim < 0.34 && (arcSim === 0 || arcSim < 0.28)) || (arcSim > 0 && arcSim < 0.22 && sfSim < 0.44);
               if (isClearUnrelatedFace) {
                 ent._matchCandidate = '';
                 ent._matchVotes = 0;
@@ -10137,7 +10292,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               if (ent.isIdentified && !ent.customTagged) {
                 if (ent._reidRecovered || isClearUnrelatedFace) {
                   ent._strangerStrikes = (ent._strangerStrikes || 0) + 1;
-                  const maxStrikes = ent._reidRecovered ? 1 : 6;
+                  const lockedConf = parseFloat(ent.faceConfidence || 0);
+                  const maxStrikes = ent._reidRecovered ? 1 : (lockedConf >= 90 ? 6 : 3);
                   if (ent._strangerStrikes >= maxStrikes) {
                     ent.name = '';
                     ent.category = 'guest';
@@ -10445,13 +10601,25 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         if (!Array.isArray(data.faces) || !cachedAIFaces || cachedAIFaces.length === 0) return;
 
         for (const f of data.faces) {
-          if (!f || !f.identity || f.identity === 'STRANGER' || !f.box_norm) continue;
+          if (!f || !f.box_norm) continue;
           const fx = f.box_norm.x * canvas.width;
           const fy = f.box_norm.y * canvas.height;
           const fw = Math.max(22, f.box_norm.w * canvas.width);
           const fh = Math.max(26, f.box_norm.h * canvas.height);
           const faceCx = fx + fw * 0.5;
           const faceCy = fy + fh * 0.5;
+
+          // Update exact tight face reticle even for STRANGER / VIS-xxx faces
+          for (const e of activeHumanEntities) {
+            const inX = (faceCx >= e.x - fw * 0.35) && (faceCx <= e.x + e.w + fw * 0.35);
+            const inY = (faceCy >= e.y - fh * 0.35) && (faceCy <= e.y + e.h * 0.60);
+            if (inX && inY) {
+              updateEntityFaceRelBox(e, fx, fy, fw, fh, now);
+              break;
+            }
+          }
+
+          if (!f.identity || f.identity === 'STRANGER') continue;
 
           const matchedFace = cachedAIFaces.find(x => x.name.toLowerCase() === String(f.identity).toLowerCase()) || {
             id: '',
@@ -10512,7 +10680,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               ownerEnt._matchVotes = 1;
             }
             const ffSwitching = ownerEnt.isIdentified && ownerEnt.name && (ownerEnt.name.toLowerCase() !== matchedFace.name.toLowerCase());
-            if ((ffSwitching || !ffStrong) && ownerEnt._matchVotes < 2) continue;
+            const ffOverridingVis = Boolean(!ownerEnt.isIdentified && ownerEnt.autoVisitorId && !ffStrong);
+            const ffReqVotes = ffOverridingVis ? 3 : 2;
+            if ((ffSwitching || ffOverridingVis || !ffStrong) && ownerEnt._matchVotes < ffReqVotes) continue;
 
             ownerEnt.name = matchedFace.name;
             ownerEnt.category = cat;
@@ -10521,6 +10691,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             ownerEnt.isEmployee = (cat === 'employee');
             ownerEnt.isIdentified = true;
             ownerEnt._reidRecovered = false;
+            ownerEnt.autoVisitorId = '';
+            ownerEnt.autoVisitCount = 0;
+            ownerEnt.autoTodayVisits = 0;
             ownerEnt.faceConfidence = confPct + '%';
             ownerEnt.confidence = confPct + '%';
             ownerEnt.label = `[${ownerEnt.isVIP ? 'VIP' : (ownerEnt.isEmployee ? 'KARYAWAN' : 'PENGUNJUNG')}] ${matchedFace.name}`;
@@ -10634,22 +10807,23 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
     function isPointInEntityReticle(px, py, ent, canvasW) {
       if (!ent) return false;
-      const tagW = Math.max(ent.w, 180);
-      const tagX = Math.max(4, Math.min(canvasW - tagW - 4, ent.x + (ent.w - tagW) / 2));
-      const tagY = ent.y - 34;
-      const subY = ent.y + ent.h + 4;
-      const subW = Math.max(ent.w, 170);
+      const dBox = (typeof getEntityDisplayBox === 'function') ? getEntityDisplayBox(ent) : { x: ent.x, y: ent.y, w: ent.w, h: ent.h };
+      const tagW = Math.max(dBox.w, 180);
+      const tagX = Math.max(4, Math.min(canvasW - tagW - 4, dBox.x + (dBox.w - tagW) / 2));
+      const tagY = dBox.y - 34;
+      const subY = dBox.y + dBox.h + 4;
+      const subW = Math.max(dBox.w, 170);
 
       // 1. Tag pill above
       if (px >= tagX - 12 && px <= tagX + tagW + 12 && py >= tagY - 10 && py <= tagY + 36) {
         return true;
       }
-      // 2. Bounding box body
-      if (px >= ent.x - 20 && px <= ent.x + ent.w + 20 && py >= ent.y - 15 && py <= ent.y + ent.h + 15) {
+      // 2. Bounding box (face box or full body depending on mode)
+      if (px >= dBox.x - 20 && px <= dBox.x + dBox.w + 20 && py >= dBox.y - 15 && py <= dBox.y + dBox.h + 15) {
         return true;
       }
       // 3. Sub-pill below
-      if (px >= ent.x - 12 && px <= ent.x + subW + 12 && py >= subY - 10 && py <= subY + 32) {
+      if (px >= dBox.x - 12 && px <= dBox.x + subW + 12 && py >= subY - 10 && py <= subY + 32) {
         return true;
       }
       return false;
@@ -11559,9 +11733,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             // Hard global invariant: ensure no two boxes on screen ever show the same person name simultaneously
             enforceUniqueActiveIdentities();
 
-            // Render all locked pedestrian surveillance reticles ON TOP of the floor line
+            // Render all locked surveillance reticles ON TOP of the floor line (tight face box when Fokus Wajah is ON)
+            const renderNowTs = Date.now();
             for (const ent of activeHumanEntities) {
-              drawSurveillancePedestrianReticle(ctx, ent.x, ent.y, ent.w, ent.h, ent);
+              const dBox = getEntityDisplayBox(ent, renderNowTs);
+              drawSurveillancePedestrianReticle(ctx, dBox.x, dBox.y, dBox.w, dBox.h, ent);
             }
 
             // Render interactive Apple Measure tape, pins 1/2, DORI badges & live person distances
@@ -13275,6 +13451,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       document.addEventListener('DOMContentLoaded', () => {
         startHeaderSystemClock();
         updateClothingColorUI();
+        updateFaceBoxOnlyUI();
         loadCameras();
         if (typeof loadCountingLineConfig === 'function') {
           loadCountingLineConfig();
