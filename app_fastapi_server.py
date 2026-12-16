@@ -889,11 +889,15 @@ def _analyze_full_frame(
         target_sfdb = sface_vector_db
 
     results_out = []
-    # Hybrid YOLOv8n full-frame person localization (catches seated / hijab / occluded staff missed by browser COCO-SSD)
-    yolo_persons = pipeline.detect_persons_normalized(frame, conf=0.24) if (fw_img >= 32 and fh_img >= 32) else []
+    # Hybrid YOLOv8n full-frame person + inanimate-prop localization (rejects water gallons/bottles/vases/plants!)
+    yolo_persons, yolo_props = (
+        pipeline.detect_persons_normalized(frame, conf=0.28, return_props=True)
+        if (fw_img >= 32 and fh_img >= 32)
+        else ([], [])
+    )
 
     if pipeline.yunet_detector is None or (target_vdb.size() == 0 and not auto_visitor) or fw_img < 32 or fh_img < 32:
-        return {"success": True, "faces": results_out, "persons": yolo_persons, "frame_w": fw_img, "frame_h": fh_img}
+        return {"success": True, "faces": results_out, "persons": yolo_persons, "props": yolo_props, "frame_w": fw_img, "frame_h": fh_img}
 
     cont_set = continuous_visitor_ids or set()
 
@@ -996,6 +1000,7 @@ def _analyze_full_frame(
             "success": True,
             "faces": results_out,
             "persons": yolo_persons,
+            "props": yolo_props,
             "frame_w": fw_img,
             "frame_h": fh_img
         }
@@ -1022,7 +1027,7 @@ def _analyze_full_frame(
         _, raw_faces = pipeline.yunet_detector.detect(det_frame)
 
     if raw_faces is None or len(raw_faces) == 0:
-        return {"success": True, "faces": results_out, "persons": yolo_persons, "frame_w": fw_img, "frame_h": fh_img}
+        return {"success": True, "faces": results_out, "persons": yolo_persons, "props": yolo_props, "frame_w": fw_img, "frame_h": fh_img}
 
     # Sort largest / highest-confidence faces first and evaluate up to 10 clear faces
     valid_faces = []
@@ -1110,6 +1115,7 @@ def _analyze_full_frame(
         "success": True,
         "faces": results_out,
         "persons": yolo_persons,
+        "props": yolo_props,
         "frame_w": fw_img,
         "frame_h": fh_img
     }

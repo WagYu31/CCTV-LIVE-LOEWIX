@@ -8677,7 +8677,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const obstacleClasses = [
           'motorcycle', 'car', 'truck', 'bus', 'bicycle',
           'chair', 'couch', 'dining table', 'bench', 'traffic light',
-          'parking meter', 'stop sign', 'backpack', 'suitcase'
+          'parking meter', 'stop sign', 'backpack', 'suitcase',
+          'bottle', 'vase', 'potted plant', 'fire hydrant', 'tv', 'cup'
         ];
 
         for (const p of rawPredictions) {
@@ -8827,6 +8828,13 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                   isBlocked = true;
                   break;
                 }
+              } else if (['bottle', 'vase', 'potted plant', 'fire hydrant', 'tv', 'cup'].includes(obs.class)) {
+                // Inanimate office prop guard (water gallons, bottles, potted plants, TVs, trash bins)
+                if ((overlapOnPerson >= 0.16 || overlapOnObs >= 0.45) && motionDelta < 0.28 && cp.score < 0.72) {
+                  if (_doDebug) console.log(`🚫 [Filter Prop] Blocked static ${obs.class} hallucination: p=${cp.score.toFixed(2)} obs=${obs.score.toFixed(2)}`);
+                  isBlocked = true;
+                  break;
+                }
               } else if (['chair', 'couch', 'dining table', 'bench'].includes(obs.class)) {
                 // Empty-chair guard: if a static weak 'person' box is virtually the exact same rectangle as an empty chair
                 // with no human skin/head biometrics and higher chair confidence, block it so hiding behind a chair drops cleanly!
@@ -8859,9 +8867,39 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             continue;
           }
 
+          // G2. Server YOLOv8n Confirmed Non-Person Prop Suppression (e.g. CH 1 blue water gallon = bottle 0.535!)
+          // + Static Ghost-Spot Cooldown (stops browser COCO-SSD from respawning a prop 85ms after YOLOv8n purged it!)
+          const camKeyProp = currentAICamera ? String(currentAICamera.id) : 'default';
+          if (typeof _latestYoloPropBoxes !== 'undefined' && _latestYoloPropBoxes.camId === camKeyProp && (now - _latestYoloPropBoxes.time) < 12000) {
+            for (const pr of _latestYoloPropBoxes.props) {
+              const px1 = pr.box_norm.x * sourceW, py1 = pr.box_norm.y * sourceH;
+              const pw1 = pr.box_norm.w * sourceW, ph1 = pr.box_norm.h * sourceH;
+              const iw = Math.max(0, Math.min(boxX + boxW, px1 + pw1) - Math.max(boxX, px1));
+              const ih = Math.max(0, Math.min(boxY + boxH, py1 + ph1) - Math.max(boxY, py1));
+              const inter = iw * ih;
+              if (inter > 0) {
+                const propOverlap = inter / Math.max(1, pw1 * ph1);
+                const personOverlap = inter / Math.max(1, boxW * boxH);
+                if ((propOverlap >= 0.45 && personOverlap >= 0.12) && motionDelta < 0.30 && cp.score < 0.78) {
+                  isBlocked = true;
+                  break;
+                }
+              }
+            }
+            if (isBlocked) continue;
+          }
+          if (typeof _yoloRejectedSpots !== 'undefined' && _yoloRejectedSpots.length > 0 && motionDelta < 0.32 && cp.score < 0.68) {
+            const normCx = cx / Math.max(1, sourceW);
+            const normCy = cy / Math.max(1, sourceH);
+            const inDeadSpot = _yoloRejectedSpots.some(s =>
+              s.camId === camKeyProp && (now - s.time) < 25000 && Math.hypot(normCx - s.nx, normCy - s.ny) < 0.08
+            );
+            if (inDeadSpot) continue;
+          }
+
           // H. Universal Static Non-Living Filter (ByteTrack Hysteresis: NEVER drop an already-tracked seated human!)
           if (!isCustomerSeatingZone && !isReceptionDeskZone && !cp.matchesActiveTrack) {
-            if (motionDelta < 0.12 && !hasBio && cp.score < 0.30) {
+            if (motionDelta < 0.14 && !hasBio && cp.score < 0.46) {
               if (_doDebug) console.log(`🚫 [Filter Universal] Static non-living object blocked: motion=${motionDelta.toFixed(2)} bio=${hasBio} score=${cp.score.toFixed(2)}`);
               continue;
             }
@@ -10128,6 +10166,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     let _lastFullFrameFaceScanTime = 0;
     let _isFullFrameFaceScanning = false;
     let _fullFrameScanCanvas = null;
+    let _latestYoloPropBoxes = { camId: '', time: 0, props: [] };
+    let _yoloRejectedSpots = [];
 
     async function runCCTVFullFrameFaceScan(video, canvas) {
       if (_isFullFrameFaceScanning) return;
@@ -10162,6 +10202,13 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         if (!res.ok) return;
         const data = await res.json();
         if (!data || !data.success) return;
+
+        // Cache server YOLOv8n inanimate props (bottle/gallon, potted plant, vase, TV) to suppress browser COCO-SSD hallucinations!
+        const activeCamIdProp = currentAICamera ? String(currentAICamera.id) : 'default';
+        if (Array.isArray(data.props)) {
+          _latestYoloPropBoxes = { camId: activeCamIdProp, time: now, props: data.props };
+        }
+        _yoloRejectedSpots = _yoloRejectedSpots.filter(s => (now - s.time) < 25000);
 
         // 0. Hybrid YOLOv8n Person Fusion: catch seated / hijab / occluded staff missed by browser COCO-SSD,
         // AND track _yoloMisses so empty chairs (e.g. person hiding behind desk/chair) are pruned cleanly!
@@ -10277,9 +10324,13 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             if (misses >= 2 && (now - (e.updatedAt || now)) >= 800) {
               return false;
             }
-            // Even if browser COCO-SSD hallucinates a weak static person (<0.62) on an empty chair/furniture,
-            // once backend YOLOv8n confirms absence 3 consecutive times (~2.8s), purge the ghost box cleanly!
-            if (misses >= 3 && (e.rawScore || 0) < 0.62 && Math.hypot(e.vx || 0, e.vy || 0) < 4) {
+            // Even if browser COCO-SSD hallucinates a weak static person (<0.68) on an empty chair/water gallon/prop,
+            // once backend YOLOv8n confirms absence 3 consecutive times (~2.8s), purge the ghost box AND remember the static dead-spot!
+            if (misses >= 3 && !e.isIdentified && !e.customTagged && (e.rawScore || 0) < 0.68 && Math.hypot(e.vx || 0, e.vy || 0) < 4) {
+              const nx = (e.x + e.w * 0.5) / Math.max(1, canvas.width);
+              const ny = (e.y + e.h * 0.5) / Math.max(1, canvas.height);
+              _yoloRejectedSpots.push({ camId: activeCamIdProp, nx, ny, time: now });
+              if (_yoloRejectedSpots.length > 20) _yoloRejectedSpots.shift();
               return false;
             }
             return true;

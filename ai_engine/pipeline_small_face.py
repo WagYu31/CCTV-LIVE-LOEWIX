@@ -196,15 +196,17 @@ class SmallFaceRecognitionPipeline:
         # Fallback: Treat full frame as search region
         return [(0, 0, w, h)]
 
-    def detect_persons_normalized(self, frame: np.ndarray, conf: float = 0.24) -> List[Dict[str, Any]]:
+    def detect_persons_normalized(self, frame: np.ndarray, conf: float = 0.24, return_props: bool = False):
         """
         Detect all human bodies (including seated, occluded, and hijab-wearing staff missed by browser COCO-SSD)
         using pure OpenCV DNN YOLOv8n ONNX (zero PyTorch/TensorFlow conflict, ~40-70ms on CPU)
         and return normalized [0..1] bounding boxes with confidence scores.
+        Enforces strict Top-1 class check (rejects water gallons/bottles, chairs, vases, plants, TVs)
+        and cross-anchor prop suppression so inanimate office objects never trigger person boxes.
         """
         h, w = frame.shape[:2]
         if h < 32 or w < 32:
-            return []
+            return ([], []) if return_props else []
 
         if self.yolo_model is None:
             try:
@@ -214,14 +216,26 @@ class SmallFaceRecognitionPipeline:
                 ]
                 onnx_path = next((str(p) for p in onnx_candidates if p.exists()), "")
                 if not onnx_path:
-                    return []
+                    return ([], []) if return_props else []
                 self.yolo_model = cv2.dnn.readNetFromONNX(onnx_path)
                 logger.info(f"✅ YOLOv8n ONNX person detector loaded from {onnx_path} (OpenCV DNN)")
             except Exception as e:
                 logger.warning(f"ℹ️ YOLOv8n ONNX init notice: {e}")
-                return []
+                return ([], []) if return_props else []
 
         persons_out = []
+        props_out = []
+        # COCO compact inanimate prop classes commonly mistaken for people (exclude refrigerator so glass doors never block walking people!)
+        PROP_CLASS_NAMES = {
+            10: "fire_hydrant",
+            24: "backpack",
+            28: "suitcase",
+            39: "bottle",
+            58: "potted_plant",
+            62: "tv",
+            75: "vase",
+        }
+
         try:
             # Letterbox resize to 640x640 preserving aspect ratio
             scale = min(640.0 / float(w), 640.0 / float(h))
@@ -244,11 +258,47 @@ class SmallFaceRecognitionPipeline:
                 if out.shape[0] == 84:
                     out = out.T
 
-            # Column 4 is COCO class 0 ("person") confidence
+            # 1. Detect strong inanimate props (e.g. water gallon = bottle 0.535, potted plant, vase, TV)
+            cls_scores = out[:, 4:]
+            top_cls = np.argmax(cls_scores, axis=1)
+            top_sc = np.max(cls_scores, axis=1)
+            prop_cls_ids = list(PROP_CLASS_NAMES.keys())
+            prop_mask = np.isin(top_cls, prop_cls_ids) & (top_sc >= 0.28)
+            if np.any(prop_mask):
+                p_rows = out[prop_mask]
+                p_scs = top_sc[prop_mask]
+                p_cls = top_cls[prop_mask]
+                p_boxes = []
+                for r in p_rows:
+                    cx, cy, bw, bh = float(r[0]), float(r[1]), float(r[2]), float(r[3])
+                    p_boxes.append([
+                        int((cx - bw * 0.5 - pad_x) / scale),
+                        int((cy - bh * 0.5 - pad_y) / scale),
+                        int(bw / scale),
+                        int(bh / scale),
+                    ])
+                p_idxs = cv2.dnn.NMSBoxes(p_boxes, p_scs.tolist(), 0.28, 0.45)
+                if len(p_idxs) > 0:
+                    for pi in np.array(p_idxs).reshape(-1):
+                        px, py, pbw, pbh = p_boxes[int(pi)]
+                        pnx = max(0.0, px / float(w))
+                        pny = max(0.0, py / float(h))
+                        pnw = max(0.0, min(1.0 - pnx, pbw / float(w)))
+                        pnh = max(0.0, min(1.0 - pny, pbh / float(h)))
+                        if pnw >= 0.02 and pnh >= 0.03:
+                            props_out.append({
+                                "cls": PROP_CLASS_NAMES.get(int(p_cls[int(pi)]), "prop"),
+                                "score": round(float(p_scs[int(pi)]), 3),
+                                "box_norm": {"x": round(pnx, 4), "y": round(pny, 4), "w": round(pnw, 4), "h": round(pnh, 4)}
+                            })
+
+            # 2. Strict Top-1 Class Check for COCO class 0 ("person"):
+            # Must beat every other COCO class (bottle, chair, vase, plant, TV, etc.) on the same anchor!
             scores = out[:, 4]
-            mask = scores >= conf
+            other_max = np.max(out[:, 5:], axis=1)
+            mask = (scores >= conf) & (scores > other_max)
             if not np.any(mask):
-                return []
+                return (persons_out, props_out) if return_props else persons_out
 
             cand = out[mask]
             c_scores = scores[mask]
@@ -263,7 +313,7 @@ class SmallFaceRecognitionPipeline:
 
             idxs = cv2.dnn.NMSBoxes(boxes, c_scores.tolist(), conf, 0.45)
             if len(idxs) == 0:
-                return []
+                return (persons_out, props_out) if return_props else persons_out
 
             for i in np.array(idxs).reshape(-1):
                 bx, by, bw_o, bh_o = boxes[int(i)]
@@ -274,6 +324,27 @@ class SmallFaceRecognitionPipeline:
                 nh_n = max(0.0, min(1.0 - ny, bh_o / float(h)))
                 if nw_n < 0.035 or nh_n < 0.06 or nw_n > 0.75 or nh_n > 0.98:
                     continue
+
+                # Cross-anchor suppression: reject weak person hallucination overlapping a strong bottle/plant/vase/TV
+                if score < 0.55 and props_out:
+                    p_area = max(1e-6, nw_n * nh_n)
+                    suppressed = False
+                    for pr in props_out:
+                        pb = pr["box_norm"]
+                        iw = max(0.0, min(nx + nw_n, pb["x"] + pb["w"]) - max(nx, pb["x"]))
+                        ih = max(0.0, min(ny + nh_n, pb["y"] + pb["h"]) - max(ny, pb["y"]))
+                        inter = iw * ih
+                        if inter <= 0.0:
+                            continue
+                        pr_area = max(1e-6, pb["w"] * pb["h"])
+                        iou = inter / max(1e-6, p_area + pr_area - inter)
+                        prop_in_person = inter / pr_area
+                        if iou >= 0.25 or (prop_in_person >= 0.55 and inter / p_area >= 0.16):
+                            suppressed = True
+                            break
+                    if suppressed:
+                        continue
+
                 persons_out.append({
                     "score": round(score, 3),
                     "box_norm": {
@@ -285,7 +356,7 @@ class SmallFaceRecognitionPipeline:
                 })
         except Exception as e:
             logger.debug(f"YOLOv8n ONNX detect_persons_normalized error: {e}")
-        return persons_out
+        return (persons_out, props_out) if return_props else persons_out
 
     # -----------------------------------------------------------------------
     # Tahap 2: Auto-Crop & Digital Zoom ROI
