@@ -276,6 +276,7 @@ class MultiCamPatrolWorker:
         self._prev_thumb: Dict[str, np.ndarray] = {}      # camId -> 128x72 gray thumbnail for empty-room skip
         self._last_full_scan_ts: Dict[str, float] = {}    # camId -> last full inference ts
         self._last_ingest_ts: Dict[str, float] = {}        # camId -> last browser wall ingest ts
+        self._cam_face_cache: Dict[str, List[Dict[str, Any]]] = {}  # camId -> stationary verified faces (25s TTL)
         self._analyze_lock = threading.Lock()
         self._analyze_frame_fn: Optional[Callable] = None
         self._auto_visitor_registry = None
@@ -433,6 +434,12 @@ class MultiCamPatrolWorker:
                 self._active_scanning_cam = None
             return {}
 
+        with self._lock:
+            cached_for_cam = [
+                cf for cf in self._cam_face_cache.get(cam_id, [])
+                if (now - float(cf.get("verified_ts", 0.0))) <= 25.0
+            ]
+
         with self._analyze_lock:
             try:
                 analysis = self._analyze_frame_fn(
@@ -443,7 +450,8 @@ class MultiCamPatrolWorker:
                     auto_visitor_daily=daily_mode,
                     continuous_visitor_ids=continuous_vis_set,
                     save_crops=True,
-                    fast_roi_mode=True
+                    fast_roi_mode=True,
+                    cached_faces=cached_for_cam
                 )
             except TypeError:
                 analysis = self._analyze_frame_fn(
@@ -601,11 +609,26 @@ class MultiCamPatrolWorker:
                     kept.append(cand)
             persons_out = kept
 
-        # Strip raw numpy crops from public faces list
+        # Strip raw numpy crops/vectors from public faces list & refresh stationary-face cache (25s TTL)
         public_faces = []
+        next_face_cache = []
         for f in faces_raw:
             pf = {k: v for k, v in f.items() if not k.startswith("_")}
             public_faces.append(pf)
+            sf_vec = f.get("_sf_vec")
+            if sf_vec is not None and f.get("box_norm"):
+                is_named = bool(f.get("identity") and f.get("identity") != "STRANGER")
+                av_obj = f.get("auto_visitor")
+                is_vis = bool(isinstance(av_obj, dict) and av_obj.get("visitor_code"))
+                if is_named or is_vis:
+                    next_face_cache.append({
+                        "box_norm": dict(f["box_norm"]),
+                        "sf_vec": sf_vec,
+                        "entry": pf,
+                        "verified_ts": float(f.get("_verified_ts", now))
+                    })
+        with self._lock:
+            self._cam_face_cache[cam_id] = next_face_cache
 
         scan_ms = int((time.time() - t0) * 1000)
         state = {

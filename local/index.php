@@ -5646,8 +5646,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         localStorage.setItem(FACE_BOX_ONLY_STORAGE_KEY, isFaceBoxOnlyMode ? '1' : '0');
       } catch (e) {}
       updateFaceBoxOnlyUI();
-      if (typeof _patrolLastStates === 'object' && _patrolLastStates && typeof drawWallTileOverlay === 'function') {
-        Object.keys(_patrolLastStates).forEach(cid => drawWallTileOverlay(cid, _patrolLastStates[cid]));
+      if (typeof _patrolLatestCameras === 'object' && _patrolLatestCameras && typeof drawWallTileOverlay === 'function') {
+        Object.keys(_patrolLatestCameras).forEach(cid => drawWallTileOverlay(cid, _patrolLatestCameras[cid]));
       }
       showAIHUDBanner(
         isFaceBoxOnlyMode ? 'Mode Kotak: Fokus Wajah Saja' : 'Mode Kotak: Seluruh Badan',
@@ -9775,7 +9775,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }
     }
 
-    function drawWallTileOverlay(cid, camState) {
+    function drawWallTileOverlay(cid, camState, cycleSec) {
       const canvas = document.getElementById(`ai-wall-canvas-${cid}`);
       const video = document.getElementById(`ai-wall-video-${cid}`);
       const tile = document.getElementById(`ai-wall-tile-${cid}`);
@@ -9803,8 +9803,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           : 'Kamera Offline';
       }
 
+      const effCycle = Math.max(5.5, Math.min(22.0, Number(cycleSec || window._patrolCycleSec || 8.0)));
+      const holdFullSec = Math.max(6.0, effCycle * 1.10);
+      const maxBoxAgeSec = Math.max(15.0, effCycle * 1.75 + 4.0);
+
       if (namesEl) {
-        const rec = (ageSec <= 5.5 && Array.isArray(camState.recognized)) ? camState.recognized : [];
+        const rec = (ageSec <= maxBoxAgeSec && Array.isArray(camState.recognized)) ? camState.recognized : [];
         if (rec.length > 0) {
           namesEl.innerHTML = rec.slice(0, 4).map(r => {
             const cat = (r.category || '').toLowerCase();
@@ -9826,10 +9830,13 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const ctx = canvas.getContext('2d');
       ctx.clearRect(0, 0, cw, ch);
 
-      // Never draw stale boxes (>5.0s old) floating over empty floor after a person walked away!
-      if (persons.length === 0 || ageSec > 5.0) return;
+      // Keep boxes solid across the full 6-cam round-robin cycle so tiles never blink on/off while waiting their turn!
+      // Only fade/clear if a camera actually failed to scan for >1.75 full cycles (stale/offline).
+      if (persons.length === 0 || ageSec > maxBoxAgeSec) return;
 
-      const boxAlpha = ageSec > 2.8 ? Math.max(0.28, 1.0 - (ageSec - 2.8) / 2.4) : 1.0;
+      const boxAlpha = ageSec > holdFullSec
+        ? Math.max(0.55, 1.0 - ((ageSec - holdFullSec) / Math.max(3.0, maxBoxAgeSec - holdFullSec)) * 0.45)
+        : 1.0;
 
       const rect = (video && video.videoWidth > 0)
         ? getVideoRenderRect(video)
@@ -9942,10 +9949,24 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       if (!isMultiCamWallActive || !Array.isArray(localCameras)) return;
       let totalPeople = 0;
       const wallSummaryChips = [];
+      let sumScanMs = 0;
+      let onlineScanCnt = 0;
+      if (camerasMap) {
+        for (const cam of localCameras) {
+          const st = camerasMap[String(cam.id)];
+          if (st && st.status === 'online') {
+            sumScanMs += Math.max(250, Number(st.scan_ms || 0));
+            onlineScanCnt++;
+          }
+        }
+      }
+      const cycleSec = onlineScanCnt > 0 ? Math.max(5.5, Math.min(22.0, sumScanMs / 1000.0)) : 8.0;
+      window._patrolCycleSec = cycleSec;
+
       for (const cam of localCameras) {
         const cid = String(cam.id);
         const st = camerasMap ? camerasMap[cid] : null;
-        drawWallTileOverlay(cid, st);
+        drawWallTileOverlay(cid, st, cycleSec);
         if (st && st.status === 'online') {
           totalPeople += Number(st.persons_count || 0);
           const chNum = localCameras.findIndex(c => String(c.id) === cid) + 1;

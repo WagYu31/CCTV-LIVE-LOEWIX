@@ -871,7 +871,8 @@ def _analyze_full_frame(
     auto_visitor_daily: bool = False,
     continuous_visitor_ids: Optional[set] = None,
     save_crops: bool = False,
-    fast_roi_mode: bool = False
+    fast_roi_mode: bool = False,
+    cached_faces: Optional[List[Dict[str, Any]]] = None
 ) -> Dict[str, Any]:
     """
     Unified Full-Frame YOLOv8n + YuNet + Triple-Model Consensus + Auto-ID Visitor analyzer.
@@ -903,8 +904,73 @@ def _analyze_full_frame(
         return {"success": True, "faces": results_out, "persons": yolo_persons, "props": yolo_props, "frame_w": fw_img, "frame_h": fh_img}
 
     cont_set = continuous_visitor_ids or set()
+    now_eval_ts = time.time()
+    cache_list = [cf for cf in (cached_faces or []) if cf and (now_eval_ts - float(cf.get("verified_ts", 0.0))) <= 25.0]
+
+    def _box_close(b1, b2) -> bool:
+        if not b1 or not b2:
+            return False
+        x1, y1, w1, h1 = float(b1["x"]), float(b1["y"]), max(1e-4, float(b1["w"])), max(1e-4, float(b1["h"]))
+        x2, y2, w2, h2 = float(b2["x"]), float(b2["y"]), max(1e-4, float(b2["w"])), max(1e-4, float(b2["h"]))
+        iw = max(0.0, min(x1 + w1, x2 + w2) - max(x1, x2))
+        ih = max(0.0, min(y1 + h1, y2 + h2) - max(y1, y2))
+        inter = iw * ih
+        iou = inter / max(1e-6, w1 * h1 + w2 * h2 - inter)
+        if iou >= 0.35:
+            return True
+        cx1, cy1 = x1 + w1 * 0.5, y1 + h1 * 0.5
+        cx2, cy2 = x2 + w2 * 0.5, y2 + h2 * 0.5
+        return ((cx1 - cx2) ** 2 + (cy1 - cy2) ** 2) ** 0.5 <= max(w1, h1, w2, h2) * 0.55
 
     def _evaluate_detected_face(face_info, box_norm_dict, roi_crop, yunet_conf_val):
+        # Fast stationary-face reuse (AI Wall / Patrol): if a person stays at the same spot within 25s
+        # and 3ms SFace confirms the exact same face (>= 0.46), skip ~1.2s TensorFlow ArcFace+FaceNet!
+        sf_norm_vec = None
+        if pipeline.sface_recognizer is not None:
+            sf_img = face_info.get("sface_img")
+            if sf_img is None:
+                sf_img = face_info.get("face_img")
+            if sf_img is not None and getattr(sf_img, "size", 0) > 0:
+                raw_sf = face_info.get("_sf_emb")
+                if raw_sf is None:
+                    raw_sf = pipeline.extract_sface_embedding(sf_img)
+                    face_info["_sf_emb"] = raw_sf
+                if raw_sf is not None:
+                    arr_sf = np.asarray(raw_sf, dtype=np.float32).reshape(-1)
+                    nrm = float(np.linalg.norm(arr_sf))
+                    if nrm > 1e-8:
+                        sf_norm_vec = arr_sf / nrm
+
+        if fast_roi_mode and cache_list and sf_norm_vec is not None:
+            best_cf = None
+            best_cf_sim = 0.0
+            for cf in cache_list:
+                if not _box_close(box_norm_dict, cf.get("box_norm")):
+                    continue
+                c_vec = cf.get("sf_vec")
+                if c_vec is None or getattr(c_vec, "shape", None) != sf_norm_vec.shape:
+                    continue
+                s = float(np.dot(sf_norm_vec, c_vec))
+                if s > best_cf_sim:
+                    best_cf_sim = s
+                    best_cf = cf
+            if best_cf is not None and best_cf_sim >= 0.46:
+                c_entry = dict(best_cf["entry"])
+                c_entry["box_norm"] = box_norm_dict
+                c_entry["yunet_conf"] = round(float(yunet_conf_val), 3)
+                c_entry["_sf_vec"] = sf_norm_vec
+                c_entry["_cached_hit"] = True
+                c_entry["_verified_ts"] = float(best_cf.get("verified_ts", now_eval_ts))
+                av_c = c_entry.get("auto_visitor")
+                if isinstance(av_c, dict) and av_c.get("visitor_code"):
+                    av_copy = dict(av_c)
+                    av_copy["is_new_visitor"] = False
+                    av_copy["is_new_visit"] = False
+                    c_entry["auto_visitor"] = av_copy
+                    auto_visitor_registry.touch_active_visitors([str(av_copy["visitor_code"])])
+                results_out.append(c_entry)
+                return
+
         matched_name, category, confidence, similarity, distance, margin, fn_sim, arc_sim, sf_sim = (
             "STRANGER", "visitor", 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0
         )
@@ -947,6 +1013,9 @@ def _analyze_full_frame(
             "auto_visitor": auto_visitor_info,
             "box_norm": box_norm_dict
         }
+        if sf_norm_vec is not None:
+            entry["_sf_vec"] = sf_norm_vec
+            entry["_verified_ts"] = now_eval_ts
         if save_crops and roi_crop is not None and getattr(roi_crop, "size", 0) > 0:
             entry["_crop_img"] = roi_crop.copy()
         results_out.append(entry)
