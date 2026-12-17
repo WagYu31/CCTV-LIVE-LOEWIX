@@ -9484,6 +9484,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               ent.vy *= 0.80;
             }
             const timeSinceSeen = now - (ent.updatedAt || now);
+            // Server Patrol re-confirms every ~2.8s: keep its verified box (e.g. head above monitor) for up to 7s
+            if (ent._patrolConfirmedAt && (now - ent._patrolConfirmedAt) < 7000) return true;
 
             const isYamahaDDS = Boolean(currentAICamera && (
               String(currentAICamera.title || '').toLowerCase().includes('yamaha') ||
@@ -10250,9 +10252,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const faceCx = fx + fw * 0.5;
         const faceCy = fy + fh * 0.5;
 
-        let ownerEnt = null;
-        let bestD = Infinity;
+        const fNameLow = String(f.identity).toLowerCase();
+        let ownerEnt = activeHumanEntities.find(e => e.isDirectFaceBox && (e.name || '').toLowerCase() === fNameLow) || null;
+        let bestD = ownerEnt ? -1 : Infinity;
         for (const e of activeHumanEntities) {
+          if (ownerEnt && bestD < 0) break;
           if (e.customTagged) continue;
           const lx = e.targetX !== undefined ? e.targetX : e.x;
           const ly = e.targetY !== undefined ? e.targetY : e.y;
@@ -10269,7 +10273,52 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             ownerEnt = e;
           }
         }
-        if (!ownerEnt) continue;
+        // No body box (only the head is visible above a monitor -> COCO-SSD / YOLO can't see a person):
+        // create a direct face reticle for rock-solid server matches so the name appears right on the face.
+        if (!ownerEnt) {
+          if (confPct < 90) continue;
+          const nameTaken = activeHumanEntities.some(e => (e.name || '').toLowerCase() === fNameLow && !e._reidRecovered);
+          if (nameTaken) continue;
+          const estX = Math.max(2, Math.round(fx - fw * 0.55));
+          const estY = Math.max(2, Math.round(fy - fh * 0.45));
+          const estW = Math.min(canvas.width - estX - 2, Math.round(fw * 2.1));
+          const estH = Math.min(canvas.height - estY - 2, Math.round(fh * 2.0));
+          ownerEnt = {
+            id: 'pface_' + (++_humanEntityIdCounter),
+            x: estX, y: estY, w: estW, h: estH,
+            targetX: estX, targetY: estY, targetW: estW, targetH: estH,
+            confidence: confPct + '%',
+            faceConfidence: null,
+            rawScore: 0.92,
+            label: 'ORANG (Pengunjung)',
+            name: '',
+            category: 'guest',
+            role_title: 'Pengunjung',
+            isVIP: false,
+            isEmployee: false,
+            customTagged: false,
+            isIdentified: false,
+            isDirectFaceBox: true,
+            _reidRecovered: false,
+            _seenHits: 3,
+            vx: 0,
+            vy: 0,
+            updatedAt: now,
+            createdAt: now,
+            missedFrames: 0
+          };
+          activeHumanEntities.push(ownerEnt);
+        } else if (ownerEnt.isDirectFaceBox) {
+          const estX = Math.max(2, Math.round(fx - fw * 0.55));
+          const estY = Math.max(2, Math.round(fy - fh * 0.45));
+          ownerEnt.x = ownerEnt.targetX = estX;
+          ownerEnt.y = ownerEnt.targetY = estY;
+          ownerEnt.w = ownerEnt.targetW = Math.min(canvas.width - estX - 2, Math.round(fw * 2.1));
+          ownerEnt.h = ownerEnt.targetH = Math.min(canvas.height - estY - 2, Math.round(fh * 2.0));
+        }
+        ownerEnt.updatedAt = now;
+        ownerEnt.missedFrames = 0;
+        ownerEnt._yoloMisses = 0;
 
         updateEntityFaceRelBox(ownerEnt, fx, fy, fw, fh, now, {
           x: ownerEnt.targetX !== undefined ? ownerEnt.targetX : ownerEnt.x,
@@ -11002,6 +11051,23 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                 if (!matchedEnt.isIdentified) matchedEnt.confidence = yConfStr;
               }
             } else {
+              // Low-score YOLO "person" sitting on a prop (e.g. CH 1 water gallon 50%) -> skip, do not spawn a ghost box
+              let onProp = false;
+              if ((yp.score || 0) < 0.60 && freshYoloProps.length > 0) {
+                for (const pr of freshYoloProps) {
+                  if (!pr || !pr.box_norm) continue;
+                  const px1 = pr.box_norm.x * canvas.width, py1 = pr.box_norm.y * canvas.height;
+                  const pw1 = pr.box_norm.w * canvas.width, ph1 = pr.box_norm.h * canvas.height;
+                  const iw = Math.max(0, Math.min(yx + yw, px1 + pw1) - Math.max(yx, px1));
+                  const ih = Math.max(0, Math.min(yy + yh, py1 + ph1) - Math.max(yy, py1));
+                  const inter = iw * ih;
+                  if (inter > 0 && (inter / Math.max(1, pw1 * ph1)) >= 0.35 && (inter / Math.max(1, yArea)) >= 0.25) {
+                    onProp = true;
+                    break;
+                  }
+                }
+              }
+              if (onProp) continue;
               const srcX = yx * vidScaleX, srcY = yy * vidScaleY, srcW = yw * vidScaleX, srcH = yh * vidScaleY;
               const clothing = extractPedestrianClothingProfile(video, srcX, srcY, srcW, srcH);
               const reidSig = extractPersonReIdSignature(video, srcX, srcY, srcW, srcH);
@@ -11089,6 +11155,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               }
             }
 
+            if (e._patrolConfirmedAt && (now - e._patrolConfirmedAt) < 7000) return true;
             if (misses >= 2 && (now - (e.updatedAt || now)) >= 800) {
               return false;
             }
