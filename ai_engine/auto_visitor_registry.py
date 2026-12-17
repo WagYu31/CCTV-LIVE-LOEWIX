@@ -82,6 +82,16 @@ def _is_same_visitor_dual(sf_sim: float, arc_sim: float, has_arc: bool = True) -
     return sf_sim >= 0.56
 
 
+def _centroid_vec(vecs: Optional[List[np.ndarray]]) -> Optional[np.ndarray]:
+    if not vecs:
+        return None
+    mean = np.mean(np.vstack(vecs), axis=0).astype(np.float32)
+    nrm = float(np.linalg.norm(mean))
+    if nrm < 1e-8:
+        return None
+    return mean / nrm
+
+
 def _l2_normalize(vec: Optional[List[float]]) -> Optional[np.ndarray]:
     if vec is None:
         return None
@@ -559,15 +569,8 @@ class AutoVisitorRegistry:
                 conn.commit()
                 conn.close()
 
-                if did_enrich:
-                    merged_now = self.merge_duplicate_visitors()
-                    for dup_c, keep_c in merged_now:
-                        if dup_c == vis_code:
-                            keep_vid = self._code_to_id.get(keep_c.upper())
-                            if keep_vid is not None and keep_vid in self._visitors:
-                                vis = self._visitors[keep_vid]
-                                vis_code = keep_c
-                                break
+                # Do NOT auto-merge VIS profiles inline during live scans (prevents 1 noisy vector from
+                # silently bridging two different people); deduplication runs only when triggered explicitly.
 
                 return {
                     "visitor_code": vis_code,
@@ -827,17 +830,26 @@ class AutoVisitorRegistry:
             has_arc_gallery = bool(self._arc_vecs and arc_norm is not None)
             arc_map = dict(self._search_vectors_locked(arc_norm, self._arc_ids, self._arc_vecs)) if has_arc_gallery else {}
 
+            sf_by_vid: Dict[int, List[np.ndarray]] = {}
+            for v_id, vec in zip(self._sf_ids, self._sf_vecs):
+                sf_by_vid.setdefault(v_id, []).append(vec)
             for vid, vis in self._visitors.items():
                 sf_sim = float(sf_map.get(vid, 0.0))
                 arc_sim = float(arc_map.get(vid, 0.0))
                 vis_has_arc = has_arc_gallery and (vid in arc_map)
-                is_strong = _is_same_visitor_dual(sf_sim, arc_sim, has_arc=vis_has_arc)
+                sf_cent = _centroid_vec(sf_by_vid.get(vid))
+                cent_sim = float(np.dot(sf_cent, sf_norm)) if (sf_cent is not None and sf_norm is not None) else sf_sim
+                # Strict pre-checked suggestion: both models + centroid must strongly agree (blocks twins & glasses bias)
+                is_strong = bool(
+                    sf_sim >= 0.56
+                    and cent_sim >= 0.50
+                    and (not vis_has_arc or arc_sim >= 0.40)
+                )
                 is_borderline = (
                     (not is_strong)
                     and include_borderline
                     and (
-                        (sf_sim >= 0.42 and (not vis_has_arc or arc_sim >= 0.28))
-                        or (sf_sim >= 0.46 and (not vis_has_arc or arc_sim >= 0.20))
+                        (sf_sim >= 0.46 and cent_sim >= 0.40 and (not vis_has_arc or arc_sim >= 0.30))
                     )
                 )
                 if not is_strong and not is_borderline:
@@ -953,92 +965,56 @@ class AutoVisitorRegistry:
             return changed
 
     def _match_visitor_vectors_to_registered(self, sf_vecs, arc_vecs, sf_vdb, arc_vdb):
-        """Return (is_match, best_identity_id, max_sf, max_arc) against registered FAISS using calibrated dual check."""
+        """
+        Return (is_match, best_identity_id, sf_score, arc_score) against registered FAISS.
+        Uses centroid similarity (not single-outlier max), requires SFace and ArcFace to agree on the
+        EXACT same identity_id, and enforces a strict margin against the runner-up (prevents twins or
+        glasses wearers from ever matching the wrong registered person).
+        """
         has_sf_db = sf_vdb is not None and sf_vdb.size() > 0
         has_arc_db = arc_vdb is not None and arc_vdb.size() > 0
-        best_sf, best_sf_id = 0.0, None
-        best_arc, best_arc_id = 0.0, None
-        if has_sf_db:
-            for vec in sf_vecs:
-                hits = sf_vdb.search(vec.tolist(), top_k=1)
-                if hits:
-                    sv = float(hits[0].get("similarity", 0.0))
-                    if sv > best_sf:
-                        best_sf = sv
-                        best_sf_id = int(hits[0].get("identity_id", 0)) or None
-        if has_arc_db:
-            for vec in arc_vecs:
-                hits = arc_vdb.search(vec.tolist(), top_k=1)
-                if hits:
-                    av = float(hits[0].get("similarity", 0.0))
-                    if av > best_arc:
-                        best_arc = av
-                        best_arc_id = int(hits[0].get("identity_id", 0)) or None
-        matched = _is_same_visitor_dual(best_sf, best_arc, has_arc=bool(has_arc_db and best_arc > 0.0))
-        return matched, (best_sf_id or best_arc_id), best_sf, best_arc
+        sf_cent = _centroid_vec(sf_vecs)
+        arc_cent = _centroid_vec(arc_vecs)
+        if sf_cent is None or not has_sf_db:
+            return False, None, 0.0, 0.0
+
+        def _rank_cent(vdb, cent_vec):
+            hits = vdb.search(cent_vec.tolist(), top_k=min(32, vdb.size())) or []
+            best_by_id: Dict[int, float] = {}
+            for h in hits:
+                iid = int(h.get("identity_id", 0))
+                sv = float(h.get("similarity", 0.0))
+                if iid > 0 and (iid not in best_by_id or sv > best_by_id[iid]):
+                    best_by_id[iid] = sv
+            return sorted(best_by_id.items(), key=lambda kv: kv[1], reverse=True)
+
+        sf_ranked = _rank_cent(sf_vdb, sf_cent)
+        if not sf_ranked:
+            return False, None, 0.0, 0.0
+        best_sf_id, best_sf = sf_ranked[0]
+        second_sf = sf_ranked[1][1] if len(sf_ranked) > 1 else 0.0
+        sf_margin = best_sf - second_sf
+
+        if has_arc_db and arc_cent is not None:
+            arc_ranked = _rank_cent(arc_vdb, arc_cent)
+            if not arc_ranked:
+                return False, None, best_sf, 0.0
+            best_arc_id, best_arc = arc_ranked[0]
+            if best_arc_id != best_sf_id:
+                return False, None, best_sf, best_arc
+            matched = bool(best_sf >= 0.56 and best_arc >= 0.42 and (len(sf_ranked) == 1 or sf_margin >= 0.16))
+            return matched, best_sf_id, best_sf, best_arc
+
+        matched = bool(best_sf >= 0.62 and (len(sf_ranked) == 1 or sf_margin >= 0.18))
+        return matched, best_sf_id, best_sf, 0.0
 
     def restore_falsely_purged_visitors(self, sf_vdb=None, arc_vdb=None, get_identity_fn=None) -> Dict[str, List[str]]:
         """
-        Recover VIS-xxx rows marked AUTO_PURGED_REGISTERED by earlier overly-aggressive ArcFace-only
-        purges (e.g. glasses wearers scoring ArcFace >= 0.42 against a different registered person).
-        - If a row does NOT match any registered identity under _is_same_visitor_dual -> restore is_active=1.
-        - If it DOES genuinely match a registered identity -> relabel promoted_to_name with that person's
-          real name so PHP loewix_db.json merges the orphan card instead of leaving a zombie VIS-xxx.
+        Keep AUTO_PURGED_REGISTERED rows safely isolated: NEVER silently relabel them to an employee's
+        real name (which would automatically merge unrelated VIS-xxx history into a person's dossier).
+        Only explicit user actions via promote_visitor() should bind a VIS-xxx to a named profile.
         """
-        self._ensure_ready()
-        restored: List[str] = []
-        linked: List[str] = []
-        with self._lock:
-            conn = get_db_connection()
-            cur = conn.cursor()
-            cur.execute("SELECT id, visitor_code FROM auto_visitors WHERE is_active = 0 AND promoted_to_name = 'AUTO_PURGED_REGISTERED'")
-            zombies = [dict(r) for r in cur.fetchall()]
-            if not zombies:
-                conn.close()
-                return {"restored": restored, "linked": linked}
-
-            for z in zombies:
-                vid = int(z["id"])
-                code = str(z["visitor_code"]).strip().upper()
-                cur.execute("SELECT model_type, vector_blob FROM auto_visitor_vectors WHERE visitor_id = ?", (vid,))
-                sf_vecs, arc_vecs = [], []
-                for vr in cur.fetchall():
-                    vec = np.frombuffer(vr["vector_blob"], dtype=np.float32).copy()
-                    nrm = float(np.linalg.norm(vec))
-                    if nrm < 1e-8:
-                        continue
-                    vec /= nrm
-                    if vr["model_type"] == "sface" and vec.shape[0] == 128:
-                        sf_vecs.append(vec)
-                    elif vr["model_type"] == "arcface" and vec.shape[0] == 512:
-                        arc_vecs.append(vec)
-                if not sf_vecs and not arc_vecs:
-                    continue
-                matched, best_iid, ms, ma = self._match_visitor_vectors_to_registered(sf_vecs, arc_vecs, sf_vdb, arc_vdb)
-                if matched:
-                    real_name = ""
-                    if best_iid is not None and callable(get_identity_fn):
-                        try:
-                            ident = get_identity_fn(best_iid)
-                            if ident:
-                                real_name = str(ident.get("full_name", "")).strip()
-                        except Exception:
-                            real_name = ""
-                    if real_name:
-                        cur.execute("UPDATE auto_visitors SET promoted_to_name = ? WHERE id = ?", (real_name, vid))
-                        linked.append(f"{code}->{real_name}")
-                else:
-                    cur.execute("UPDATE auto_visitors SET is_active = 1, promoted_to_name = '' WHERE id = ?", (vid,))
-                    restored.append(code)
-
-            conn.commit()
-            conn.close()
-            if restored:
-                self._reload_cache_locked()
-                logger.info(f"♻️ Restored {len(restored)} falsely-purged VIS profile(s): {restored}")
-            if linked:
-                logger.info(f"🔗 Linked {len(linked)} purged VIS profile(s) to registered names: {linked}")
-        return {"restored": restored, "linked": linked}
+        return {"restored": [], "linked": []}
 
     def purge_registered_overlaps(self, sf_vdb=None, arc_vdb=None, sf_thresh: float = 0.36, arc_thresh: float = 0.36, get_identity_fn=None) -> List[str]:
         """
@@ -1063,15 +1039,8 @@ class AutoVisitorRegistry:
                     sf_by_vid.get(vid, []), arc_by_vid.get(vid, []), sf_vdb, arc_vdb
                 )
                 if matched:
-                    real_name = "AUTO_PURGED_REGISTERED"
-                    if best_iid is not None and callable(get_identity_fn):
-                        try:
-                            ident = get_identity_fn(best_iid)
-                            if ident and str(ident.get("full_name", "")).strip():
-                                real_name = str(ident.get("full_name", "")).strip()
-                        except Exception:
-                            pass
-                    to_retire[vid] = real_name
+                    # Always mark AUTO_PURGED_REGISTERED (never silently relabel into a person's dossier!)
+                    to_retire[vid] = "AUTO_PURGED_REGISTERED"
 
             if to_retire:
                 conn = get_db_connection()
@@ -1115,6 +1084,13 @@ class AutoVisitorRegistry:
                     return 0.0
                 return float(np.max(np.dot(np.vstack(a_vecs), np.vstack(b_vecs).T)))
 
+            def _pair_centroid(a_vecs, b_vecs) -> float:
+                ca = _centroid_vec(a_vecs)
+                cb = _centroid_vec(b_vecs)
+                if ca is None or cb is None:
+                    return 0.0
+                return float(np.dot(ca, cb))
+
             retired = set()
             conn = None
             try:
@@ -1124,10 +1100,14 @@ class AutoVisitorRegistry:
                     for dup_id in ordered_ids[i + 1:]:
                         if dup_id in retired:
                             continue
-                        sf_sim = _pair_max(sf_by_vid.get(keep_id), sf_by_vid.get(dup_id))
-                        arc_sim = _pair_max(arc_by_vid.get(keep_id), arc_by_vid.get(dup_id))
+                        sf_sim = _pair_centroid(sf_by_vid.get(keep_id), sf_by_vid.get(dup_id))
+                        arc_sim = _pair_centroid(arc_by_vid.get(keep_id), arc_by_vid.get(dup_id))
                         has_arc_pair = bool(arc_by_vid.get(keep_id) and arc_by_vid.get(dup_id))
-                        same_person = _is_same_visitor_dual(sf_sim, arc_sim, has_arc=has_arc_pair)
+                        # Strict centroid agreement prevents 1 polluted vector from bridging two different people
+                        if has_arc_pair:
+                            same_person = bool((sf_sim >= 0.54 and arc_sim >= 0.36) or (sf_sim >= 0.60 and arc_sim >= 0.28))
+                        else:
+                            same_person = bool(sf_sim >= 0.60)
                         if not same_person:
                             continue
                         if conn is None:

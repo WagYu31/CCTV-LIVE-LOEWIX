@@ -55,7 +55,7 @@ from ai_engine.vector_db_faiss import (
     sface_vector_db, get_sface_vector_db, EMBEDDING_DIM, FACENET_DIM, SFACE_DIM
 )
 from ai_engine.pipeline_small_face import pipeline, DEFAULT_MATCH_THRESHOLD
-from ai_engine.auto_visitor_registry import auto_visitor_registry
+from ai_engine.auto_visitor_registry import auto_visitor_registry, _is_lower_face_occluded
 from ai_engine.multi_cam_patrol import multi_cam_patrol
 
 # Configure Logging
@@ -839,7 +839,7 @@ class AutoVisitorMatchPhotoRequest(BaseModel):
 class AutoVisitorPromoteBatchRequest(BaseModel):
     visitor_codes: List[str] = []
     promoted_to_name: str = ""
-    copy_snapshots_to_face: bool = True
+    copy_snapshots_to_face: bool = False
 
 
 @app.get("/api/v1/visitors/auto")
@@ -920,16 +920,13 @@ def api_get_merged_auto_visitors_map():
 
 @app.post("/api/v1/visitors/auto/merge-duplicates")
 def api_merge_duplicate_auto_visitors():
-    """Recover falsely-purged VIS rows, run calibrated dual-model deduplication, and return full merge map."""
-    def _lookup_ident(iid):
-        return get_identity_by_id(iid) or get_identity_by_vector_id(iid)
-    recovered = auto_visitor_registry.restore_falsely_purged_visitors(sface_vector_db, vector_db, get_identity_fn=_lookup_ident)
+    """Run strict centroid dual-model deduplication across active VIS-xxx profiles (never resurrects purged rows)."""
     pairs = auto_visitor_registry.merge_duplicate_visitors()
     mp = auto_visitor_registry.get_merged_and_promoted_map()
     return {
         "success": True,
-        "restored": recovered.get("restored", []),
-        "linked": recovered.get("linked", []),
+        "restored": [],
+        "linked": [],
         "merged_now": len(pairs),
         "merged_pairs": [{"from": a, "to": b} for a, b in pairs],
         "merged_into": mp.get("merged_into", {}),
@@ -995,10 +992,12 @@ def api_promote_batch_auto_visitors(req: AutoVisitorPromoteBatchRequest):
                         nrm = float(np.linalg.norm(sf_arr))
                         if nrm <= 1e-8:
                             continue
+                        if _is_lower_face_occluded(sf_img):
+                            continue
                         sf_norm = sf_arr / nrm
                         if self_vecs:
                             max_self_dot = max(float(np.dot(sf_norm, v)) for v in self_vecs)
-                            if max_self_dot > 0.90 or max_self_dot < 0.36:
+                            if max_self_dot > 0.90 or max_self_dot < 0.56:
                                 continue
                         safe_c = "".join(ch for ch in code if ch.isalnum() or ch in ("-", "_"))
                         out_path = person_dir / f"auto_vis_{safe_c}_{ts_tag}.jpg"
@@ -1144,7 +1143,9 @@ def _analyze_full_frame(
                 distance, margin, fn_sim, arc_sim, sf_sim
             ) = _match_dual_consensus(face_info, target_vdb, target_fndb, target_sfdb)
 
-        if matched_name != "STRANGER" and loc_id == "default" and sf_sim >= 0.56 and margin >= 0.20:
+        # Disabled by default to prevent gradual FAISS drift/poisoning on twins or glasses wearers;
+        # users can explicitly train clean angles via "Latih AI dari Foto" (or set LOEWIX_AUTO_ENRICH=1).
+        if os.environ.get("LOEWIX_AUTO_ENRICH", "0") == "1" and matched_name != "STRANGER" and loc_id == "default" and sf_sim >= 0.58 and margin >= 0.22:
             try:
                 _auto_enrich_registered_face(matched_name, face_info, roi_crop)
             except Exception as enrich_err:
@@ -1840,6 +1841,44 @@ def api_enrich_from_snapshots(req: EnrichFromSnapshotsRequest):
         remaining_slots = max(0, MAX_AUTO_ENRICH_FILES - len(existing_auto))
         max_add = min(max(1, min(8, int(req.max_add or 6))), remaining_slots)
 
+        # Anchor strictly to ORIGINAL manual reference photo(s) (NOT previous auto_*.jpg!)
+        # so the gallery can NEVER drift from a person toward a twin or look-alike across runs.
+        anchor_sf_vecs: List[np.ndarray] = []
+        anchor_arc_vecs: List[np.ndarray] = []
+        if person_dir.is_dir():
+            for mf in sorted(person_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+                if not mf.is_file() or mf.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp"):
+                    continue
+                if mf.name.startswith(("auto_", "avatar_healed_", "face_synced_")):
+                    continue
+                try:
+                    m_img = cv2.imread(str(mf))
+                    if m_img is None or getattr(m_img, "size", 0) == 0:
+                        continue
+                    m_fi = pipeline.detect_face_in_crop(m_img, strict=False)
+                    m_sf_img = (m_fi.get("sface_img") if m_fi else None)
+                    if m_sf_img is None:
+                        m_sf_img = m_fi["face_img"] if m_fi else m_img
+                    m_sf = pipeline.extract_sface_embedding(m_sf_img)
+                    if m_sf is not None:
+                        a = np.asarray(m_sf, dtype=np.float32).reshape(-1)
+                        n = float(np.linalg.norm(a))
+                        if n > 1e-8:
+                            anchor_sf_vecs.append(a / n)
+                    m_arc_img = m_fi["face_img"] if m_fi else m_img
+                    m_arc = pipeline.extract_arcface_embedding(m_arc_img, detect_if_needed=False)
+                    if m_arc is not None:
+                        a = np.asarray(m_arc, dtype=np.float32).reshape(-1)
+                        n = float(np.linalg.norm(a))
+                        if n > 1e-8:
+                            anchor_arc_vecs.append(a / n)
+                    if len(anchor_sf_vecs) >= 3:
+                        break
+                except Exception:
+                    continue
+        if not anchor_sf_vecs:
+            anchor_sf_vecs = list(self_vecs)
+
         uploads_root = (PROJECT_ROOT / "assets" / "uploads").resolve()
         seen_paths = set()
         candidates = []
@@ -1876,7 +1915,7 @@ def api_enrich_from_snapshots(req: EnrichFromSnapshotsRequest):
             ewr = float(face_info.get("eye_width_ratio", 0.0))
             sf_img = face_info.get("sface_img") if face_info.get("sface_img") is not None else face_info.get("face_img")
             sharp = _compute_face_sharpness(sf_img)
-            if conf < 0.74 or not bool(face_info.get("nose_inside_eyes", False)) or fsym < 0.34 or ewr < 0.27 or sharp < 22.0 or min(int(box[2]), int(box[3])) < 20:
+            if conf < 0.78 or not bool(face_info.get("nose_inside_eyes", False)) or fsym < 0.38 or ewr < 0.30 or sharp < 26.0 or min(int(box[2]), int(box[3])) < 24 or _is_lower_face_occluded(sf_img):
                 rejected_quality += 1
                 continue
 
@@ -1892,11 +1931,29 @@ def api_enrich_from_snapshots(req: EnrichFromSnapshotsRequest):
                 continue
             sf_norm = sf_arr / nrm
 
+            # Verify against manual anchor (blocks drift!) + rank against all other registered staff
+            anchor_sf_sim = max((float(np.dot(sf_norm, v)) for v in anchor_sf_vecs), default=0.0)
             is_top1, self_sim, second_sim, has_others = _evaluate_sface_against_identity(sf_emb, iid)
-            # Require >= 0.48 (strictly above twin/look-alike ceiling ~0.458) & clear margin against other staff
-            if not is_top1 or self_sim < 0.48 or (has_others and (second_sim >= 0.36 or (self_sim - second_sim) < 0.12)):
+            if not is_top1 or anchor_sf_sim < 0.56 or (has_others and (second_sim >= 0.34 or (self_sim - second_sim) < 0.18)):
                 rejected_mismatch += 1
                 continue
+
+            # Dual-model ArcFace confirmation against manual anchor (blocks twins & glasses look-alikes)
+            if anchor_arc_vecs and face_info.get("face_img") is not None:
+                arc_emb = pipeline.extract_arcface_embedding(face_info["face_img"], detect_if_needed=False)
+                if arc_emb is None:
+                    rejected_quality += 1
+                    continue
+                face_info["_arc_emb"] = arc_emb
+                a_arr = np.asarray(arc_emb, dtype=np.float32).reshape(-1)
+                a_nrm = float(np.linalg.norm(a_arr))
+                if a_nrm <= 1e-8:
+                    rejected_quality += 1
+                    continue
+                anchor_arc_sim = max(float(np.dot(a_arr / a_nrm, v)) for v in anchor_arc_vecs)
+                if anchor_arc_sim < 0.44:
+                    rejected_mismatch += 1
+                    continue
 
             q_score = sharp * conf * (0.5 + 0.5 * fsym) * (0.7 + 0.3 * self_sim)
             candidates.append({
@@ -2208,15 +2265,8 @@ async def startup_event():
         sync_registered_faces_from_web_db(force_rebuild=False)
     except Exception as e:
         logger.warning(f"Startup face sync notice: {e}")
-    # Recover any VIS-xxx rows wrongly purged by older ArcFace-only rule, then merge duplicates
-    try:
-        auto_visitor_registry.restore_falsely_purged_visitors(
-            sface_vector_db, vector_db,
-            get_identity_fn=lambda iid: get_identity_by_id(iid) or get_identity_by_vector_id(iid)
-        )
-        auto_visitor_registry.merge_duplicate_visitors()
-    except Exception as merge_err:
-        logger.warning(f"Auto-visitor dedup notice: {merge_err}")
+    # Note: Do NOT auto-resurrect AUTO_PURGED_REGISTERED zombies or auto-merge VIS profiles on boot;
+    # users can run strict centroid dedup explicitly via "Gabung Duplikat VIS".
     logger.info("=" * 65)
     logger.info("🚀 LOEWIX CCTV AI VISION — FastAPI Server Started")
     logger.info(f"   API Address   : http://{HOST}:{PORT}")

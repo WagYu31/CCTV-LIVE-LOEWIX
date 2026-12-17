@@ -535,7 +535,7 @@ function consolidateDuplicateNamedProfiles(&$db) {
             callFastApiJson('/api/v1/visitors/auto/promote-batch', [
                 'visitor_codes' => $visCodes,
                 'promoted_to_name' => $name,
-                'copy_snapshots_to_face' => !empty($fi)
+                'copy_snapshots_to_face' => false
             ], 10);
         }
         $healed[] = $name . (count($idxs) > 1 ? ' (' . count($idxs) . ' kartu)' : '');
@@ -658,39 +658,19 @@ function resolveAndMergeMatchingVisitors($name, $category, $roleTitle, $preferre
         if ($c !== '' && !isset($excludeMap[$c])) $codesMap[$c] = true;
     }
 
-    // Auto-match photo against all active VIS-xxx profiles (catches split IDs like VIS-001 + VIS-006!)
-    if (!empty($imgB64) && str_starts_with($imgB64, 'data:image')) {
-        $mRes = callFastApiJson('/api/v1/visitors/auto/match-photo', [
-            'img_b64' => $imgB64,
-            'include_borderline' => false
-        ], 8);
-        if ($mRes && !empty($mRes['success']) && is_array($mRes['matches'] ?? null)) {
-            foreach ($mRes['matches'] as $m) {
-                if (empty($m['is_strong'])) continue;
-                $vc = strtoupper(trim((string)($m['visitor_code'] ?? '')));
-                if ($vc !== '' && !isset($excludeMap[$vc])) {
-                    $codesMap[$vc] = true;
-                }
-                if (is_array($m['merged_aliases'] ?? null)) {
-                    foreach ($m['merged_aliases'] as $al) {
-                        $ac = strtoupper(trim((string)$al));
-                        if ($ac !== '' && !isset($excludeMap[$ac])) $codesMap[$ac] = true;
-                    }
-                }
-            }
-        }
-    }
-
+    // ONLY merge VIS-xxx codes explicitly chosen by the user (e.g. checked chips in Quick-Tag or the
+    // card being renamed). Never silently pull in extra VIS-xxx behind the user's back or dump noisy
+    // VIS thumbnails into FAISS (which caused twins/glasses wearers to cross-contaminate galleries).
     $allCodes = array_keys($codesMap);
     if (empty($allCodes)) {
-        return ['merged_codes' => [], 'copied_angles' => 0, 'total_visits' => 0];
+        return ['merged_codes' => [], 'copied_angles' => 0, 'total_visits' => 0, 'target_id' => ''];
     }
 
-    // Retire in FastAPI & import their crisp portrait angles into Triple FAISS for instant boost
+    // Retire in FastAPI (history-only; do NOT copy vis_VIS-*.jpg thumbnails into Triple FAISS)
     $pRes = callFastApiJson('/api/v1/visitors/auto/promote-batch', [
         'visitor_codes' => $allCodes,
         'promoted_to_name' => $name,
-        'copy_snapshots_to_face' => true
+        'copy_snapshots_to_face' => false
     ], 15);
     $copiedAngles = intval($pRes['copied_angles'] ?? 0);
 
