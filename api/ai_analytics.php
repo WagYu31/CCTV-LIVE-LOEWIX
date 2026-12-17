@@ -179,7 +179,7 @@ function isPhotoMissingOnDisk($val) {
 
 function generateUniqueProfileId($profiles, $category) {
     $cat = strtolower(trim((string)$category));
-    $prefix = ($cat === 'vip') ? 'VIP' : (($cat === 'blacklist') ? 'BLK' : 'EMP');
+    $prefix = ($cat === 'vip') ? 'VIP' : (($cat === 'blacklist') ? 'BLK' : (($cat === 'guest') ? 'GST' : 'EMP'));
     $existing = [];
     foreach ($profiles as $vp) {
         $existing[strtoupper(trim((string)($vp['id'] ?? '')))] = true;
@@ -489,7 +489,8 @@ function resolveAndMergeMatchingVisitors($name, $category, $roleTitle, $preferre
     return [
         'merged_codes' => !empty($mr['merged_codes']) ? $mr['merged_codes'] : $allCodes,
         'copied_angles' => $copiedAngles,
-        'total_visits' => intval($mr['total_visits'] ?? 0)
+        'total_visits' => intval($mr['total_visits'] ?? 0),
+        'target_id' => (string)($mr['target_id'] ?? '')
     ];
 }
 
@@ -2073,6 +2074,18 @@ if ($action === 'update_visitor_profile') {
         exit;
     }
 
+    $vidUp = strtoupper($visitorId);
+    $nameLow = strtolower($newName);
+    $hasRealCustomName = (
+        !str_starts_with(strtoupper($newName), 'VIS-')
+        && !in_array($nameLow, ['stranger', 'tamu', 'pengunjung', 'unknown', 'orang (pengunjung)'], true)
+    );
+    // If user gave a real name to a VIS-xxx profile (e.g. "PRISKA") but forgot to change dropdown from "stranger",
+    // automatically upgrade to "guest" so it registers into AI/FAISS and merges matching VIS duplicates!
+    if (str_starts_with($vidUp, 'VIS-') && $hasRealCustomName && ($newCategory === '' || strtolower($newCategory) === 'stranger')) {
+        $newCategory = 'guest';
+    }
+
     if (!isset($db['visitor_profiles'])) $db['visitor_profiles'] = [];
 
     $found = false;
@@ -2107,7 +2120,7 @@ if ($action === 'update_visitor_profile') {
         $vidUp = strtoupper($visitorId);
         $promoteB64 = '';
         $snapPhotoForPromote = '';
-        $isPromotingVis = (str_starts_with($vidUp, 'VIS-') && !empty($newCategory) && $newCategory !== 'stranger');
+        $isPromotingVis = (str_starts_with($vidUp, 'VIS-') && ($hasRealCustomName || (!empty($newCategory) && strtolower($newCategory) !== 'stranger')));
         if ($isPromotingVis) {
             $snapPhoto = $updatedProfile['photo'] ?? ($updatedProfile['last_snapshot'] ?? '');
             $snapPhotoForPromote = $snapPhoto;
@@ -2149,17 +2162,27 @@ if ($action === 'update_visitor_profile') {
         }
         save_db_data($db);
         $mergedVisitors = [];
+        $newVisitorId = $visitorId;
         if ($isPromotingVis) {
-            $roleTitleP = ($newCategory === 'vip') ? 'VIP / Member' : (($newCategory === 'blacklist') ? 'Waspada' : 'Staff / Member');
+            $roleTitleP = ($newCategory === 'vip') ? 'VIP / Member' : (($newCategory === 'blacklist') ? 'Waspada' : (($newCategory === 'employee') ? 'Staff' : 'Tamu Resmi'));
             $mRes = resolveAndMergeMatchingVisitors($newName, $newCategory, $roleTitleP, $snapPhotoForPromote, $promoteB64, [$vidUp], []);
             $mergedVisitors = $mRes['merged_codes'] ?? [];
+            if (!empty($mRes['target_id'])) {
+                $newVisitorId = $mRes['target_id'];
+            }
         }
-        $msg = "Profil {$newName} berhasil diperbarui!";
+        $msg = $isPromotingVis
+            ? "Profil {$newName} berhasil didaftarkan ke AI & diperbarui!"
+            : "Profil {$newName} berhasil diperbarui!";
         if (count($mergedVisitors) > 1) {
             $msg .= ' Duplikat ' . implode(', ', $mergedVisitors) . ' otomatis digabung.';
+        } elseif ($isPromotingVis && count($mergedVisitors) === 1) {
+            $msg .= ' Riwayat ' . $mergedVisitors[0] . ' berhasil dihubungkan.';
         }
         echo json_encode([
             'success' => true,
+            'promoted' => $isPromotingVis,
+            'new_visitor_id' => $newVisitorId,
             'message' => $msg,
             'merged_visitors' => $mergedVisitors,
             'profile' => $updatedProfile

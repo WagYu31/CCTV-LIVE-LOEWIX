@@ -39,6 +39,34 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SNAPSHOTS_DIR = PROJECT_ROOT / "assets" / "uploads" / "snapshots"
 
 
+def _is_lower_face_occluded(aligned_bgr: Optional[np.ndarray]) -> bool:
+    """
+    Detect when the mouth/chin is physically hidden behind a dark/grey monitor bezel on a color
+    frame (e.g. VIS-013 / Gambar 6 peeking over a screen). Skips grayscale/IR cameras where the
+    upper nose/cheek patch has low chroma (R-B < 12).
+    """
+    if aligned_bgr is None or getattr(aligned_bgr, "ndim", 0) != 3 or aligned_bgr.shape[0] < 48 or aligned_bgr.shape[1] < 48:
+        return False
+    h, w = aligned_bgr.shape[:2]
+    upper = aligned_bgr[int(h * 0.38):int(h * 0.58), int(w * 0.30):int(w * 0.70)].astype(np.float32)
+    lower = aligned_bgr[int(h * 0.68):int(h * 0.88), int(w * 0.28):int(w * 0.72)].astype(np.float32)
+    if upper.size == 0 or lower.size == 0:
+        return False
+    up_luma = float(upper.mean())
+    lo_luma = float(lower.mean())
+    lo_std = float(lower.std())
+    up_rb = float((upper[:, :, 2] - upper[:, :, 0]).mean())
+    lo_rb = float((lower[:, :, 2] - lower[:, :, 0]).mean())
+    # Flat dark monitor bezel blocking mouth (works on IR/grayscale too)
+    if lo_luma < 42.0 and lo_std < 14.0 and up_luma > lo_luma + 18.0:
+        return True
+    # Color frame: warm skin chroma on nose/cheeks (R-B >= 16) while mouth collapses to neutral grey/black/silver bezel
+    # (e.g. VIS-013: 55.7 -> 5.5, Gambar 6: 53.5 -> -0.6; normal faces stay >= 37.1)
+    if up_rb >= 16.0 and lo_rb <= min(8.0, up_rb * 0.22):
+        return True
+    return False
+
+
 def _is_same_visitor_dual(sf_sim: float, arc_sim: float, has_arc: bool = True) -> bool:
     """
     Dual-model same-person check calibrated on real office CCTV pairs (10/10):
@@ -580,6 +608,7 @@ class AutoVisitorRegistry:
                 or eye_width_ratio < 0.30
                 or sharpness < 20.0
                 or box_min < 24
+                or _is_lower_face_occluded(sf_img)
             ):
                 return None
 
@@ -899,22 +928,119 @@ class AutoVisitorRegistry:
         if not code_up:
             return False
         with self._lock:
+            target_name = str(promoted_to_name or "").strip()
             vid = self._code_to_id.get(code_up)
-            if vid is None:
-                return False
             conn = get_db_connection()
             cur = conn.cursor()
-            cur.execute(
-                "UPDATE auto_visitors SET is_active = 0, promoted_to_name = ? WHERE id = ?",
-                (str(promoted_to_name or "").strip(), vid)
-            )
+            if vid is not None:
+                cur.execute(
+                    "UPDATE auto_visitors SET is_active = 0, promoted_to_name = ? WHERE id = ?",
+                    (target_name, vid)
+                )
+            else:
+                # Also relabel previously AUTO_PURGED_REGISTERED zombie rows so PHP sync merges them cleanly
+                cur.execute(
+                    "UPDATE auto_visitors SET is_active = 0, promoted_to_name = ? WHERE UPPER(visitor_code) = ? AND (promoted_to_name IS NULL OR promoted_to_name IN ('', 'AUTO_PURGED_REGISTERED'))",
+                    (target_name, code_up)
+                )
+            changed = cur.rowcount > 0
             conn.commit()
             conn.close()
-            self._reload_cache_locked()
-            logger.info(f"⭐ Promoted & retired anonymous {code_up} -> '{promoted_to_name}'")
-            return True
+            if vid is not None:
+                self._reload_cache_locked()
+            if changed:
+                logger.info(f"⭐ Promoted & retired anonymous {code_up} -> '{target_name}'")
+            return changed
 
-    def purge_registered_overlaps(self, sf_vdb=None, arc_vdb=None, sf_thresh: float = 0.36, arc_thresh: float = 0.36) -> List[str]:
+    def _match_visitor_vectors_to_registered(self, sf_vecs, arc_vecs, sf_vdb, arc_vdb):
+        """Return (is_match, best_identity_id, max_sf, max_arc) against registered FAISS using calibrated dual check."""
+        has_sf_db = sf_vdb is not None and sf_vdb.size() > 0
+        has_arc_db = arc_vdb is not None and arc_vdb.size() > 0
+        best_sf, best_sf_id = 0.0, None
+        best_arc, best_arc_id = 0.0, None
+        if has_sf_db:
+            for vec in sf_vecs:
+                hits = sf_vdb.search(vec.tolist(), top_k=1)
+                if hits:
+                    sv = float(hits[0].get("similarity", 0.0))
+                    if sv > best_sf:
+                        best_sf = sv
+                        best_sf_id = int(hits[0].get("identity_id", 0)) or None
+        if has_arc_db:
+            for vec in arc_vecs:
+                hits = arc_vdb.search(vec.tolist(), top_k=1)
+                if hits:
+                    av = float(hits[0].get("similarity", 0.0))
+                    if av > best_arc:
+                        best_arc = av
+                        best_arc_id = int(hits[0].get("identity_id", 0)) or None
+        matched = _is_same_visitor_dual(best_sf, best_arc, has_arc=bool(has_arc_db and best_arc > 0.0))
+        return matched, (best_sf_id or best_arc_id), best_sf, best_arc
+
+    def restore_falsely_purged_visitors(self, sf_vdb=None, arc_vdb=None, get_identity_fn=None) -> Dict[str, List[str]]:
+        """
+        Recover VIS-xxx rows marked AUTO_PURGED_REGISTERED by earlier overly-aggressive ArcFace-only
+        purges (e.g. glasses wearers scoring ArcFace >= 0.42 against a different registered person).
+        - If a row does NOT match any registered identity under _is_same_visitor_dual -> restore is_active=1.
+        - If it DOES genuinely match a registered identity -> relabel promoted_to_name with that person's
+          real name so PHP loewix_db.json merges the orphan card instead of leaving a zombie VIS-xxx.
+        """
+        self._ensure_ready()
+        restored: List[str] = []
+        linked: List[str] = []
+        with self._lock:
+            conn = get_db_connection()
+            cur = conn.cursor()
+            cur.execute("SELECT id, visitor_code FROM auto_visitors WHERE is_active = 0 AND promoted_to_name = 'AUTO_PURGED_REGISTERED'")
+            zombies = [dict(r) for r in cur.fetchall()]
+            if not zombies:
+                conn.close()
+                return {"restored": restored, "linked": linked}
+
+            for z in zombies:
+                vid = int(z["id"])
+                code = str(z["visitor_code"]).strip().upper()
+                cur.execute("SELECT model_type, vector_blob FROM auto_visitor_vectors WHERE visitor_id = ?", (vid,))
+                sf_vecs, arc_vecs = [], []
+                for vr in cur.fetchall():
+                    vec = np.frombuffer(vr["vector_blob"], dtype=np.float32).copy()
+                    nrm = float(np.linalg.norm(vec))
+                    if nrm < 1e-8:
+                        continue
+                    vec /= nrm
+                    if vr["model_type"] == "sface" and vec.shape[0] == 128:
+                        sf_vecs.append(vec)
+                    elif vr["model_type"] == "arcface" and vec.shape[0] == 512:
+                        arc_vecs.append(vec)
+                if not sf_vecs and not arc_vecs:
+                    continue
+                matched, best_iid, ms, ma = self._match_visitor_vectors_to_registered(sf_vecs, arc_vecs, sf_vdb, arc_vdb)
+                if matched:
+                    real_name = ""
+                    if best_iid is not None and callable(get_identity_fn):
+                        try:
+                            ident = get_identity_fn(best_iid)
+                            if ident:
+                                real_name = str(ident.get("full_name", "")).strip()
+                        except Exception:
+                            real_name = ""
+                    if real_name:
+                        cur.execute("UPDATE auto_visitors SET promoted_to_name = ? WHERE id = ?", (real_name, vid))
+                        linked.append(f"{code}->{real_name}")
+                else:
+                    cur.execute("UPDATE auto_visitors SET is_active = 1, promoted_to_name = '' WHERE id = ?", (vid,))
+                    restored.append(code)
+
+            conn.commit()
+            conn.close()
+            if restored:
+                self._reload_cache_locked()
+                logger.info(f"♻️ Restored {len(restored)} falsely-purged VIS profile(s): {restored}")
+            if linked:
+                logger.info(f"🔗 Linked {len(linked)} purged VIS profile(s) to registered names: {linked}")
+        return {"restored": restored, "linked": linked}
+
+    def purge_registered_overlaps(self, sf_vdb=None, arc_vdb=None, sf_thresh: float = 0.36, arc_thresh: float = 0.36, get_identity_fn=None) -> List[str]:
         """
         Auto-heal: retire any active VIS-xxx profile whose stored face vectors clearly match
         an officially registered Staff/VIP/Blacklist identity (prevents stale VIS-003 hijacking Chika).
@@ -922,44 +1048,40 @@ class AutoVisitorRegistry:
         self._ensure_ready()
         retired_codes: List[str] = []
         with self._lock:
-            max_sf: Dict[int, float] = {}
-            max_arc: Dict[int, float] = {}
-            has_sf_db = sf_vdb is not None and sf_vdb.size() > 0
-            has_arc_db = arc_vdb is not None and arc_vdb.size() > 0
-            if has_sf_db:
-                for vid, vec in zip(self._sf_ids, self._sf_vecs):
-                    if vid not in self._visitors:
-                        continue
-                    hits = sf_vdb.search(vec.tolist(), top_k=1)
-                    if hits:
-                        sv = float(hits[0].get("similarity", 0.0))
-                        if sv > max_sf.get(vid, 0.0):
-                            max_sf[vid] = sv
-            if has_arc_db:
-                for vid, vec in zip(self._arc_ids, self._arc_vecs):
-                    if vid not in self._visitors:
-                        continue
-                    hits = arc_vdb.search(vec.tolist(), top_k=1)
-                    if hits:
-                        av = float(hits[0].get("similarity", 0.0))
-                        if av > max_arc.get(vid, 0.0):
-                            max_arc[vid] = av
-            to_retire = set()
+            sf_by_vid: Dict[int, List[np.ndarray]] = {}
+            for vid, vec in zip(self._sf_ids, self._sf_vecs):
+                if vid in self._visitors:
+                    sf_by_vid.setdefault(vid, []).append(vec)
+            arc_by_vid: Dict[int, List[np.ndarray]] = {}
+            for vid, vec in zip(self._arc_ids, self._arc_vecs):
+                if vid in self._visitors:
+                    arc_by_vid.setdefault(vid, []).append(vec)
+
+            to_retire: Dict[int, str] = {}
             for vid in list(self._visitors.keys()):
-                ms = max_sf.get(vid, 0.0)
-                ma = max_arc.get(vid, 0.0)
-                if _is_same_visitor_dual(ms, ma, has_arc=bool(has_arc_db and ma > 0.0)):
-                    to_retire.add(vid)
+                matched, best_iid, ms, ma = self._match_visitor_vectors_to_registered(
+                    sf_by_vid.get(vid, []), arc_by_vid.get(vid, []), sf_vdb, arc_vdb
+                )
+                if matched:
+                    real_name = "AUTO_PURGED_REGISTERED"
+                    if best_iid is not None and callable(get_identity_fn):
+                        try:
+                            ident = get_identity_fn(best_iid)
+                            if ident and str(ident.get("full_name", "")).strip():
+                                real_name = str(ident.get("full_name", "")).strip()
+                        except Exception:
+                            pass
+                    to_retire[vid] = real_name
 
             if to_retire:
                 conn = get_db_connection()
                 cur = conn.cursor()
-                for vid in to_retire:
+                for vid, target_label in to_retire.items():
                     code = str(self._visitors[vid]["visitor_code"])
                     retired_codes.append(code)
                     cur.execute(
-                        "UPDATE auto_visitors SET is_active = 0, promoted_to_name = 'AUTO_PURGED_REGISTERED' WHERE id = ?",
-                        (vid,)
+                        "UPDATE auto_visitors SET is_active = 0, promoted_to_name = ? WHERE id = ?",
+                        (target_label, vid)
                     )
                 conn.commit()
                 conn.close()

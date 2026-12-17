@@ -920,11 +920,16 @@ def api_get_merged_auto_visitors_map():
 
 @app.post("/api/v1/visitors/auto/merge-duplicates")
 def api_merge_duplicate_auto_visitors():
-    """Run calibrated dual-model deduplication across active VIS-xxx profiles and return full merge map."""
+    """Recover falsely-purged VIS rows, run calibrated dual-model deduplication, and return full merge map."""
+    def _lookup_ident(iid):
+        return get_identity_by_id(iid) or get_identity_by_vector_id(iid)
+    recovered = auto_visitor_registry.restore_falsely_purged_visitors(sface_vector_db, vector_db, get_identity_fn=_lookup_ident)
     pairs = auto_visitor_registry.merge_duplicate_visitors()
     mp = auto_visitor_registry.get_merged_and_promoted_map()
     return {
         "success": True,
+        "restored": recovered.get("restored", []),
+        "linked": recovered.get("linked", []),
         "merged_now": len(pairs),
         "merged_pairs": [{"from": a, "to": b} for a, b in pairs],
         "merged_into": mp.get("merged_into", {}),
@@ -2131,7 +2136,10 @@ def sync_registered_faces_from_web_db(force_rebuild: bool = True):
     _save_web_faces_manifest(ai_faces)
     logger.info(f"🎉 Triple FAISS sync complete: {vector_db.size()} ArcFace + {facenet_vector_db.size()} FaceNet + {sface_vector_db.size()} SFace vectors.")
     try:
-        auto_visitor_registry.purge_registered_overlaps(sface_vector_db, vector_db)
+        auto_visitor_registry.purge_registered_overlaps(
+            sface_vector_db, vector_db,
+            get_identity_fn=lambda iid: get_identity_by_id(iid) or get_identity_by_vector_id(iid)
+        )
     except Exception as purge_err:
         logger.warning(f"Auto-visitor overlap purge notice: {purge_err}")
     return synced_count
@@ -2192,15 +2200,20 @@ async def websocket_live_feed(websocket: WebSocket, camera_id: str):
 async def startup_event():
     init_db()
     auto_visitor_registry.init_and_load()
-    try:
-        auto_visitor_registry.merge_duplicate_visitors()
-    except Exception as merge_err:
-        logger.warning(f"Auto-visitor dedup notice: {merge_err}")
     # Sync Triple FAISS from web DB using manifest cache on startup (~2s when unchanged; force rebuild via Segarkan Data AI)
     try:
         sync_registered_faces_from_web_db(force_rebuild=False)
     except Exception as e:
         logger.warning(f"Startup face sync notice: {e}")
+    # Recover any VIS-xxx rows wrongly purged by older ArcFace-only rule, then merge duplicates
+    try:
+        auto_visitor_registry.restore_falsely_purged_visitors(
+            sface_vector_db, vector_db,
+            get_identity_fn=lambda iid: get_identity_by_id(iid) or get_identity_by_vector_id(iid)
+        )
+        auto_visitor_registry.merge_duplicate_visitors()
+    except Exception as merge_err:
+        logger.warning(f"Auto-visitor dedup notice: {merge_err}")
     logger.info("=" * 65)
     logger.info("🚀 LOEWIX CCTV AI VISION — FastAPI Server Started")
     logger.info(f"   API Address   : http://{HOST}:{PORT}")

@@ -3218,9 +3218,16 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             <input type="text" id="rename-visitor-code" class="form-control font-mono" readonly style="opacity: 0.7;">
           </div>
 
+          <div id="rename-visitor-known-wrap" style="display: none; background: var(--bg-inset); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.5rem 0.65rem; margin-bottom: 0.75rem;">
+            <div style="font-size: 0.72rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 0.35rem;">
+              <i class="fas fa-user-check" style="margin-right: 4px; color: #38BDF8;"></i> Gabungkan ke Wajah Terdaftar (1-klik)
+            </div>
+            <div id="rename-visitor-known-chips" style="display: flex; flex-wrap: wrap; gap: 0.35rem;"></div>
+          </div>
+
           <div class="form-group">
             <label for="rename-visitor-name">Nama Orang / Keterangan</label>
-            <input type="text" id="rename-visitor-name" class="form-control" placeholder="Contoh: Budi - Kurir / Tamu Lantai 1" required>
+            <input type="text" id="rename-visitor-name" class="form-control" placeholder="Contoh: PRISKA / Budi - Kurir" required>
           </div>
 
           <div class="form-group">
@@ -3232,6 +3239,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               <option value="stranger">Stranger (Orang Tak Dikenal)</option>
               <option value="blacklist">Blacklist / Waspada (Keamanan)</option>
             </select>
+            <small id="rename-visitor-promote-hint" style="display: none; color: #5EEAD4; font-size: 0.7rem; margin-top: 4px;">
+              Saat memberi nama pada ID VIS, profil otomatis didaftarkan ke AI &amp; digabung dengan ID VIS yang cocok.
+            </small>
           </div>
 
           <div class="form-group">
@@ -13997,27 +14007,60 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     }
     window.trainAIFromDossier = trainAIFromDossier;
 
+    function pickRenameKnownFace(name, category) {
+      const nameEl = document.getElementById('rename-visitor-name');
+      const catEl = document.getElementById('rename-visitor-category');
+      if (nameEl) nameEl.value = name || '';
+      if (catEl && category && category !== 'stranger') catEl.value = category;
+    }
+    window.pickRenameKnownFace = pickRenameKnownFace;
+
     function openRenameVisitor(id, name, category, notes) {
       const idEl = document.getElementById('rename-visitor-id');
       const codeEl = document.getElementById('rename-visitor-code');
       const nameEl = document.getElementById('rename-visitor-name');
       const catEl = document.getElementById('rename-visitor-category');
       const notesEl = document.getElementById('rename-visitor-notes');
+      const knownWrap = document.getElementById('rename-visitor-known-wrap');
+      const knownChips = document.getElementById('rename-visitor-known-chips');
+      const hintEl = document.getElementById('rename-visitor-promote-hint');
+
+      const isVis = String(id || '').trim().toUpperCase().startsWith('VIS-');
+      const nameStr = String(name || '').trim();
+      const catStr = String(category || '').trim().toLowerCase();
 
       if (idEl) idEl.value = id || '';
       if (codeEl) codeEl.value = id || '';
-      if (nameEl) nameEl.value = name || '';
-      if (catEl) catEl.value = category || 'guest';
+      if (nameEl) nameEl.value = (isVis && nameStr.toUpperCase().startsWith('VIS-')) ? '' : nameStr;
+      // Default VIS-xxx rename away from "stranger" so user doesn't accidentally leave it unregistered
+      if (catEl) catEl.value = (isVis && (!catStr || catStr === 'stranger')) ? 'guest' : (catStr || 'guest');
       if (notesEl) notesEl.value = notes || '';
+      if (hintEl) hintEl.style.display = isVis ? 'block' : 'none';
+
+      if (knownWrap && knownChips) {
+        if (isVis && Array.isArray(cachedAIFaces) && cachedAIFaces.length > 0) {
+          knownWrap.style.display = 'block';
+          knownChips.innerHTML = cachedAIFaces.map(f => {
+            const safeN = String(f.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const safeC = String(f.category || 'employee').replace(/'/g, "\\'");
+            const dot = f.category === 'vip' ? '#F2B53A' : (f.category === 'employee' ? '#7DB0FF' : '#9CA5B4');
+            return `<button type="button" class="btn btn-secondary btn-sm" onclick="pickRenameKnownFace('${safeN}', '${safeC}')" style="min-block-size:24px;padding:0.12rem 0.45rem;font-size:0.71rem;"><span style="width:6px;height:6px;border-radius:50%;background:${dot};"></span>${escapeHtml(f.name)}</button>`;
+          }).join('');
+        } else {
+          knownWrap.style.display = 'none';
+          knownChips.innerHTML = '';
+        }
+      }
 
       openModal('modalRenameVisitor');
+      if (nameEl) setTimeout(() => nameEl.focus(), 120);
     }
 
     async function handleSaveVisitorProfile(event) {
       event.preventDefault();
       try {
         const visitorId = document.getElementById('rename-visitor-id')?.value || '';
-        const name = document.getElementById('rename-visitor-name')?.value || '';
+        const name = (document.getElementById('rename-visitor-name')?.value || '').trim();
         const category = document.getElementById('rename-visitor-category')?.value || 'guest';
         const notes = document.getElementById('rename-visitor-notes')?.value || '';
 
@@ -14038,11 +14081,17 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         });
         const data = await res.json();
         if (data && data.success) {
-          alert('✅ Profil pelintas berhasil diperbarui!');
+          const msg = data.message || 'Profil pelintas berhasil diperbarui!';
+          if (typeof showToast === 'function') showToast(msg, 'success');
+          else alert('✅ ' + msg);
           closeModal('modalRenameVisitor');
-          loadVisitorAnalytics(true);
+          loadVisitorAnalytics(false);
+          if (data.promoted && typeof loadAIFaceData === 'function') {
+            loadAIFaceData(false);
+          }
           if (currentDossierProfile && currentDossierProfile.id === visitorId) {
-            openVisitorDossier(visitorId);
+            const nextId = data.new_visitor_id || name;
+            openVisitorDossier(nextId);
           }
         } else {
           alert(data.message || 'Gagal menyimpan profil.');
