@@ -1435,6 +1435,7 @@ def api_patrol_ingest_frame(req: PatrolIngestFrameRequest):
 def api_patrol_status(
     wall: int = 0,
     skip_camera_id: Optional[str] = None,
+    focus_camera_id: Optional[str] = None,
     since_event_id: int = 0
 ):
     """
@@ -1446,6 +1447,8 @@ def api_patrol_status(
         multi_cam_patrol.mark_wall_active(12.0, clear_skips=not bool(skip_camera_id))
     if skip_camera_id:
         multi_cam_patrol.mark_skip_camera(skip_camera_id, 12.0)
+    if focus_camera_id:
+        multi_cam_patrol.mark_focus_camera(focus_camera_id, 12.0)
     return multi_cam_patrol.get_status(since_event_id=since_event_id)
 
 

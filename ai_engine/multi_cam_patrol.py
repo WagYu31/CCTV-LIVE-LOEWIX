@@ -276,6 +276,7 @@ class MultiCamPatrolWorker:
         self._prev_thumb: Dict[str, np.ndarray] = {}      # camId -> 128x72 gray thumbnail for empty-room skip
         self._last_full_scan_ts: Dict[str, float] = {}    # camId -> last full inference ts
         self._last_ingest_ts: Dict[str, float] = {}        # camId -> last browser wall ingest ts
+        self._focus_cam_until: Dict[str, float] = {}       # camId -> Single-Cam focus TTL (always scanned via persistent reader)
         self._cam_face_cache: Dict[str, List[Dict[str, Any]]] = {}  # camId -> stationary verified faces (25s TTL)
         self._analyze_lock = threading.Lock()
         self._analyze_frame_fn: Optional[Callable] = None
@@ -315,6 +316,23 @@ class MultiCamPatrolWorker:
             self._turbo_until = max(self._turbo_until, time.time() + ttl_sec)
             if clear_skips:
                 self._skip_cam_until.clear()
+
+    def mark_focus_camera(self, camera_id: Optional[str], ttl_sec: float = 12.0):
+        """
+        Keep scanning the camera opened in Single-Cam Focus with the sharp persistent FHD reader
+        (YOLO head-ROI + upscale reads distant/seated faces that browser crops miss), so the browser
+        can fuse server-verified names onto its live boxes.
+        """
+        if not camera_id:
+            return
+        with self._lock:
+            cid = str(camera_id)
+            self._focus_cam_until[cid] = time.time() + ttl_sec
+            self._skip_cam_until.pop(cid, None)
+
+    def _get_focus_ids(self, now: float) -> set:
+        with self._lock:
+            return {cid for cid, until in self._focus_cam_until.items() if now < until}
 
     def mark_skip_camera(self, camera_id: Optional[str], ttl_sec: float = 10.0):
         """Avoid duplicating work on the camera currently being scanned live in Single-Cam mode."""
@@ -860,6 +878,42 @@ class MultiCamPatrolWorker:
                         if not ready_frames and fallback_cams:
                             self._stop_evt.wait(0.35)
                     else:
+                        # Single-Cam Focus camera: scan first via persistent FHD reader (<1ms grab, no RTSP handshake)
+                        focus_ids = self._get_focus_ids(time.time())
+                        if focus_ids:
+                            eco_cams = []
+                            for c in due_cams:
+                                cid_f = str(c.get("id", ""))
+                                sp_f = str(c.get("streamPath") or f"cam_live_{cid_f}")
+                                if cid_f in focus_ids and sp_f in ready_paths:
+                                    rdr_f = self._persistent_readers.get(sp_f)
+                                    if rdr_f is None or not rdr_f.is_alive():
+                                        rdr_f = _PersistentRtspReader(f"{_resolve_mediamtx_rtsp_base()}/{sp_f}")
+                                        self._persistent_readers[sp_f] = rdr_f
+                                    fr_f = rdr_f.get_frame(max_age_sec=3.0)
+                                    if fr_f is not None:
+                                        try:
+                                            self.scan_single_camera(
+                                                cam=c,
+                                                ready_paths=ready_paths,
+                                                auto_vis_enabled=auto_vis_enabled,
+                                                cooldown_sec=cooldown_sec,
+                                                daily_mode=daily_mode,
+                                                frame_override=fr_f,
+                                                skip_grab=True
+                                            )
+                                            scanned_any = True
+                                        except Exception as f_err:
+                                            logger.warning(f"Patrol focus scan notice: {f_err}")
+                                    continue
+                                eco_cams.append(c)
+                            # Other cameras: slower eco round (at most every ~6s) so the focused channel stays fast
+                            if eco_cams and (time.time() - getattr(self, "_last_eco_round_ts", 0.0)) >= 6.0:
+                                due_cams = eco_cams
+                                self._last_eco_round_ts = time.time()
+                            else:
+                                due_cams = []
+
                         # Eco 24/7 mode (browser closed): grab concurrently via 3-worker pool
                         def _grab_for_cam(c):
                             sp = str(c.get("streamPath") or f"cam_live_{c.get('id', '')}")
@@ -871,7 +925,7 @@ class MultiCamPatrolWorker:
                                 fr = _grab_single_frame(ru)
                             return c, fr
 
-                        with ThreadPoolExecutor(max_workers=min(3, len(due_cams))) as pool:
+                        with ThreadPoolExecutor(max_workers=max(1, min(3, len(due_cams)))) as pool:
                             futures = [pool.submit(_grab_for_cam, c) for c in due_cams]
                             for fut in as_completed(futures):
                                 if self._stop_evt.is_set() or not self.is_enabled():

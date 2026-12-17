@@ -10222,6 +10222,114 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }
     }
 
+    function _isHeadOnlyEntityBox(e, canvasH) {
+      if (!e) return false;
+      const asp = (e.h || 1) / Math.max(1, e.w || 1);
+      return asp <= 1.35 && (e.h || 0) <= Math.max(1, canvasH) * 0.20;
+    }
+
+    // Fuse server Patrol results (sharp FHD YOLO head-ROI + upscale + Triple-Model) onto Single-Cam live boxes,
+    // so distant/seated people behind monitors (missed by browser head crops) still show their verified name.
+    function applyPatrolIdentitiesToSingleCam(camState) {
+      if (!camState || camState.status !== 'online' || !Array.isArray(camState.faces)) return;
+      if (Number(camState.age_sec || 0) > 6.0) return;
+      if (!Array.isArray(activeHumanEntities) || activeHumanEntities.length === 0) return;
+      const canvas = document.getElementById('ai-canvas-overlay');
+      if (!canvas || !canvas.width || !canvas.height) return;
+      const now = Date.now();
+
+      for (const f of camState.faces) {
+        if (!f || !f.box_norm || !f.identity || f.identity === 'STRANGER') continue;
+        const confPct = Math.round(Number(f.confidence || 0));
+        if (confPct < 86) continue;
+
+        const fx = f.box_norm.x * canvas.width;
+        const fy = f.box_norm.y * canvas.height;
+        const fw = Math.max(14, f.box_norm.w * canvas.width);
+        const fh = Math.max(16, f.box_norm.h * canvas.height);
+        const faceCx = fx + fw * 0.5;
+        const faceCy = fy + fh * 0.5;
+
+        let ownerEnt = null;
+        let bestD = Infinity;
+        for (const e of activeHumanEntities) {
+          if (e.customTagged) continue;
+          const lx = e.targetX !== undefined ? e.targetX : e.x;
+          const ly = e.targetY !== undefined ? e.targetY : e.y;
+          const lw = e.targetW !== undefined ? e.targetW : e.w;
+          const lh = e.targetH !== undefined ? e.targetH : e.h;
+          const yFrac = _isHeadOnlyEntityBox({ w: lw, h: lh }, canvas.height) ? 1.0 : 0.62;
+          const inX = faceCx >= lx - fw * 0.6 && faceCx <= lx + lw + fw * 0.6;
+          const inY = faceCy >= ly - fh * 0.6 && faceCy <= ly + lh * yFrac;
+          if (!inX || !inY) continue;
+          if (Math.hypot(e.vx || 0, e.vy || 0) > 6) continue; // stale server frame vs fast walker
+          const d = Math.hypot(faceCx - (lx + lw * 0.5), faceCy - (ly + Math.min(lh * 0.25, fh)));
+          if (d < bestD) {
+            bestD = d;
+            ownerEnt = e;
+          }
+        }
+        if (!ownerEnt) continue;
+
+        updateEntityFaceRelBox(ownerEnt, fx, fy, fw, fh, now, {
+          x: ownerEnt.targetX !== undefined ? ownerEnt.targetX : ownerEnt.x,
+          y: ownerEnt.targetY !== undefined ? ownerEnt.targetY : ownerEnt.y,
+          w: ownerEnt.targetW !== undefined ? ownerEnt.targetW : ownerEnt.w,
+          h: ownerEnt.targetH !== undefined ? ownerEnt.targetH : ownerEnt.h
+        });
+
+        const matchedFace = (cachedAIFaces || []).find(x => (x.name || '').toLowerCase() === String(f.identity).toLowerCase()) || {
+          id: '', name: f.identity, category: f.category || 'employee', role_title: 'Staff'
+        };
+        const nameLow = matchedFace.name.toLowerCase();
+        if (ownerEnt.isIdentified && (ownerEnt.name || '').toLowerCase() === nameLow) {
+          ownerEnt._patrolConfirmedAt = now;
+          ownerEnt._strangerStrikes = 0;
+          continue;
+        }
+        // Never steal a name verified by the browser's own face scan on another box
+        const otherClaimer = activeHumanEntities.find(e => e !== ownerEnt && (e.name || '').toLowerCase() === nameLow);
+        if (otherClaimer && !otherClaimer._reidRecovered && !otherClaimer._patrolConfirmedAt) continue;
+        if (otherClaimer && !otherClaimer.customTagged) {
+          otherClaimer.name = '';
+          otherClaimer.category = 'guest';
+          otherClaimer.role_title = 'Pengunjung';
+          otherClaimer.isVIP = false;
+          otherClaimer.isEmployee = false;
+          otherClaimer.isIdentified = false;
+          otherClaimer._reidRecovered = false;
+          otherClaimer._patrolConfirmedAt = 0;
+          otherClaimer.faceConfidence = null;
+          otherClaimer.label = 'ORANG (Pengunjung)';
+        }
+        // Do not override a different browser-verified name unless server is rock-solid (>= 94%)
+        if (ownerEnt.isIdentified && ownerEnt.name && !ownerEnt._reidRecovered && confPct < 94) continue;
+
+        const cat = matchedFace.category || f.category || 'employee';
+        ownerEnt.name = matchedFace.name;
+        ownerEnt.category = cat;
+        ownerEnt.role_title = matchedFace.role_title || matchedFace.role || 'Staff';
+        ownerEnt.isVIP = (cat === 'vip');
+        ownerEnt.isEmployee = (cat === 'employee');
+        ownerEnt.isIdentified = true;
+        ownerEnt._reidRecovered = false;
+        ownerEnt._patrolConfirmedAt = now;
+        ownerEnt._strangerStrikes = 0;
+        ownerEnt._matchCandidate = matchedFace.name;
+        ownerEnt._matchVotes = 2;
+        ownerEnt.autoVisitorId = '';
+        ownerEnt.autoVisitCount = 0;
+        ownerEnt.autoTodayVisits = 0;
+        ownerEnt.faceConfidence = confPct + '%';
+        ownerEnt.confidence = confPct + '%';
+        ownerEnt.label = `[${ownerEnt.isVIP ? 'VIP' : (ownerEnt.isEmployee ? 'KARYAWAN' : 'PENGUNJUNG')}] ${matchedFace.name}`;
+        // Server Patrol already logged this visit -> prevent duplicate browser log/visit count for 12s
+        lastLoggedPersonTime[matchedFace.name] = now;
+        if (typeof enforceUniqueActiveIdentities === 'function') enforceUniqueActiveIdentities();
+      }
+      if (typeof updateActivePersonsBar === 'function') updateActivePersonsBar();
+    }
+
     async function pollServerPatrolOnce() {
       const aiPane = document.getElementById('view-ai-pane');
       if (!aiPane || aiPane.style.display === 'none') return;
@@ -10235,7 +10343,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           wall: isMultiCamWallActive ? '1' : '0',
           since_event_id: String(_patrolLastEventId || 0)
         });
-        if (skipCam) params.set('skip_camera_id', skipCam);
+        if (skipCam) params.set('focus_camera_id', skipCam);
 
         const res = await fetch('../api/deepface_proxy.php?' + params.toString(), { cache: 'no-store' });
         if (!res.ok) return;
@@ -10247,6 +10355,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
         if (isMultiCamWallActive) {
           renderMultiCamWallOverlays(_patrolLatestCameras);
+        } else if (skipCam) {
+          applyPatrolIdentitiesToSingleCam(_patrolLatestCameras[skipCam]);
         }
 
         // Stream multi-camera detections from ALL other cameras into Live Log Feed!
@@ -10475,8 +10585,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           const liveW = ent.targetW !== undefined ? ent.targetW : ent.w;
           const liveH = ent.targetH !== undefined ? ent.targetH : ent.h;
           const boxAspect = liveH / Math.max(1, liveW);
-          const headHeightFrac = boxAspect > 1.75 ? 0.30 : 0.46;
-          const padX = liveW * (moveSpeed > 10 ? 0.18 : (boxAspect > 1.75 ? 0.10 : 0.14));
+          const isHeadOnly = _isHeadOnlyEntityBox({ w: liveW, h: liveH }, canvas.height);
+          const headHeightFrac = boxAspect > 1.75 ? 0.30 : (isHeadOnly ? 1.08 : 0.46);
+          const padX = liveW * (moveSpeed > 10 ? 0.18 : (boxAspect > 1.75 ? 0.10 : (isHeadOnly ? 0.30 : 0.14)));
           const headX = Math.max(0, Math.round((liveX - padX) * scaleX));
           const headY = Math.max(0, Math.round((liveY - liveH * 0.05) * scaleY));
           const headW = Math.max(32, Math.min(vw - headX, Math.round((liveW + padX * 2) * scaleX)));
@@ -10676,7 +10787,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                 ent._matchCandidate = '';
                 ent._matchVotes = 0;
               }
-              if (ent.isIdentified && !ent.customTagged) {
+              const patrolProtected = Boolean(ent._patrolConfirmedAt && (now - ent._patrolConfirmedAt) < 15000);
+              if (ent.isIdentified && !ent.customTagged && !patrolProtected) {
                 if (ent._reidRecovered || isClearUnrelatedFace) {
                   ent._strangerStrikes = (ent._strangerStrikes || 0) + 1;
                   const lockedConf = parseFloat(ent.faceConfidence || 0);
@@ -11009,7 +11121,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           // Update exact tight face reticle even for STRANGER / VIS-xxx faces
           for (const e of activeHumanEntities) {
             const inX = (faceCx >= e.x - fw * 0.35) && (faceCx <= e.x + e.w + fw * 0.35);
-            const inY = (faceCy >= e.y - fh * 0.35) && (faceCy <= e.y + e.h * 0.60);
+            const inY = (faceCy >= e.y - fh * 0.35) && (faceCy <= e.y + e.h * (_isHeadOnlyEntityBox(e, canvas.height) ? 1.0 : 0.60));
             if (inX && inY) {
               updateEntityFaceRelBox(e, fx, fy, fw, fh, Date.now(), ffSnapBodies.get(e.id));
               break;
@@ -11035,7 +11147,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               if (e.customTagged) continue;
               // Face must sit within the horizontal span & upper 55% of the body box
               const inX = (faceCx >= e.x - fw * 0.35) && (faceCx <= e.x + e.w + fw * 0.35);
-              const inY = (faceCy >= e.y - fh * 0.35) && (faceCy <= e.y + e.h * 0.58);
+              const inY = (faceCy >= e.y - fh * 0.35) && (faceCy <= e.y + e.h * (_isHeadOnlyEntityBox(e, canvas.height) ? 1.0 : 0.58));
               if (inX && inY) {
                 const headCx = e.x + e.w * 0.5;
                 const headCy = e.y + Math.min(e.h * 0.22, fh * 0.9);
