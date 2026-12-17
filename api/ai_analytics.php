@@ -356,6 +356,193 @@ function mergeVisitorProfilesInDb(&$db, $sourceCodes, $targetName, $targetCatego
     ];
 }
 
+function resolvePhotoToDataUri($val) {
+    $v = trim((string)$val);
+    if ($v === '' || $v === 'assets/image/avatar-default.png') return '';
+    if (str_starts_with($v, 'data:image')) return $v;
+    if (str_starts_with($v, 'http://') || str_starts_with($v, 'https://')) return '';
+    $root = realpath(__DIR__ . '/..');
+    $abs = $root ? realpath($root . '/' . ltrim($v, '/')) : false;
+    if (!$abs || !is_file($abs) || !str_starts_with($abs, $root . DIRECTORY_SEPARATOR)) return '';
+    $bin = @file_get_contents($abs);
+    if ($bin === false || $bin === '') return '';
+    $mime = str_ends_with(strtolower($abs), '.png') ? 'image/png' : 'image/jpeg';
+    return 'data:' . $mime . ';base64,' . base64_encode($bin);
+}
+
+function isRealPersonName($name) {
+    $n = trim((string)$name);
+    if ($n === '' || str_starts_with(strtoupper($n), 'VIS-')) return false;
+    return !in_array(strtolower($n), ['stranger', 'tamu', 'pengunjung', 'unknown', 'orang (pengunjung)'], true);
+}
+
+/**
+ * Make sure a named person exists in ai_faces (+ FastAPI FAISS). Tries profile photo (file OR base64),
+ * then the newest high-confidence snapshot files in ai_logs. Returns ['registered' => bool, 'created' => bool].
+ */
+function ensureRegisteredFaceForName(&$db, $name, $category, $roleTitle, $notes, $visitorIds = [], $extraPhotos = []) {
+    global $userId;
+    $name = trim((string)$name);
+    if (!isRealPersonName($name)) return ['registered' => false, 'created' => false];
+    if (!isset($db['ai_faces']) || !is_array($db['ai_faces'])) $db['ai_faces'] = [];
+    foreach ($db['ai_faces'] as $af) {
+        if (strcasecmp(trim((string)($af['name'] ?? '')), $name) === 0) {
+            return ['registered' => true, 'created' => false];
+        }
+    }
+
+    $cands = [];
+    foreach ((array)$extraPhotos as $ep) { if (!empty($ep)) $cands[] = $ep; }
+    $vidMap = [];
+    foreach ((array)$visitorIds as $vid) {
+        $vu = strtoupper(trim((string)$vid));
+        if ($vu !== '') $vidMap[$vu] = true;
+    }
+    foreach (($db['visitor_profiles'] ?? []) as $vp) {
+        $vu = strtoupper(trim((string)($vp['id'] ?? '')));
+        if (isset($vidMap[$vu]) || strcasecmp(trim((string)($vp['name'] ?? '')), $name) === 0) {
+            if (!empty($vp['photo'])) $cands[] = $vp['photo'];
+            if (!empty($vp['last_snapshot'])) $cands[] = $vp['last_snapshot'];
+        }
+    }
+    $logCount = 0;
+    foreach (($db['ai_logs'] ?? []) as $l) {
+        $lv = strtoupper(trim((string)($l['visitor_id'] ?? '')));
+        if (!(isset($vidMap[$lv]) || strcasecmp(trim((string)($l['label'] ?? '')), $name) === 0)) continue;
+        if (floatval($l['confidence'] ?? 0) < 88 || empty($l['snapshot'])) continue;
+        $cands[] = $l['snapshot'];
+        if (++$logCount >= 12) break;
+    }
+
+    $photoB64 = '';
+    foreach ($cands as $c) {
+        $photoB64 = resolvePhotoToDataUri($c);
+        if ($photoB64 !== '') break;
+    }
+    if ($photoB64 === '') return ['registered' => false, 'created' => false];
+
+    $cat = (trim((string)$category) === '' || strtolower($category) === 'stranger') ? 'guest' : $category;
+    $photoCopy = $photoB64;
+    syncFaceToDeepFaceDB($name, $photoCopy, $cat, $notes);
+    $existingIds = array_column($db['ai_faces'], 'id');
+    $newFaceId = count($existingIds) > 0 ? max($existingIds) + 1 : 1;
+    $db['ai_faces'][] = [
+        'id' => $newFaceId,
+        'user_id' => $userId ?? 1,
+        'name' => $name,
+        'category' => $cat,
+        'role_title' => $roleTitle ?: (($cat === 'vip') ? 'VIP / Member' : (($cat === 'blacklist') ? 'Waspada' : (($cat === 'employee') ? 'Staff' : 'Tamu Resmi'))),
+        'photo' => $photoCopy,
+        'descriptor' => null,
+        'descriptors' => [],
+        'notes' => $notes ?: 'Didaftarkan otomatis dari riwayat CCTV',
+        'created_at' => date('Y-m-d H:i:s')
+    ];
+    syncEncodingJSON($name, null, $cat, $roleTitle ?: 'Member', $photoCopy);
+    return ['registered' => true, 'created' => true];
+}
+
+/**
+ * Heal duplicate cards that carry the SAME real name (e.g. "PRISKA" KARYAWAN VIS-001 + "PRISKA" VIP VIP-...),
+ * merge them into one profile with a proper non-VIS ID and the category from ai_faces.
+ */
+function consolidateDuplicateNamedProfiles(&$db) {
+    if (!isset($db['visitor_profiles']) || !is_array($db['visitor_profiles'])) return [];
+    $faceInfo = [];
+    foreach (($db['ai_faces'] ?? []) as $af) {
+        $low = strtolower(trim((string)($af['name'] ?? '')));
+        if ($low !== '') $faceInfo[$low] = $af;
+    }
+    $groups = [];
+    foreach ($db['visitor_profiles'] as $idx => $vp) {
+        $nm = trim((string)($vp['name'] ?? ''));
+        if (!isRealPersonName($nm)) continue;
+        $groups[strtolower($nm)][] = $idx;
+    }
+
+    $healed = [];
+    foreach ($groups as $low => $idxs) {
+        $hasVisId = false;
+        foreach ($idxs as $i) {
+            if (str_starts_with(strtoupper((string)($db['visitor_profiles'][$i]['id'] ?? '')), 'VIS-')) $hasVisId = true;
+        }
+        if (count($idxs) < 2 && !$hasVisId) continue;
+
+        // Keep: prefer a registered (non-VIS) ID, then highest visit count
+        usort($idxs, function($a, $b) use ($db) {
+            $pa = $db['visitor_profiles'][$a];
+            $pb = $db['visitor_profiles'][$b];
+            $va = str_starts_with(strtoupper((string)($pa['id'] ?? '')), 'VIS-') ? 0 : 1;
+            $vb = str_starts_with(strtoupper((string)($pb['id'] ?? '')), 'VIS-') ? 0 : 1;
+            if ($va !== $vb) return $vb <=> $va;
+            return intval($pb['total_visits'] ?? 0) <=> intval($pa['total_visits'] ?? 0);
+        });
+        $keep = $db['visitor_profiles'][$idxs[0]];
+        $name = trim((string)$keep['name']);
+        $fi = $faceInfo[$low] ?? null;
+        $cat = $fi ? (string)($fi['category'] ?? 'employee') : ((string)($keep['category'] ?? '') !== '' && strtolower((string)$keep['category']) !== 'stranger' ? (string)$keep['category'] : 'guest');
+        $role = $fi ? (string)($fi['role_title'] ?? '') : (string)($keep['role_title'] ?? '');
+
+        $otherIds = [];
+        $visCodes = [];
+        foreach ($idxs as $k => $i) {
+            $pid = strtoupper(trim((string)($db['visitor_profiles'][$i]['id'] ?? '')));
+            if (str_starts_with($pid, 'VIS-')) $visCodes[] = $pid;
+            if ($k > 0 && $pid !== '') $otherIds[] = $pid;
+        }
+        if (!empty($otherIds)) {
+            mergeVisitorProfilesInDb($db, $otherIds, $name, $cat, $role, '');
+        }
+
+        // Re-ID the surviving named card if it still carries an anonymous VIS-xxx ID
+        foreach ($db['visitor_profiles'] as &$vp) {
+            if (strcasecmp(trim((string)($vp['name'] ?? '')), $name) !== 0) continue;
+            $oldId = strtoupper(trim((string)($vp['id'] ?? '')));
+            $vp['category'] = $cat;
+            if ($role !== '') $vp['role_title'] = $role;
+            $vp['is_auto_visitor'] = false;
+            if (str_starts_with($oldId, 'VIS-')) {
+                $newId = generateUniqueProfileId($db['visitor_profiles'], $cat);
+                $vp['id'] = $newId;
+                $prevFrom = array_filter(array_map('trim', explode(',', (string)($vp['promoted_from'] ?? ''))));
+                if (!in_array($oldId, $prevFrom, true)) $prevFrom[] = $oldId;
+                $vp['promoted_from'] = implode(', ', $prevFrom);
+                $vp['notes'] = 'Digabung otomatis dari ' . implode(', ', $prevFrom);
+                if (isset($db['ai_logs']) && is_array($db['ai_logs'])) {
+                    foreach ($db['ai_logs'] as &$l) {
+                        if (strtoupper(trim((string)($l['visitor_id'] ?? ''))) === $oldId) {
+                            $l['visitor_id'] = $newId;
+                            $l['label'] = $name;
+                            $l['category'] = $cat;
+                        }
+                    }
+                    unset($l);
+                }
+            }
+            break;
+        }
+        unset($vp);
+
+        // Align category on all of this person's logs
+        if (isset($db['ai_logs']) && is_array($db['ai_logs'])) {
+            foreach ($db['ai_logs'] as &$l) {
+                if (strcasecmp(trim((string)($l['label'] ?? '')), $name) === 0) $l['category'] = $cat;
+            }
+            unset($l);
+        }
+
+        if (!empty($visCodes)) {
+            callFastApiJson('/api/v1/visitors/auto/promote-batch', [
+                'visitor_codes' => $visCodes,
+                'promoted_to_name' => $name,
+                'copy_snapshots_to_face' => !empty($fi)
+            ], 10);
+        }
+        $healed[] = $name . (count($idxs) > 1 ? ' (' . count($idxs) . ' kartu)' : '');
+    }
+    return $healed;
+}
+
 function syncMergedVisitorsFromFastApi(&$db, $runDedup = false) {
     $stampFile = __DIR__ . '/../data/.vis_merge_sync.ts';
     $now = time();
@@ -367,16 +554,27 @@ function syncMergedVisitorsFromFastApi(&$db, $runDedup = false) {
     }
     @file_put_contents($stampFile, (string)$now);
 
+    // Always heal duplicate same-name cards (works even if AI Engine is busy/unreachable)
+    $healedNames = consolidateDuplicateNamedProfiles($db);
+    if (!empty($healedNames)) {
+        save_db_data($db);
+    }
+
     $res = $runDedup
         ? callFastApiJson('/api/v1/visitors/auto/merge-duplicates', [], 10)
         : callFastApiJson('/api/v1/visitors/auto/merged-map', null, 2);
 
     if (!$res || empty($res['success'])) {
-        return ['changed' => false, 'merged_count' => 0, 'merged_pairs' => [], 'ai_unreachable' => true];
+        return [
+            'changed' => !empty($healedNames),
+            'merged_count' => count($healedNames),
+            'merged_pairs' => array_map(function($h) { return "kartu ganda {$h}"; }, $healedNames),
+            'ai_unreachable' => true
+        ];
     }
 
-    $changed = false;
-    $appliedPairs = [];
+    $changed = !empty($healedNames);
+    $appliedPairs = array_map(function($h) { return "kartu ganda {$h}"; }, $healedNames);
 
     // 1. Merge anonymous duplicate VIS-xxx -> keep VIS-xxx
     $mergedInto = is_array($res['merged_into'] ?? null) ? $res['merged_into'] : [];
@@ -402,8 +600,8 @@ function syncMergedVisitorsFromFastApi(&$db, $runDedup = false) {
         if ($rn !== '') $byName[$rn][] = strtoupper((string)$visCode);
     }
     foreach ($byName as $realName => $codes) {
-        $cat = 'employee';
-        $role = 'Staff';
+        $cat = '';
+        $role = '';
         foreach (($db['ai_faces'] ?? []) as $af) {
             if (strcasecmp(trim((string)($af['name'] ?? '')), $realName) === 0) {
                 $cat = (string)($af['category'] ?? 'employee');
@@ -411,6 +609,17 @@ function syncMergedVisitorsFromFastApi(&$db, $runDedup = false) {
                 break;
             }
         }
+        if ($cat === '') {
+            // Not in ai_faces: keep the category of an existing card with this name instead of forcing "employee"
+            foreach (($db['visitor_profiles'] ?? []) as $vp) {
+                if (strcasecmp(trim((string)($vp['name'] ?? '')), $realName) === 0 && !empty($vp['category']) && strtolower($vp['category']) !== 'stranger') {
+                    $cat = (string)$vp['category'];
+                    $role = (string)($vp['role_title'] ?? '');
+                    break;
+                }
+            }
+        }
+        if ($cat === '') { $cat = 'guest'; $role = 'Tamu Resmi'; }
         $mr = mergeVisitorProfilesInDb($db, $codes, $realName, $cat, $role, '');
         if (!empty($mr['changed'])) {
             $changed = true;
@@ -420,6 +629,11 @@ function syncMergedVisitorsFromFastApi(&$db, $runDedup = false) {
         }
     }
 
+    $healedAfter = consolidateDuplicateNamedProfiles($db);
+    if (!empty($healedAfter)) {
+        $changed = true;
+        foreach ($healedAfter as $h) $appliedPairs[] = "kartu ganda {$h}";
+    }
     if ($changed) {
         save_db_data($db);
     }
@@ -483,14 +697,22 @@ function resolveAndMergeMatchingVisitors($name, $category, $roleTitle, $preferre
     // Re-read fresh DB before merging so we never overwrite concurrent patrol logs
     $freshDb = get_db_data();
     $mr = mergeVisitorProfilesInDb($freshDb, $allCodes, $name, $category, $roleTitle, $preferredPhoto);
-    if (!empty($mr['changed'])) {
+    $healed = consolidateDuplicateNamedProfiles($freshDb);
+    if (!empty($mr['changed']) || !empty($healed)) {
         save_db_data($freshDb);
+    }
+    $finalTargetId = (string)($mr['target_id'] ?? '');
+    foreach (($freshDb['visitor_profiles'] ?? []) as $vpF) {
+        if (strcasecmp(trim((string)($vpF['name'] ?? '')), trim((string)$name)) === 0) {
+            $finalTargetId = (string)($vpF['id'] ?? $finalTargetId);
+            break;
+        }
     }
     return [
         'merged_codes' => !empty($mr['merged_codes']) ? $mr['merged_codes'] : $allCodes,
         'copied_angles' => $copiedAngles,
         'total_visits' => intval($mr['total_visits'] ?? 0),
-        'target_id' => (string)($mr['target_id'] ?? '')
+        'target_id' => $finalTargetId
     ];
 }
 
@@ -2005,12 +2227,26 @@ if ($action === 'get_visitor_detail') {
 
     if (!isset($db['visitor_profiles'])) $db['visitor_profiles'] = [];
     if (!isset($db['ai_logs'])) $db['ai_logs'] = [];
+    if (!empty(consolidateDuplicateNamedProfiles($db))) {
+        save_db_data($db);
+    }
 
     $profile = null;
     foreach ($db['visitor_profiles'] as $vp) {
         if (($vp['id'] ?? '') === $visitorId || strtolower(trim($vp['name'] ?? '')) === strtolower($visitorId)) {
             $profile = $vp;
             break;
+        }
+    }
+    if (!$profile) {
+        // Old VIS-xxx / merged ID -> follow promoted_from to the surviving card
+        $vidUpLookup = strtoupper($visitorId);
+        foreach ($db['visitor_profiles'] as $vp) {
+            $from = array_map('trim', explode(',', strtoupper((string)($vp['promoted_from'] ?? ''))));
+            if (in_array($vidUpLookup, $from, true)) {
+                $profile = $vp;
+                break;
+            }
         }
     }
 
@@ -2124,39 +2360,16 @@ if ($action === 'update_visitor_profile') {
         if ($isPromotingVis) {
             $snapPhoto = $updatedProfile['photo'] ?? ($updatedProfile['last_snapshot'] ?? '');
             $snapPhotoForPromote = $snapPhoto;
-            if (!empty($snapPhoto)) {
-                $absSnap = __DIR__ . '/../' . ltrim($snapPhoto, '/');
-                if (is_file($absSnap)) {
-                    $snapBin = @file_get_contents($absSnap);
-                    if ($snapBin !== false) {
-                        $promoteB64 = 'data:image/jpeg;base64,' . base64_encode($snapBin);
-                    }
-                }
-                $alreadyInFaces = false;
-                foreach ($db['ai_faces'] as $ef) {
-                    if (strtolower(trim($ef['name'] ?? '')) === strtolower($newName)) {
-                        $alreadyInFaces = true;
+            // Photo may be a file path OR base64 data URI (CCTV snapshot) -> register into ai_faces + FAISS either way
+            $promoteB64 = resolvePhotoToDataUri($snapPhoto);
+            $roleTitleReg = ($newCategory === 'vip') ? 'VIP / Member' : (($newCategory === 'blacklist') ? 'Waspada' : (($newCategory === 'employee') ? 'Staff' : 'Tamu Resmi'));
+            $regRes = ensureRegisteredFaceForName($db, $newName, $newCategory, $roleTitleReg, $notes ?: "Dipromosikan dari {$vidUp}", [$vidUp], [$snapPhoto]);
+            if ($promoteB64 === '' && !empty($regRes['created'])) {
+                foreach ($db['ai_faces'] as $afR) {
+                    if (strcasecmp(trim((string)($afR['name'] ?? '')), $newName) === 0) {
+                        $promoteB64 = resolvePhotoToDataUri($afR['photo'] ?? '');
                         break;
                     }
-                }
-                if (!$alreadyInFaces && $promoteB64 !== '') {
-                    $photoCopy = $promoteB64;
-                    syncFaceToDeepFaceDB($newName, $photoCopy, $newCategory, $notes);
-                    $existingIds = array_column($db['ai_faces'], 'id');
-                    $newFaceId = count($existingIds) > 0 ? max($existingIds) + 1 : 1;
-                    $db['ai_faces'][] = [
-                        'id' => $newFaceId,
-                        'user_id' => $userId,
-                        'name' => $newName,
-                        'category' => $newCategory,
-                        'role_title' => ($newCategory === 'vip') ? 'VIP / Member' : (($newCategory === 'blacklist') ? 'Waspada' : 'Staff / Member'),
-                        'photo' => $photoCopy,
-                        'descriptor' => null,
-                        'descriptors' => [],
-                        'notes' => $notes ?: "Dipromosikan dari {$vidUp}",
-                        'created_at' => date('Y-m-d H:i:s')
-                    ];
-                    syncEncodingJSON($newName, null, $newCategory, 'Member', $photoCopy);
                 }
             }
         }
@@ -2229,10 +2442,38 @@ if ($action === 'enrich_face_from_history') {
         }
     }
 
+    // Self-heal: a named card (e.g. "PRISKA") whose photo was base64 never reached ai_faces/FAISS -> register it now
+    $autoRegistered = false;
+    if (!$isRegistered && $profile && isRealPersonName($targetName)) {
+        $regDb = get_db_data();
+        $regRes = ensureRegisteredFaceForName(
+            $regDb,
+            $targetName,
+            (string)($profile['category'] ?? 'guest'),
+            (string)($profile['role_title'] ?? ''),
+            'Didaftarkan otomatis dari Rekam Jejak CCTV',
+            array_filter(array_map('trim', array_merge([$targetVid], explode(',', (string)($profile['promoted_from'] ?? '')))))
+        );
+        if (!empty($regRes['registered'])) {
+            consolidateDuplicateNamedProfiles($regDb);
+            save_db_data($regDb);
+            $db = $regDb;
+            $aiLogs = is_array($db['ai_logs'] ?? null) ? $db['ai_logs'] : [];
+            foreach (($db['visitor_profiles'] ?? []) as $vp2) {
+                if (strcasecmp(trim((string)($vp2['name'] ?? '')), $targetName) === 0) {
+                    $targetVid = trim((string)($vp2['id'] ?? $targetVid));
+                    break;
+                }
+            }
+            $isRegistered = true;
+            $autoRegistered = !empty($regRes['created']);
+        }
+    }
+
     if (!$isRegistered) {
         echo json_encode([
             'success' => false,
-            'message' => 'Profil ini belum terdaftar resmi. Gunakan "Beri Nama / Ubah Status" untuk mendaftarkannya terlebih dahulu.'
+            'message' => 'Profil ini belum terdaftar resmi dan belum ada foto wajah yang jelas. Gunakan "Beri Nama / Ubah Status" dan pilih Karyawan/VIP/Tamu Resmi terlebih dahulu.'
         ]);
         exit;
     }
@@ -2332,6 +2573,11 @@ if ($action === 'enrich_face_from_history') {
     }
 
     $aiRes['photo_healed'] = $photoHealed;
+    $aiRes['auto_registered'] = $autoRegistered;
+    $aiRes['new_visitor_id'] = $targetVid;
+    if ($autoRegistered) {
+        $aiRes['message'] = "Wajah {$targetName} otomatis didaftarkan ke Database Wajah AI. " . ($aiRes['message'] ?? '');
+    }
     if ($photoHealed && !empty($aiRes['message'])) {
         $aiRes['message'] .= ' Foto profil utama yang sebelumnya hilang juga otomatis dipulihkan.';
     }

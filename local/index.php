@@ -14174,6 +14174,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         }
         if (typeof loadAIFaceData === 'function') loadAIFaceData(false);
         if (typeof loadVisitorAnalytics === 'function') loadVisitorAnalytics(true);
+        // Duplicate same-name cards may have been merged into one profile with a new ID -> reopen the surviving card
+        if (data.new_visitor_id && currentDossierProfile && data.new_visitor_id !== currentDossierProfile.id) {
+          setTimeout(() => openVisitorDossier(data.new_visitor_id), 600);
+        }
       } catch (e) {
         console.error('trainAIFromDossier error:', e);
         setBanner(false, 'Terjadi kesalahan koneksi saat melatih AI dari snapshot.');
