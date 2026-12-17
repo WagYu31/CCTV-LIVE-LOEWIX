@@ -2980,6 +2980,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                 <option value="86400">1x / Hari (Unik Harian)</option>
               </select>
             </label>
+            <button type="button" class="btn btn-outline btn-sm" onclick="mergeDuplicateVisitorsNow(this)" title="Deteksi &amp; gabungkan otomatis profil VIS-... yang berasal dari orang yang sama" style="color: #38BDF8; border-color: rgba(56,189,248,0.4);">
+              <i class="fas fa-object-group"></i> Gabung Duplikat VIS
+            </button>
             <button type="button" class="btn btn-outline btn-sm" onclick="resetAutoVisitorsPrompt()" title="Hapus seluruh ID otomatis VIS-... (Karyawan terdaftar tetap aman)" style="color: #F87171; border-color: rgba(248,113,113,0.35);">
               <i class="fas fa-trash-alt"></i> Reset ID VIS
             </button>
@@ -3420,6 +3423,17 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               <div style="color: var(--text-main); font-weight: 600; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" id="quicktag-tracking-title">Orang Terdeteksi</div>
               <div id="quicktag-clothing-info" style="margin-top: 0.2rem; font-size: 0.74rem; color: var(--text-secondary);">Pakaian: Terdeteksi</div>
               <div id="quicktag-location-info" class="font-mono" style="margin-top: 0.15rem; font-size: 0.7rem; color: var(--text-muted);">Lokasi: Kamera CCTV Live</div>
+            </div>
+          </div>
+
+          <div id="quicktag-analytic-matches-wrap" style="display: none; background: rgba(20, 184, 166, 0.08); border: 1px solid rgba(20, 184, 166, 0.35); border-radius: var(--radius-sm); padding: 0.55rem 0.7rem; margin-top: 0.55rem;">
+            <div style="font-weight: 600; font-size: 0.74rem; color: #5EEAD4; display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.35rem;">
+              <span><i class="fas fa-link" style="margin-right: 4px;"></i> Cocok dengan Profil Analitik</span>
+              <span id="quicktag-analytic-status" style="color: #99F6E4; font-weight: 400; font-size: 0.69rem;">Memeriksa...</span>
+            </div>
+            <div id="quicktag-analytic-chips" style="display: flex; gap: 0.4rem; flex-wrap: wrap;"></div>
+            <div id="quicktag-analytic-hint" style="margin-top: 0.35rem; font-size: 0.68rem; color: var(--text-muted); display: none;">
+              Riwayat &amp; foto kunjungan dari ID yang dicentang otomatis digabung saat klik Simpan.
             </div>
           </div>
 
@@ -10343,6 +10357,34 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       showToast(`Jeda kunjungan baru diatur ke ${label}`, 'success');
     }
 
+    async function mergeDuplicateVisitorsNow(btn) {
+      const origHtml = btn ? btn.innerHTML : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Menggabung...';
+      }
+      try {
+        const fd = new FormData();
+        fd.append('action', 'merge_duplicate_visitors');
+        const res = await fetch('api.php', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!data || !data.success) {
+          showToast((data && data.message) ? data.message : 'Gagal menggabungkan duplikat VIS.', 'warning');
+          return;
+        }
+        showToast(data.message || 'Pemeriksaan duplikat selesai.', data.merged_count > 0 ? 'success' : 'info');
+        if (typeof loadVisitorAnalytics === 'function') loadVisitorAnalytics(false);
+      } catch (err) {
+        showToast('Gagal menghubungi server saat menggabungkan duplikat VIS.', 'error');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = origHtml;
+        }
+      }
+    }
+    window.mergeDuplicateVisitorsNow = mergeDuplicateVisitorsNow;
+
     async function resetAutoVisitorsPrompt() {
       if (!confirm('Reset seluruh ID Pengunjung Otomatis (VIS-001, VIS-002, ...)?\n\nData Karyawan / VIP yang sudah terdaftar TIDAK akan dihapus.')) return;
       try {
@@ -11528,6 +11570,105 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       openQuickTagModalForEntity(target);
     }
 
+    let _quickTagAnalyticMatches = [];
+    let _quickTagAnalyticSelected = new Set();
+    let _quickTagAnalyticExcluded = new Set();
+    let _quickTagMatchSeq = 0;
+
+    function _renderQuickTagAnalyticChips() {
+      const chipsEl = document.getElementById('quicktag-analytic-chips');
+      const hintEl = document.getElementById('quicktag-analytic-hint');
+      const statusEl = document.getElementById('quicktag-analytic-status');
+      if (!chipsEl) return;
+      if (_quickTagAnalyticMatches.length === 0) {
+        chipsEl.innerHTML = '';
+        if (hintEl) hintEl.style.display = 'none';
+        return;
+      }
+      if (hintEl) hintEl.style.display = 'block';
+      const strongCnt = _quickTagAnalyticMatches.filter(m => m.is_strong).length;
+      if (statusEl) {
+        statusEl.textContent = strongCnt > 0 ? `${strongCnt} cocok kuat (auto)` : 'Kemungkinan mirip';
+      }
+      chipsEl.innerHTML = _quickTagAnalyticMatches.map(m => {
+        const code = String(m.visitor_code || '').toUpperCase();
+        const checked = _quickTagAnalyticSelected.has(code);
+        const snap = m.snapshot_path
+          ? (m.snapshot_path.startsWith('assets/') ? ('../' + m.snapshot_path) : m.snapshot_path)
+          : '';
+        const borderCol = checked
+          ? 'rgba(20, 184, 166, 0.85)'
+          : (m.is_strong ? 'rgba(148, 163, 184, 0.45)' : 'rgba(245, 158, 11, 0.45)');
+        const bgCol = checked ? 'rgba(20, 184, 166, 0.22)' : 'rgba(15, 23, 42, 0.65)';
+        const tagTxt = m.is_strong ? `${Math.round(m.confidence || 0)}%` : 'Mirip?';
+        const tagCol = m.is_strong ? '#5EEAD4' : '#FCD34D';
+        const thumbHtml = snap
+          ? `<img src="${escapeHtml(snap)}" style="width:20px;height:20px;border-radius:3px;object-fit:cover;flex-shrink:0;" onerror="this.style.display='none'">`
+          : '';
+        return `
+          <button type="button" onclick="toggleQuickTagAnalyticMatch('${escapeHtml(code)}')" style="display:inline-flex;align-items:center;gap:0.35rem;padding:0.2rem 0.5rem;border-radius:5px;border:1px solid ${borderCol};background:${bgCol};color:#F1F5F9;font-size:0.72rem;cursor:pointer;">
+            <i class="fas ${checked ? 'fa-check-square' : 'fa-square'}" style="color:${checked ? '#2DD4BF' : '#64748B'};font-size:0.74rem;"></i>
+            ${thumbHtml}
+            <span style="font-weight:700;">${escapeHtml(code)}</span>
+            <span style="color:#94A3B8;font-size:0.68rem;">(${Number(m.visit_count || 1)}x)</span>
+            <span style="color:${tagCol};font-size:0.67rem;font-weight:600;">${tagTxt}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function toggleQuickTagAnalyticMatch(code) {
+      const c = String(code || '').toUpperCase();
+      if (!c) return;
+      if (_quickTagAnalyticSelected.has(c)) {
+        _quickTagAnalyticSelected.delete(c);
+        _quickTagAnalyticExcluded.add(c);
+      } else {
+        _quickTagAnalyticSelected.add(c);
+        _quickTagAnalyticExcluded.delete(c);
+      }
+      _renderQuickTagAnalyticChips();
+    }
+    window.toggleQuickTagAnalyticMatch = toggleQuickTagAnalyticMatch;
+
+    async function _fetchQuickTagAnalyticMatches(snapshotB64, seq) {
+      const wrap = document.getElementById('quicktag-analytic-matches-wrap');
+      const statusEl = document.getElementById('quicktag-analytic-status');
+      const chipsEl = document.getElementById('quicktag-analytic-chips');
+      const hintEl = document.getElementById('quicktag-analytic-hint');
+      if (!wrap || !snapshotB64 || !snapshotB64.startsWith('data:image')) return;
+
+      wrap.style.display = 'block';
+      if (statusEl) statusEl.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Mencocokkan...';
+      if (chipsEl) chipsEl.innerHTML = '';
+      if (hintEl) hintEl.style.display = 'none';
+
+      try {
+        const res = await fetch('../api/deepface_proxy.php?endpoint=/api/v1/visitors/auto/match-photo', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ img_b64: snapshotB64, include_borderline: true })
+        });
+        if (seq !== _quickTagMatchSeq) return;
+        const data = await res.json();
+        const matches = (data && data.success && Array.isArray(data.matches)) ? data.matches : [];
+        if (matches.length === 0) {
+          wrap.style.display = 'none';
+          return;
+        }
+        _quickTagAnalyticMatches = matches;
+        for (const m of matches) {
+          const code = String(m.visitor_code || '').toUpperCase();
+          if (m.is_strong && code && !_quickTagAnalyticExcluded.has(code)) {
+            _quickTagAnalyticSelected.add(code);
+          }
+        }
+        _renderQuickTagAnalyticChips();
+      } catch (e) {
+        if (seq === _quickTagMatchSeq && wrap) wrap.style.display = 'none';
+      }
+    }
+
     function openQuickTagModalForEntity(ent) {
       if (!ent) return;
       selectedEntityForTagging = ent;
@@ -11627,6 +11768,19 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const delBtn = document.getElementById('btn-delete-quicktag');
       if (delBtn) {
         delBtn.style.display = (ent.customTagged || ent.name) ? 'inline-flex' : 'none';
+      }
+
+      _quickTagMatchSeq += 1;
+      _quickTagAnalyticMatches = [];
+      _quickTagAnalyticSelected = new Set();
+      _quickTagAnalyticExcluded = new Set();
+      if (ent.autoVisitorId) {
+        _quickTagAnalyticSelected.add(String(ent.autoVisitorId).trim().toUpperCase());
+      }
+      const analyticWrap = document.getElementById('quicktag-analytic-matches-wrap');
+      if (analyticWrap) analyticWrap.style.display = 'none';
+      if (!ent.name && snapshotB64) {
+        _fetchQuickTagAnalyticMatches(snapshotB64, _quickTagMatchSeq);
       }
 
       openModal('modalQuickTagPerson');
@@ -11877,6 +12031,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           if (promoteVisitorId) {
             formData.append('promote_visitor_id', promoteVisitorId);
           }
+          if (_quickTagAnalyticSelected.size > 0) {
+            formData.append('promote_visitor_ids', JSON.stringify(Array.from(_quickTagAnalyticSelected)));
+          }
+          if (_quickTagAnalyticExcluded.size > 0) {
+            formData.append('exclude_visitor_ids', JSON.stringify(Array.from(_quickTagAnalyticExcluded)));
+          }
           if (validPhotoB64) {
             formData.append('photo', validPhotoB64);
           }
@@ -11893,11 +12053,30 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           }
 
           closeModal('modalQuickTagPerson');
+          const mergedVis = Array.isArray(result.merged_visitors) ? result.merged_visitors : [];
+          if (mergedVis.length > 0 && Array.isArray(activeHumanEntities)) {
+            const mergedSet = new Set(mergedVis.map(c => String(c).toUpperCase()));
+            for (const ae of activeHumanEntities) {
+              if (ae && ae.autoVisitorId && mergedSet.has(String(ae.autoVisitorId).toUpperCase())) {
+                ae.autoVisitorId = '';
+                ae.autoVisitCount = 0;
+              }
+            }
+          }
           updateActivePersonsBar();
           const activeLabel = targetEnt.label || ent.label;
-          showAIHUDBanner(`${activeLabel} — Tersimpan`, category, 98.5);
+          const bannerTxt = mergedVis.length > 0
+            ? `${activeLabel} — Tersimpan & gabung ${mergedVis.join(', ')}`
+            : `${activeLabel} — Tersimpan`;
+          showAIHUDBanner(bannerTxt, category, 98.5);
+          if (mergedVis.length > 0 && typeof showToast === 'function') {
+            showToast(result.message || `Riwayat ${mergedVis.join(', ')} otomatis digabung ke ${name}.`, 'success');
+          }
           appendRealtimeAILog(activeLabel, category, 98.5, validPhotoB64);
           await loadAIFaceData(false);
+          if (mergedVis.length > 0 && typeof loadVisitorAnalytics === 'function') {
+            loadVisitorAnalytics(true);
+          }
           if (typeof buildFaceDescriptors === 'function') {
             buildFaceDescriptors(true).catch(() => {});
           }

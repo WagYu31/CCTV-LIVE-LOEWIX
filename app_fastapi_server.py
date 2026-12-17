@@ -830,6 +830,18 @@ class AutoVisitorHeartbeatRequest(BaseModel):
     visitor_ids: List[str] = []
 
 
+class AutoVisitorMatchPhotoRequest(BaseModel):
+    img_b64: Optional[str] = None
+    img: Optional[str] = None
+    include_borderline: bool = True
+
+
+class AutoVisitorPromoteBatchRequest(BaseModel):
+    visitor_codes: List[str] = []
+    promoted_to_name: str = ""
+    copy_snapshots_to_face: bool = True
+
+
 @app.get("/api/v1/visitors/auto")
 def api_list_auto_visitors():
     """List all active anonymous repeat-visitor profiles (VIS-001, VIS-002...)."""
@@ -863,6 +875,149 @@ def api_heartbeat_auto_visitors(req: AutoVisitorHeartbeatRequest):
     if req.visitor_ids:
         auto_visitor_registry.touch_active_visitors(req.visitor_ids)
     return {"success": True, "touched": len(req.visitor_ids or [])}
+
+
+@app.post("/api/v1/visitors/auto/match-photo")
+def api_match_photo_auto_visitors(req: AutoVisitorMatchPhotoRequest):
+    """Match a face snapshot against active anonymous VIS-xxx profiles (used in Quick-Tag & registration)."""
+    raw_img = req.img_b64 or req.img or ""
+    if not raw_img:
+        return {"success": False, "face_detected": False, "matches": [], "message": "img_b64 wajib diisi."}
+    try:
+        frame = decode_image_input(raw_img)
+    except Exception as e:
+        return {"success": False, "face_detected": False, "matches": [], "message": f"Gambar tidak valid: {e}"}
+    if frame is None or getattr(frame, "size", 0) == 0:
+        return {"success": False, "face_detected": False, "matches": []}
+
+    face_info = pipeline.detect_face_in_crop(frame, strict=False)
+    if face_info is None:
+        return {"success": True, "face_detected": False, "matches": []}
+
+    matches = auto_visitor_registry.find_matching_visitors(
+        face_info=face_info,
+        pipeline_obj=pipeline,
+        include_borderline=bool(req.include_borderline)
+    )
+    return {
+        "success": True,
+        "face_detected": True,
+        "count": len(matches),
+        "matches": matches
+    }
+
+
+@app.get("/api/v1/visitors/auto/merged-map")
+def api_get_merged_auto_visitors_map():
+    """Return transitive MERGED_INTO_VIS-xxx and promoted mappings for lightweight PHP DB sync."""
+    mp = auto_visitor_registry.get_merged_and_promoted_map()
+    return {
+        "success": True,
+        "merged_into": mp.get("merged_into", {}),
+        "promoted_to": mp.get("promoted_to", {})
+    }
+
+
+@app.post("/api/v1/visitors/auto/merge-duplicates")
+def api_merge_duplicate_auto_visitors():
+    """Run calibrated dual-model deduplication across active VIS-xxx profiles and return full merge map."""
+    pairs = auto_visitor_registry.merge_duplicate_visitors()
+    mp = auto_visitor_registry.get_merged_and_promoted_map()
+    return {
+        "success": True,
+        "merged_now": len(pairs),
+        "merged_pairs": [{"from": a, "to": b} for a, b in pairs],
+        "merged_into": mp.get("merged_into", {}),
+        "promoted_to": mp.get("promoted_to", {})
+    }
+
+
+@app.post("/api/v1/visitors/auto/promote-batch")
+def api_promote_batch_auto_visitors(req: AutoVisitorPromoteBatchRequest):
+    """
+    Retire one or more VIS-xxx profiles once linked to a registered name, and optionally copy their
+    crisp portrait thumbnails into assets/uploads/faces/<name>/ + Triple FAISS for instant multi-angle boost.
+    """
+    target_name = str(req.promoted_to_name or "").strip()
+    codes = sorted({str(c or "").strip().upper() for c in (req.visitor_codes or []) if str(c or "").strip()})
+    if not codes:
+        return {"success": True, "retired": [], "copied_angles": 0}
+
+    # Include any already-merged aliases pointing to these codes so their portraits can also be considered
+    mp = auto_visitor_registry.get_merged_and_promoted_map()
+    all_codes = set(codes)
+    for dup_c, keep_c in mp.get("merged_into", {}).items():
+        if keep_c in all_codes:
+            all_codes.add(dup_c)
+
+    snaps = auto_visitor_registry.get_visitor_snapshots(list(all_codes))
+    retired: List[str] = []
+    for code in sorted(all_codes):
+        if auto_visitor_registry.promote_visitor(code, target_name):
+            retired.append(code)
+
+    copied_angles = 0
+    if req.copy_snapshots_to_face and target_name and snaps:
+        clean_dir = _clean_face_dir_name(target_name)
+        uploads_root = (PROJECT_ROOT / "assets" / "uploads").resolve()
+        if clean_dir:
+            with multi_cam_patrol._analyze_lock, _enrich_lock:
+                ident = _find_identity_by_name(target_name)
+                person_dir = FACES_DIR / clean_dir
+                existing_auto = [p for p in person_dir.glob("auto_*.jpg") if p.is_file()] if person_dir.is_dir() else []
+                slots = max(0, MAX_AUTO_ENRICH_FILES - len(existing_auto))
+                self_vecs = _get_identity_sface_vectors(int(ident["id"])) if ident else []
+                ts_tag = datetime.now().strftime("%Y%m%d_%H%M%S")
+                for code, rel in snaps.items():
+                    if copied_angles >= min(4, slots):
+                        break
+                    try:
+                        abs_p = (PROJECT_ROOT / rel.lstrip("/")).resolve()
+                        if not abs_p.is_relative_to(uploads_root) or not abs_p.is_file():
+                            continue
+                        img = cv2.imread(str(abs_p))
+                        if img is None or getattr(img, "size", 0) == 0:
+                            continue
+                        fi = pipeline.detect_face_in_crop(img, strict=True)
+                        if fi is None:
+                            continue
+                        sf_img = fi.get("sface_img") if fi.get("sface_img") is not None else fi.get("face_img")
+                        sf_emb = pipeline.extract_sface_embedding(sf_img) if sf_img is not None else None
+                        if sf_emb is None:
+                            continue
+                        fi["_sf_emb"] = sf_emb
+                        sf_arr = np.asarray(sf_emb, dtype=np.float32).reshape(-1)
+                        nrm = float(np.linalg.norm(sf_arr))
+                        if nrm <= 1e-8:
+                            continue
+                        sf_norm = sf_arr / nrm
+                        if self_vecs:
+                            max_self_dot = max(float(np.dot(sf_norm, v)) for v in self_vecs)
+                            if max_self_dot > 0.90 or max_self_dot < 0.36:
+                                continue
+                        safe_c = "".join(ch for ch in code if ch.isalnum() or ch in ("-", "_"))
+                        out_path = person_dir / f"auto_vis_{safe_c}_{ts_tag}.jpg"
+                        if not _save_face_training_crop(img, out_path, fi.get("face_box_norm")):
+                            continue
+                        if ident is not None:
+                            _append_face_embeddings_to_default_dbs(int(ident["id"]), fi, add_flip_if_side=True)
+                        self_vecs.append(sf_norm)
+                        copied_angles += 1
+                    except Exception:
+                        continue
+                if copied_angles > 0 and ident is not None:
+                    vector_db.save()
+                    facenet_vector_db.save()
+                    sface_vector_db.save()
+                    _save_web_faces_manifest()
+                    logger.info(f"🎓 Imported {copied_angles} verified VIS portrait angle(s) into '{target_name}'")
+
+    return {
+        "success": True,
+        "retired": retired,
+        "copied_angles": copied_angles,
+        "promoted_to_name": target_name
+    }
 
 
 def _analyze_full_frame(
@@ -1976,7 +2131,7 @@ def sync_registered_faces_from_web_db(force_rebuild: bool = True):
     _save_web_faces_manifest(ai_faces)
     logger.info(f"🎉 Triple FAISS sync complete: {vector_db.size()} ArcFace + {facenet_vector_db.size()} FaceNet + {sface_vector_db.size()} SFace vectors.")
     try:
-        auto_visitor_registry.purge_registered_overlaps(sface_vector_db, vector_db, sf_thresh=0.32, arc_thresh=0.32)
+        auto_visitor_registry.purge_registered_overlaps(sface_vector_db, vector_db)
     except Exception as purge_err:
         logger.warning(f"Auto-visitor overlap purge notice: {purge_err}")
     return synced_count
@@ -2038,7 +2193,7 @@ async def startup_event():
     init_db()
     auto_visitor_registry.init_and_load()
     try:
-        auto_visitor_registry.merge_duplicate_visitors(sf_thresh=0.42, arc_thresh=0.42)
+        auto_visitor_registry.merge_duplicate_visitors()
     except Exception as merge_err:
         logger.warning(f"Auto-visitor dedup notice: {merge_err}")
     # Sync Triple FAISS from web DB using manifest cache on startup (~2s when unchanged; force rebuild via Segarkan Data AI)

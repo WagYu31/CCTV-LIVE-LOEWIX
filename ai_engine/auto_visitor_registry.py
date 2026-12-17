@@ -39,6 +39,21 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SNAPSHOTS_DIR = PROJECT_ROOT / "assets" / "uploads" / "snapshots"
 
 
+def _is_same_visitor_dual(sf_sim: float, arc_sim: float, has_arc: bool = True) -> bool:
+    """
+    Dual-model same-person check calibrated on real office CCTV pairs (10/10):
+    - Same person across downward/occluded/smiling angles: SFace 0.538-0.586, ArcFace 0.325-0.631 -> True
+    - Different people & identical twins (even glasses ArcFace 0.557, twins 0.450/0.515): SFace <= 0.450 -> False
+    """
+    if has_arc:
+        return (
+            (sf_sim >= 0.48 and arc_sim >= 0.32)
+            or (sf_sim >= 0.54 and arc_sim >= 0.24)
+            or (sf_sim >= 0.60)
+        )
+    return sf_sim >= 0.56
+
+
 def _l2_normalize(vec: Optional[List[float]]) -> Optional[np.ndarray]:
     if vec is None:
         return None
@@ -378,21 +393,28 @@ class AutoVisitorRegistry:
                     arc_norm = _l2_normalize(raw_arc)
                 arc_ranked = self._search_vectors_locked(arc_norm, self._arc_ids, self._arc_vecs) if (has_arc_gallery and arc_norm is not None) else []
                 arc_map = dict(arc_ranked)
+                sf_map = dict(sf_ranked)
                 best_arc_vid = arc_ranked[0][0] if arc_ranked else None
                 best_arc = arc_ranked[0][1] if arc_ranked else 0.0
                 second_arc = arc_ranked[1][1] if len(arc_ranked) > 1 else 0.0
                 arc_margin = best_arc - second_arc
                 cand_arc = float(arc_map.get(best_sf_vid, 0.0))
+                sf_for_arc = float(sf_map.get(best_arc_vid, 0.0)) if best_arc_vid is not None else 0.0
 
-                if best_arc_vid == best_sf_vid and (cand_arc >= 0.34 or (best_sf >= 0.40 and cand_arc >= 0.29)):
+                if best_arc_vid == best_sf_vid and ((best_sf >= 0.42 and cand_arc >= 0.34) or (best_sf >= 0.48 and cand_arc >= 0.30)):
                     matched_vid = best_sf_vid
                     match_sim = round(0.55 * best_sf + 0.45 * cand_arc, 4)
-                elif best_arc_vid is not None and best_arc >= 0.46 and (len(arc_ranked) == 1 or arc_margin >= 0.08) and best_sf >= 0.22:
+                elif best_sf >= 0.50 and cand_arc >= 0.30 and (len(sf_ranked) == 1 or sf_margin >= 0.06):
+                    # Same person looking down / occluded chin (SFace strong, ArcFace mildly lower)
+                    matched_vid = best_sf_vid
+                    match_sim = round(0.65 * best_sf + 0.35 * cand_arc, 4)
+                elif best_arc_vid is not None and best_arc >= 0.44 and sf_for_arc >= 0.44 and (len(arc_ranked) == 1 or arc_margin >= 0.08):
+                    # Require strong SFace too so glasses-wearers (ArcFace ~0.55, SFace ~0.38) never hijack each other
                     matched_vid = best_arc_vid
-                    match_sim = best_arc
+                    match_sim = round(0.50 * sf_for_arc + 0.50 * best_arc, 4)
                     cand_arc = best_arc
-                elif best_arc >= 0.29 or (best_sf >= 0.34 and (not has_arc_gallery or arc_norm is None or cand_arc >= 0.24)):
-                    # Ambiguous zone (both models moderately close, or ArcFace unavailable) — wait for clearer frame!
+                elif best_sf >= 0.42 or (best_sf >= 0.34 and (not has_arc_gallery or arc_norm is None or cand_arc >= 0.24)) or (best_arc >= 0.36 and sf_for_arc >= 0.28):
+                    # Ambiguous zone — wait for clearer frame instead of minting a duplicate VIS-xxx ID!
                     ambiguous = True
                 # Otherwise SFace was moderate (e.g. 0.32-0.43) while ArcFace strongly disagreed (< 0.24):
                 # treat as a genuinely different person and allow enrollment into their own VIS-xxx ID!
@@ -470,6 +492,7 @@ class AutoVisitorRegistry:
                     else (reg_sf_sim >= 0.36)
                 )
                 arc_enrichment_ok = (not has_arc_gallery) or (cand_arc >= 0.38) or (best_sf >= 0.62)
+                did_enrich = False
                 if (
                     sf_norm is not None
                     and match_sim >= 0.48
@@ -491,6 +514,7 @@ class AutoVisitorRegistry:
                     )
                     self._sf_ids.append(matched_vid)
                     self._sf_vecs.append(sf_norm)
+                    did_enrich = True
 
                     if arc_norm is None and pipeline_obj is not None and face_info.get("face_img") is not None:
                         raw_arc = pipeline_obj.extract_arcface_embedding(face_info["face_img"], detect_if_needed=False)
@@ -506,6 +530,16 @@ class AutoVisitorRegistry:
 
                 conn.commit()
                 conn.close()
+
+                if did_enrich:
+                    merged_now = self.merge_duplicate_visitors()
+                    for dup_c, keep_c in merged_now:
+                        if dup_c == vis_code:
+                            keep_vid = self._code_to_id.get(keep_c.upper())
+                            if keep_vid is not None and keep_vid in self._visitors:
+                                vis = self._visitors[keep_vid]
+                                vis_code = keep_c
+                                break
 
                 return {
                     "visitor_code": vis_code,
@@ -561,7 +595,8 @@ class AutoVisitorRegistry:
                     arc_vid, arc_top = arc_ranked[0]
                     arc_second = arc_ranked[1][1] if len(arc_ranked) > 1 else 0.0
                     arc_margin = arc_top - arc_second
-                    if arc_top >= 0.38 and (len(arc_ranked) == 1 or arc_margin >= 0.05) and (best_sf >= 0.20 or arc_top >= 0.46) and arc_vid in self._visitors:
+                    sf_for_arc_vid = dict(sf_ranked).get(arc_vid, 0.0)
+                    if arc_top >= 0.42 and (len(arc_ranked) == 1 or arc_margin >= 0.06) and (sf_for_arc_vid >= 0.40 or (arc_top >= 0.54 and sf_for_arc_vid >= 0.34)) and arc_vid in self._visitors:
                         # Caught by ArcFace across extreme angle/lighting/lens -> match existing visitor!
                         vis = self._visitors[arc_vid]
                         vis_code = str(vis["visitor_code"])
@@ -619,7 +654,7 @@ class AutoVisitorRegistry:
                             "first_seen": datetime.fromtimestamp(float(vis["first_seen_ts"])).strftime("%Y-%m-%d %H:%M:%S"),
                             "last_seen": datetime.fromtimestamp(float(vis["last_seen_ts"])).strftime("%Y-%m-%d %H:%M:%S"),
                         }
-                    if arc_top >= 0.30:
+                    if arc_top >= 0.34 and sf_for_arc_vid >= 0.24:
                         return None
 
             # ------------------------------------------------------------------
@@ -720,6 +755,143 @@ class AutoVisitorRegistry:
                 })
             return out
 
+    def find_matching_visitors(
+        self,
+        face_info: Optional[Dict[str, Any]],
+        pipeline_obj=None,
+        include_borderline: bool = True
+    ) -> List[Dict[str, Any]]:
+        """
+        Find all active VIS-xxx profiles matching a given face crop (used when naming/registering
+        a person so their full existing Analytics history — including split VIS IDs — is merged).
+        Returns matches sorted by (is_strong desc, sf_sim desc, visit_count desc).
+        """
+        if face_info is None:
+            return []
+        self._ensure_ready()
+
+        sf_img = face_info.get("sface_img") if face_info.get("sface_img") is not None else face_info.get("face_img")
+        raw_sf = face_info.get("_sf_emb")
+        if raw_sf is None and pipeline_obj is not None and sf_img is not None:
+            raw_sf = pipeline_obj.extract_sface_embedding(sf_img)
+            face_info["_sf_emb"] = raw_sf
+        sf_norm = _l2_normalize(raw_sf)
+
+        raw_arc = face_info.get("_arc_emb")
+        if raw_arc is None and pipeline_obj is not None and face_info.get("face_img") is not None and self._arc_vecs:
+            raw_arc = pipeline_obj.extract_arcface_embedding(face_info["face_img"], detect_if_needed=False)
+            face_info["_arc_emb"] = raw_arc
+        arc_norm = _l2_normalize(raw_arc)
+
+        if sf_norm is None and arc_norm is None:
+            return []
+
+        merged_info = self.get_merged_and_promoted_map()
+        aliases_by_keep: Dict[str, List[str]] = {}
+        for dup_c, keep_c in merged_info.get("merged_into", {}).items():
+            aliases_by_keep.setdefault(keep_c, []).append(dup_c)
+
+        today_str = datetime.now().strftime("%Y-%m-%d")
+        matches: List[Dict[str, Any]] = []
+        with self._lock:
+            sf_map = dict(self._search_vectors_locked(sf_norm, self._sf_ids, self._sf_vecs)) if sf_norm is not None else {}
+            has_arc_gallery = bool(self._arc_vecs and arc_norm is not None)
+            arc_map = dict(self._search_vectors_locked(arc_norm, self._arc_ids, self._arc_vecs)) if has_arc_gallery else {}
+
+            for vid, vis in self._visitors.items():
+                sf_sim = float(sf_map.get(vid, 0.0))
+                arc_sim = float(arc_map.get(vid, 0.0))
+                vis_has_arc = has_arc_gallery and (vid in arc_map)
+                is_strong = _is_same_visitor_dual(sf_sim, arc_sim, has_arc=vis_has_arc)
+                is_borderline = (
+                    (not is_strong)
+                    and include_borderline
+                    and (
+                        (sf_sim >= 0.42 and (not vis_has_arc or arc_sim >= 0.28))
+                        or (sf_sim >= 0.46 and (not vis_has_arc or arc_sim >= 0.20))
+                    )
+                )
+                if not is_strong and not is_borderline:
+                    continue
+                code = str(vis["visitor_code"]).upper()
+                conf_pct = round(min(99.0, max(62.0, 50.0 + sf_sim * 80.0)), 1)
+                tv = int(vis["today_visits"]) if str(vis.get("today_date", "")) == today_str else 0
+                matches.append({
+                    "visitor_code": code,
+                    "is_strong": is_strong,
+                    "confidence": conf_pct,
+                    "sf_similarity": round(sf_sim, 4),
+                    "arc_similarity": round(arc_sim, 4),
+                    "visit_count": int(vis["visit_count"]),
+                    "today_visits": tv,
+                    "snapshot_path": str(vis.get("snapshot_path") or ""),
+                    "merged_aliases": sorted(aliases_by_keep.get(code, [])),
+                })
+
+        matches.sort(key=lambda m: (1 if m["is_strong"] else 0, m["sf_similarity"], m["visit_count"]), reverse=True)
+        return matches
+
+    def get_merged_and_promoted_map(self) -> Dict[str, Dict[str, str]]:
+        """
+        Return transitive merge mappings (MERGED_INTO_VIS-xxx) and promoted visitor-to-name
+        mappings from SQLite so PHP loewix_db.json stays 100% in sync without duplicate cards.
+        """
+        self._ensure_ready()
+        raw_merged: Dict[str, str] = {}
+        promoted_to: Dict[str, str] = {}
+        with self._lock:
+            conn = get_db_connection()
+            cur = conn.cursor()
+            cur.execute("""
+                SELECT visitor_code, promoted_to_name
+                FROM auto_visitors
+                WHERE is_active = 0 AND promoted_to_name IS NOT NULL AND promoted_to_name != ''
+            """)
+            for row in cur.fetchall():
+                code = str(row["visitor_code"]).strip().upper()
+                target = str(row["promoted_to_name"]).strip()
+                if not code or not target or target == "AUTO_PURGED_REGISTERED":
+                    continue
+                if target.startswith("MERGED_INTO_"):
+                    raw_merged[code] = target[len("MERGED_INTO_"):].strip().upper()
+                else:
+                    promoted_to[code] = target
+            conn.close()
+
+        # Resolve transitive merge chains (e.g. VIS-009 -> VIS-006 -> VIS-001)
+        merged_into: Dict[str, str] = {}
+        for dup_c in raw_merged:
+            cur_c = dup_c
+            seen = {cur_c}
+            while cur_c in raw_merged and raw_merged[cur_c] not in seen:
+                cur_c = raw_merged[cur_c]
+                seen.add(cur_c)
+            if cur_c in promoted_to:
+                promoted_to[dup_c] = promoted_to[cur_c]
+            elif cur_c != dup_c:
+                merged_into[dup_c] = cur_c
+
+        return {"merged_into": merged_into, "promoted_to": promoted_to}
+
+    def get_visitor_snapshots(self, visitor_codes: List[str]) -> Dict[str, str]:
+        """Return {VIS-xxx: snapshot_path} for given codes (active or recently retired)."""
+        self._ensure_ready()
+        codes_up = sorted({str(c or "").strip().upper() for c in (visitor_codes or []) if str(c or "").strip()})
+        if not codes_up:
+            return {}
+        out: Dict[str, str] = {}
+        with self._lock:
+            conn = get_db_connection()
+            cur = conn.cursor()
+            placeholders = ",".join("?" for _ in codes_up)
+            cur.execute(f"SELECT visitor_code, snapshot_path FROM auto_visitors WHERE UPPER(visitor_code) IN ({placeholders})", codes_up)
+            for row in cur.fetchall():
+                sp = str(row["snapshot_path"] or "").strip()
+                if sp:
+                    out[str(row["visitor_code"]).strip().upper()] = sp
+            conn.close()
+        return out
+
     def promote_visitor(self, visitor_code: str, promoted_to_name: str = "") -> bool:
         """Retire a VIS-xxx profile from the anonymous gallery once named/registered officially."""
         self._ensure_ready()
@@ -776,10 +948,7 @@ class AutoVisitorRegistry:
             for vid in list(self._visitors.keys()):
                 ms = max_sf.get(vid, 0.0)
                 ma = max_arc.get(vid, 0.0)
-                if has_sf_db and has_arc_db and ma > 0.0:
-                    if (ms >= sf_thresh and ma >= max(0.28, arc_thresh - 0.04)) or ms >= 0.46 or ma >= 0.42:
-                        to_retire.add(vid)
-                elif ms >= max(0.40, sf_thresh + 0.06) or ma >= max(0.40, arc_thresh + 0.06):
+                if _is_same_visitor_dual(ms, ma, has_arc=bool(has_arc_db and ma > 0.0)):
                     to_retire.add(vid)
 
             if to_retire:
@@ -835,12 +1004,8 @@ class AutoVisitorRegistry:
                             continue
                         sf_sim = _pair_max(sf_by_vid.get(keep_id), sf_by_vid.get(dup_id))
                         arc_sim = _pair_max(arc_by_vid.get(keep_id), arc_by_vid.get(dup_id))
-                        same_person = (
-                            (sf_sim >= sf_thresh and arc_sim >= 0.36)
-                            or (arc_sim >= arc_thresh and sf_sim >= 0.38)
-                            or (sf_sim >= 0.58)
-                            or (arc_sim >= 0.54)
-                        )
+                        has_arc_pair = bool(arc_by_vid.get(keep_id) and arc_by_vid.get(dup_id))
+                        same_person = _is_same_visitor_dual(sf_sim, arc_sim, has_arc=has_arc_pair)
                         if not same_person:
                             continue
                         if conn is None:
