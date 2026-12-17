@@ -460,16 +460,22 @@ def _match_dual_consensus(face_info: Dict[str, Any], target_vdb, target_fndb, ta
             sf_margin = round(sf_sim - sf_second, 4)
             sf_similarity = round(sf_sim, 4)
 
+        # Never stamp a registered identity onto blurry / extreme side-profile edge crops (e.g. half-face cut off),
+        # while keeping sf_similarity populated above so Auto-Visitor's Registered-Staff Shield still works.
+        if (
+            ("confidence" in face_info and float(face_info.get("confidence", 1.0)) < 0.68)
+            or ("nose_inside_eyes" in face_info and face_info.get("nose_inside_eyes") is False)
+            or ("frontal_sym" in face_info and float(face_info.get("frontal_sym", 1.0)) < 0.22)
+        ):
+            return matched_name, category, confidence, similarity, distance, margin, fn_similarity, arc_similarity, sf_similarity
+
         # Reject obvious strangers in ~17ms (eliminates glasses/hijab/look-alike false positives)
-        # Below 0.29 is always stranger; between 0.29..0.34 require >=0.035 margin, while >=0.34
-        # close-pair staff (e.g. christian vs Fikry, Dhika vs Natali) proceed to ArcFace+FaceNet!
-        if sf_best_id is None or sf_sim < 0.29 or (sf_sim < 0.34 and len(sf_ranked) > 1 and sf_margin < 0.035):
+        if sf_best_id is None or sf_sim < 0.34 or (sf_sim < 0.40 and len(sf_ranked) > 1 and sf_margin < 0.06):
             return matched_name, category, confidence, similarity, distance, margin, fn_similarity, arc_similarity, sf_similarity
 
         # SFace ONNX Express Fast-Path (~17ms total, ZERO TensorFlow wait!):
-        # Verified across all real office benchmarks: max FP ever measured is 0.452 (m=0.149),
-        # while clear registered staff score >= 0.50 with huge margin >= 0.18!
-        if sf_sim >= 0.50 and (len(sf_ranked) == 1 or sf_margin >= 0.18):
+        # Calibrated strictly above hardest real look-alike (0.4724 / 0.4576); clear staff (YAdi, PRISKA) score >= 0.54!
+        if sf_sim >= 0.54 and (len(sf_ranked) == 1 or sf_margin >= 0.20):
             identity = get_identity_by_id(sf_best_id) or get_identity_by_vector_id(sf_best_id)
             if identity:
                 matched_name = identity["full_name"]
@@ -477,11 +483,11 @@ def _match_dual_consensus(face_info: Dict[str, Any], target_vdb, target_fndb, ta
                 similarity = round(sf_sim, 4)
                 distance = round(max(0.0, 1.0 - sf_sim), 4)
                 margin = round(sf_margin, 4)
-                ratio = min(1.0, max(0.0, (sf_sim - 0.48) / 0.28))
+                ratio = min(1.0, max(0.0, (sf_sim - 0.50) / 0.26))
                 confidence = round(90.0 + (ratio * 9.0), 1)
                 return matched_name, category, confidence, similarity, distance, margin, fn_similarity, arc_similarity, sf_similarity
 
-    # Stage 2: ArcFace 512-D verification (only reached for borderline 0.28..0.50 faces!)
+    # Stage 2: ArcFace 512-D verification (only reached for borderline 0.34..0.54 faces!)
     arc_emb = pipeline.extract_arcface_embedding(face_info["face_img"], detect_if_needed=False)
     face_info["_arc_emb"] = arc_emb
     arc_ranked = _rank_identities(target_vdb, arc_emb)
@@ -494,13 +500,15 @@ def _match_dual_consensus(face_info: Dict[str, Any], target_vdb, target_fndb, ta
     arc_margin = round(arc_sim - arc_second, 4)
     arc_similarity = round(arc_sim, 4)
 
-    # Stage-2 Express Confirm: when SFace + ArcFace BOTH strictly agree #1 with strong margins,
-    # skip Stage-3 FaceNet (-174ms saved!) while keeping look-alike FPs (<=0.435) out of this shortcut.
+    # Stage-2 Express Confirm: strictly above hardest look-alike (SFace 0.458 / ArcFace 0.570 & 0.472 / 0.310)
+    # while accepting true TIng (0.486 / 0.730) and PRISKA (0.538 / 0.631)!
     if (
         use_sface
         and arc_best_id == sf_best_id
-        and sf_sim >= 0.44 and (len(sf_ranked) == 1 or sf_margin >= 0.16)
-        and arc_sim >= 0.46 and (len(arc_ranked) == 1 or arc_margin >= 0.12)
+        and (
+            (sf_sim >= 0.48 and arc_sim >= 0.60 and (len(sf_ranked) == 1 or sf_margin >= 0.16) and (len(arc_ranked) == 1 or arc_margin >= 0.14))
+            or (sf_sim >= 0.52 and arc_sim >= 0.48 and (len(sf_ranked) == 1 or sf_margin >= 0.16) and (len(arc_ranked) == 1 or arc_margin >= 0.12))
+        )
     ):
         identity = get_identity_by_id(sf_best_id) or get_identity_by_vector_id(sf_best_id)
         if identity:
@@ -510,8 +518,8 @@ def _match_dual_consensus(face_info: Dict[str, Any], target_vdb, target_fndb, ta
             similarity = round(combined, 4)
             distance = round(max(0.0, 1.0 - combined), 4)
             margin = round(min(sf_margin, arc_margin), 4)
-            ratio = min(1.0, max(0.0, (combined - 0.34) / 0.42))
-            confidence = round(84.0 + (ratio * 15.0), 1)
+            ratio = min(1.0, max(0.0, (combined - 0.38) / 0.38))
+            confidence = round(86.0 + (ratio * 13.0), 1)
             return matched_name, category, confidence, similarity, distance, margin, fn_similarity, arc_similarity, sf_similarity
 
     # When SFace is active and disagrees with ArcFace, only continue to Stage 3 if SFace is strongly confident
@@ -549,56 +557,44 @@ def _match_dual_consensus(face_info: Dict[str, Any], target_vdb, target_fndb, ta
         sf_arc_agree = (sf_best_id == arc_best_id)
         all_three_unanimous = use_fn and sf_arc_agree and (sf_best_id == fn_best_id)
 
-        # Tier-1 (Standard / HD & Distant CCTV): SFace + ArcFace strictly agree #1 with clear margins + FaceNet Top-2 confirms
+        # Precision-first Triple-Model tiers: calibrated strictly above hardest same-office look-alikes
+        # (0.4576 / 0.5699 / 0.7526 and 0.4724 / 0.3101 / 0.7353) so unregistered look-alikes never pollute logs!
         tier1_triple = (
             sf_arc_agree
-            and (sf_sim >= 0.43) and ((len(sf_ranked) == 1) or (sf_margin >= 0.09))
-            and (arc_sim >= 0.37) and ((len(arc_ranked) == 1) or (arc_margin >= 0.08))
+            and (sf_sim >= 0.48) and ((len(sf_ranked) == 1) or (sf_margin >= 0.12))
+            and (arc_sim >= 0.46) and ((len(arc_ranked) == 1) or (arc_margin >= 0.10))
             and (
                 (not use_fn)
-                or (fn_rank_of_winner <= 2 and fn_sim_of_winner >= 0.58)
-                or (sf_sim >= 0.48 and sf_margin >= 0.15 and arc_sim >= 0.45 and arc_margin >= 0.10 and fn_sim_of_winner >= 0.50)
+                or (fn_rank_of_winner <= 2 and fn_sim_of_winner >= 0.62)
+                or (sf_sim >= 0.52 and sf_margin >= 0.16 and arc_sim >= 0.52 and arc_margin >= 0.12 and fn_sim_of_winner >= 0.56)
             )
         )
-        # Tier-2 (Unanimous Triple-Model for Distant / Angled CCTV): ALL 3 independent models strictly agree #1
-        # Kept strictly above look-alike stranger ceiling (eliminates 83-84% Dhika/Fikry/Aul false positives!).
         unanimous_margin_ok = (
-            ((len(sf_ranked) == 1) or (sf_margin >= 0.08))
-            and ((len(arc_ranked) == 1) or (arc_margin >= 0.07))
-            and ((len(fn_ranked) == 1) or (fn_margin >= 0.08))
-        ) or (
-            (sf_margin + arc_margin + fn_margin) >= 0.30
-            and max(sf_margin, arc_margin, fn_margin) >= 0.13
+            ((len(sf_ranked) == 1) or (sf_margin >= 0.10))
+            and ((len(arc_ranked) == 1) or (arc_margin >= 0.10))
+            and ((len(fn_ranked) == 1) or (fn_margin >= 0.10))
         )
         tier2_unanimous = (
             all_three_unanimous
-            and (sf_sim >= 0.40)
-            and (arc_sim >= 0.35)
-            and (fn_sim >= 0.58)
             and unanimous_margin_ok
+            and (
+                (sf_sim >= 0.47 and arc_sim >= 0.58 and fn_sim >= 0.64)
+                or (sf_sim >= 0.50 and arc_sim >= 0.42 and fn_sim >= 0.62)
+            )
         )
-        # Tier-2b (Strong SFace + ArcFace #1 Consensus on Distant/Sub-Stream Faces where FaceNet is Top-2)
         tier2b_strong_sf_arc = (
             sf_arc_agree
-            and (sf_sim >= 0.46) and ((len(sf_ranked) == 1) or (sf_margin >= 0.13))
-            and (arc_sim >= 0.35) and ((len(arc_ranked) == 1) or (arc_margin >= 0.09))
-            and ((not use_fn) or (fn_rank_of_winner <= 2 and fn_sim_of_winner >= 0.55))
+            and (sf_sim >= 0.52) and ((len(sf_ranked) == 1) or (sf_margin >= 0.16))
+            and (arc_sim >= 0.40) and ((len(arc_ranked) == 1) or (arc_margin >= 0.10))
+            and ((not use_fn) or (fn_rank_of_winner <= 2 and fn_sim_of_winner >= 0.60))
         )
-        # Tier-3 (Low-Res / Distant CCTV Rescue): requires strong SFace + FaceNet agreement AND ArcFace floor >= 0.28
+        # Tier-3 (Low-Res / Distant CCTV Rescue): raised above 0.4724 / 0.3101 / 0.7353 look-alike FP
         tier3_lowres_rescue = (
             use_fn
-            and (arc_sim >= 0.28)
-            and (
-                (
-                    (sf_best_id == fn_best_id)
-                    and (sf_sim >= 0.48) and ((len(sf_ranked) == 1) or (sf_margin >= 0.15))
-                    and (fn_sim >= 0.62) and ((len(fn_ranked) == 1) or (fn_margin >= 0.10))
-                )
-                or (
-                    (sf_sim >= 0.52) and ((len(sf_ranked) == 1) or (sf_margin >= 0.17))
-                    and (fn_rank_of_winner <= 2) and (fn_sim_of_winner >= 0.64)
-                )
-            )
+            and (arc_sim >= 0.36)
+            and (sf_best_id == fn_best_id)
+            and (sf_sim >= 0.54) and ((len(sf_ranked) == 1) or (sf_margin >= 0.18))
+            and (fn_sim >= 0.68) and ((len(fn_ranked) == 1) or (fn_margin >= 0.12))
         )
         passed = tier1_triple or tier2_unanimous or tier2b_strong_sf_arc or tier3_lowres_rescue
         tier3_lowres_used = (not tier1_triple and not tier2_unanimous and not tier2b_strong_sf_arc and tier3_lowres_rescue)
@@ -1115,7 +1111,11 @@ def _analyze_full_frame(
                 if s > best_cf_sim:
                     best_cf_sim = s
                     best_cf = cf
-            if best_cf is not None and best_cf_sim >= 0.46:
+            cache_face_ok = (
+                float(yunet_conf_val) >= 0.68
+                and not ("frontal_sym" in face_info and float(face_info.get("frontal_sym", 1.0)) < 0.22)
+            )
+            if best_cf is not None and best_cf_sim >= 0.54 and cache_face_ok:
                 c_entry = dict(best_cf["entry"])
                 c_entry["box_norm"] = box_norm_dict
                 c_entry["yunet_conf"] = round(float(yunet_conf_val), 3)

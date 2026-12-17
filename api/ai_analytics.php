@@ -2565,5 +2565,68 @@ if ($action === 'enrich_face_from_history') {
     exit;
 }
 
+// 13. DELETE A SINGLE MISMATCHED LOG ENTRY FROM A VISITOR DOSSIER & RECALC COUNTS
+if ($action === 'delete_visitor_log') {
+    $visitorId = trim($_POST['visitor_id'] ?? '');
+    $logId = trim($_POST['log_id'] ?? '');
+    $timestamp = trim($_POST['timestamp'] ?? '');
+    $cameraTitle = trim($_POST['camera_title'] ?? '');
+
+    if ($logId === '' && $timestamp === '') {
+        echo json_encode(['success' => false, 'message' => 'log_id atau timestamp wajib diisi.']);
+        exit;
+    }
+
+    $freshDb = get_db_data();
+    $logs = is_array($freshDb['ai_logs'] ?? null) ? $freshDb['ai_logs'] : [];
+    $removed = false;
+    $newLogs = [];
+    foreach ($logs as $l) {
+        if (!$removed) {
+            $idMatch = ($logId !== '' && (string)($l['id'] ?? '') === $logId);
+            $tsVal = trim((string)($l['timestamp'] ?? trim(($l['date'] ?? '') . ' ' . ($l['time'] ?? ''))));
+            $tsMatch = ($timestamp !== '' && $tsVal === $timestamp && ($cameraTitle === '' || trim((string)($l['camera_title'] ?? '')) === $cameraTitle));
+            if ($idMatch || $tsMatch) {
+                $removed = true;
+                continue;
+            }
+        }
+        $newLogs[] = $l;
+    }
+
+    if (!$removed) {
+        echo json_encode(['success' => false, 'message' => 'Baris log tidak ditemukan.']);
+        exit;
+    }
+
+    $freshDb['ai_logs'] = $newLogs;
+    if ($visitorId !== '' && is_array($freshDb['visitor_profiles'] ?? null)) {
+        foreach ($freshDb['visitor_profiles'] as &$vp) {
+            if (($vp['id'] ?? '') !== $visitorId && strcasecmp((string)($vp['name'] ?? ''), $visitorId) !== 0) continue;
+            $daily = [];
+            $tsList = [];
+            foreach ($newLogs as $l) {
+                if (($l['visitor_id'] ?? '') === $vp['id'] || strcasecmp(trim((string)($l['label'] ?? '')), trim((string)($vp['name'] ?? ''))) === 0) {
+                    $d = $l['date'] ?? substr((string)($l['timestamp'] ?? ''), 0, 10);
+                    if ($d !== '') $daily[$d] = intval($daily[$d] ?? 0) + 1;
+                    if (!empty($l['timestamp'])) $tsList[] = (string)$l['timestamp'];
+                }
+            }
+            $vp['daily_visits'] = $daily;
+            $vp['total_visits'] = array_sum($daily);
+            if (!empty($tsList)) {
+                sort($tsList);
+                $vp['first_seen'] = $tsList[0];
+                $vp['last_seen'] = $tsList[count($tsList) - 1];
+            }
+            break;
+        }
+        unset($vp);
+    }
+    save_db_data($freshDb);
+    echo json_encode(['success' => true, 'message' => 'Log salah berhasil dihapus & jumlah kunjungan diperbarui.']);
+    exit;
+}
+
 echo json_encode(['success' => false, 'message' => 'Action tidak dikenali.']);
 exit;

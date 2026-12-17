@@ -14093,6 +14093,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               `;
             }
             const tStr = l.timestamp || `${l.date || ''} ${l.time || ''}`;
+            const safeLogId = escapeHtml(String(l.id || ''));
+            const safeTs = escapeHtml(String(tStr));
+            const safeCam = escapeHtml(String(l.camera_title || ''));
             return `
               <div style="display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0; border-bottom: 1px solid rgba(255, 255, 255, 0.05);">
                 ${snapThumb}
@@ -14104,6 +14107,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                     <i class="fas fa-clock text-info mr-1"></i> ${escapeHtml(tStr)} • <i class="fas fa-video text-info mr-1"></i> ${escapeHtml(l.camera_title || 'Kamera')}
                   </div>
                 </div>
+                <button type="button" class="btn btn-outline btn-sm" data-log-id="${safeLogId}" data-ts="${safeTs}" data-cam="${safeCam}" onclick="deleteVisitorLogEntry(this)" title="Hapus baris log salah ini" style="padding: 0.2rem 0.45rem; min-block-size: 26px; color: #f87171; border-color: rgba(248,113,113,0.3); flex-shrink: 0;">
+                  <i class="fas fa-trash-alt" style="font-size: 0.7rem;"></i>
+                </button>
               </div>
             `;
           }).join('');
@@ -14189,6 +14195,37 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }
     }
     window.trainAIFromDossier = trainAIFromDossier;
+
+    async function deleteVisitorLogEntry(btn) {
+      if (!btn || !currentDossierProfile) return;
+      const ts = btn.getAttribute('data-ts') || '';
+      const logId = btn.getAttribute('data-log-id') || '';
+      const cam = btn.getAttribute('data-cam') || '';
+      if (!confirm(`Hapus log deteksi ${ts} dari rekam jejak ${currentDossierProfile.name}?`)) return;
+      btn.disabled = true;
+      try {
+        const fd = new FormData();
+        fd.append('action', 'delete_visitor_log');
+        fd.append('visitor_id', String(currentDossierProfile.id || ''));
+        fd.append('log_id', logId);
+        fd.append('timestamp', ts);
+        fd.append('camera_title', cam);
+        const res = await fetch('api.php', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (data && data.success) {
+          if (typeof showToast === 'function') showToast(data.message, 'success');
+          await openVisitorDossier(currentDossierProfile.id);
+          if (typeof loadVisitorAnalytics === 'function') loadVisitorAnalytics(true);
+        } else {
+          alert((data && data.message) ? data.message : 'Gagal menghapus log.');
+          btn.disabled = false;
+        }
+      } catch (e) {
+        alert('Gagal menghubungi server saat menghapus log.');
+        btn.disabled = false;
+      }
+    }
+    window.deleteVisitorLogEntry = deleteVisitorLogEntry;
 
     function pickRenameKnownFace(name, category) {
       const nameEl = document.getElementById('rename-visitor-name');
