@@ -2624,6 +2624,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               <button id="btn-toggle-facebox" class="ai-btn-pill active" onclick="toggleFaceBoxOnlyMode()" title="Tampilkan kotak fokus di wajah saja (ON) atau seluruh badan (OFF). Pencocokan AI &amp; Garis Hitung tetap akurat." aria-pressed="true">
                 <i class="fas fa-expand" id="facebox-only-icon"></i> <span id="facebox-only-label">Fokus Wajah: ON</span>
               </button>
+              <button id="btn-toggle-sharpen" class="ai-btn-pill active" onclick="toggleVideoSharpen()" title="Pertajam tampilan live CCTV (GPU Unsharp Filter, tanpa membebani CPU)" aria-pressed="true">
+                <i class="fas fa-eye" id="video-sharpen-icon"></i> <span id="video-sharpen-label">Pertajam: ON</span>
+              </button>
               <button id="btn-toggle-clothing-color" class="ai-btn-pill" onclick="toggleClothingColorDetection()" title="Aktifkan / Matikan Deteksi Warna Baju" aria-pressed="false">
                 <i class="fas fa-tshirt" id="clothing-color-icon"></i> <span id="clothing-color-label">Warna Baju: OFF</span>
               </button>
@@ -2771,6 +2774,13 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               <span id="ai-hud-model-mode">COCO-SSD HUMAN &bull; 30 FPS</span>
             </div>
 
+            <svg width="0" height="0" style="position:absolute;pointer-events:none;" aria-hidden="true">
+              <defs>
+                <filter id="loewix-ai-sharpen">
+                  <feConvolveMatrix order="3" preserveAlpha="true" kernelMatrix="0 -0.22 0 -0.22 1.88 -0.22 0 -0.22 0"/>
+                </filter>
+              </defs>
+            </svg>
             <video id="ai-video-player" playsinline muted autoplay crossorigin="anonymous"></video>
             <canvas id="ai-canvas-overlay"></canvas>
 
@@ -5648,26 +5658,58 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
     window.toggleFaceBoxOnlyMode = toggleFaceBoxOnlyMode;
 
-    function updateEntityFaceRelBox(ent, fx, fy, fw, fh, nowTs) {
+    const VIDEO_SHARPEN_STORAGE_KEY = 'loewix_video_sharpen';
+    let isVideoSharpenEnabled = true;
+    try {
+      const savedSh = localStorage.getItem(VIDEO_SHARPEN_STORAGE_KEY);
+      if (savedSh === '0') isVideoSharpenEnabled = false;
+    } catch (e) {}
+
+    function updateVideoSharpenUI() {
+      const btn = document.getElementById('btn-toggle-sharpen');
+      const lbl = document.getElementById('video-sharpen-label');
+      const vid = document.getElementById('ai-video-player');
+      if (btn) {
+        btn.classList.toggle('active', isVideoSharpenEnabled);
+        btn.setAttribute('aria-pressed', isVideoSharpenEnabled ? 'true' : 'false');
+      }
+      if (lbl) lbl.textContent = isVideoSharpenEnabled ? 'Pertajam: ON' : 'Pertajam: OFF';
+      if (vid) vid.style.filter = isVideoSharpenEnabled ? 'url(#loewix-ai-sharpen) contrast(1.03)' : '';
+    }
+
+    function toggleVideoSharpen() {
+      isVideoSharpenEnabled = !isVideoSharpenEnabled;
+      try { localStorage.setItem(VIDEO_SHARPEN_STORAGE_KEY, isVideoSharpenEnabled ? '1' : '0'); } catch (e) {}
+      updateVideoSharpenUI();
+      showAIHUDBanner(isVideoSharpenEnabled ? 'Pertajam Video AI: AKTIF' : 'Pertajam Video AI: NONAKTIF', 'employee', 100);
+    }
+    window.toggleVideoSharpen = toggleVideoSharpen;
+
+    // Anchor exact face size (px, NEVER scaled by fluctuating body width!) and offset relative to body box
+    // AT THE EXACT CAPTURE MOMENT (snapBodyRect) so walking/opening arms never drifts or bloats the face box!
+    function updateEntityFaceRelBox(ent, fx, fy, fw, fh, nowTs, snapBodyRect) {
       if (!ent || !ent.w || !ent.h || fw < 8 || fh < 8) return;
-      const bw = Math.max(1, ent.targetW !== undefined ? ent.targetW : ent.w);
-      const bh = Math.max(1, ent.targetH !== undefined ? ent.targetH : ent.h);
-      const bx = ent.targetX !== undefined ? ent.targetX : ent.x;
-      const by = ent.targetY !== undefined ? ent.targetY : ent.y;
-      const rx = (fx - bx) / bw;
-      const ry = (fy - by) / bh;
-      const rw = fw / bw;
-      const rh = fh / bh;
-      // Sanity guard: keep relative face box anchored near the tracked person's upper/mid region
-      if (rx < -0.35 || rx > 1.15 || ry < -0.35 || ry > 0.85 || rw <= 0.04 || rh <= 0.04) return;
-      if (ent._faceRelBox && (nowTs - (ent._faceBoxAt || 0)) < 2500) {
-        const a = 0.58;
-        ent._faceRelBox.rx = ent._faceRelBox.rx * (1 - a) + rx * a;
-        ent._faceRelBox.ry = ent._faceRelBox.ry * (1 - a) + ry * a;
-        ent._faceRelBox.rw = ent._faceRelBox.rw * (1 - a) + rw * a;
-        ent._faceRelBox.rh = ent._faceRelBox.rh * (1 - a) + rh * a;
+      const refX = (snapBodyRect && snapBodyRect.x !== undefined) ? snapBodyRect.x : (ent.targetX !== undefined ? ent.targetX : ent.x);
+      const refY = (snapBodyRect && snapBodyRect.y !== undefined) ? snapBodyRect.y : (ent.targetY !== undefined ? ent.targetY : ent.y);
+      const refW = Math.max(1, (snapBodyRect && snapBodyRect.w) ? snapBodyRect.w : (ent.targetW !== undefined ? ent.targetW : ent.w));
+      const refH = Math.max(1, (snapBodyRect && snapBodyRect.h) ? snapBodyRect.h : (ent.targetH !== undefined ? ent.targetH : ent.h));
+      const faceCx = fx + fw * 0.5;
+      const faceCy = fy + fh * 0.5;
+      const dxFromCenter = faceCx - (refX + refW * 0.5);
+      const dyFromTop = faceCy - refY;
+      // Sanity guard: keep face box inside/near the tracked person's upper body
+      if (Math.abs(dxFromCenter) > refW * 0.65 || dyFromTop < -fh * 0.6 || dyFromTop > refH * 0.72) return;
+      // Normalize portrait proportion so a flat/tall detection never stretches down onto the chest
+      const cleanW = Math.max(20, Math.min(130, fw));
+      const cleanH = Math.max(cleanW * 0.96, Math.min(cleanW * 1.38, fh));
+      if (ent._faceRelBox && (nowTs - (ent._faceBoxAt || 0)) < 2200) {
+        const a = 0.68;
+        ent._faceRelBox.dxC = ent._faceRelBox.dxC * (1 - a) + dxFromCenter * a;
+        ent._faceRelBox.dyT = ent._faceRelBox.dyT * (1 - a) + dyFromTop * a;
+        ent._faceRelBox.fw = ent._faceRelBox.fw * (1 - a) + cleanW * a;
+        ent._faceRelBox.fh = ent._faceRelBox.fh * (1 - a) + cleanH * a;
       } else {
-        ent._faceRelBox = { rx, ry, rw, rh };
+        ent._faceRelBox = { dxC: dxFromCenter, dyT: dyFromTop, fw: cleanW, fh: cleanH };
       }
       ent._faceBoxAt = nowTs;
     }
@@ -5675,35 +5717,89 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     function getEntityDisplayBox(ent, nowTs) {
       if (!ent) return { x: 0, y: 0, w: 0, h: 0 };
       if (!isFaceBoxOnlyMode) {
-        return { x: ent.x, y: ent.y, w: ent.w, h: ent.h };
-      }
-      const ts = nowTs || Date.now();
-      if (ent._faceRelBox && (ts - (ent._faceBoxAt || 0)) <= 3500) {
-        const rawW = ent._faceRelBox.rw * ent.w;
-        const rawH = ent._faceRelBox.rh * ent.h;
-        const rawX = ent.x + ent._faceRelBox.rx * ent.w;
-        const rawY = ent.y + ent._faceRelBox.ry * ent.h;
-        const padX = Math.max(5, rawW * 0.18);
-        const padTop = Math.max(6, rawH * 0.24);
-        const padBot = Math.max(5, rawH * 0.16);
-        const dw = Math.max(36, rawW + padX * 2);
-        const dh = Math.max(40, rawH + padTop + padBot);
-        const dx = rawX - (dw - rawW) * 0.5;
-        const dy = rawY - padTop;
-        return { x: dx, y: dy, w: dw, h: dh, isExactFace: true };
-      }
-      // Fallback compact head-zone box before YuNet detects a face (e.g. walking away / entering)
-      const aspect = ent.h / Math.max(1, ent.w);
-      if (aspect <= 1.25 && ent.w <= 150) {
         return { x: ent.x, y: ent.y, w: ent.w, h: ent.h, isExactFace: false };
       }
-      const headFrac = aspect > 1.75 ? 0.22 : 0.30;
-      const side = Math.max(38, Math.min(ent.w * 0.48, ent.h * headFrac));
+      const ts = nowTs || Date.now();
+      if (ent._faceRelBox && ent._faceRelBox.fw > 0 && (ts - (ent._faceBoxAt || 0)) <= 2400) {
+        const padX = Math.max(4, ent._faceRelBox.fw * 0.14);
+        const padTop = Math.max(5, ent._faceRelBox.fh * 0.20);
+        const padBot = Math.max(4, ent._faceRelBox.fh * 0.12);
+        const dw = Math.max(32, Math.min(136, ent._faceRelBox.fw + padX * 2));
+        const dh = Math.max(36, Math.min(165, ent._faceRelBox.fh + padTop + padBot));
+        const bodyCx = ent.x + ent.w * 0.5;
+        const dxC = Math.max(-ent.w * 0.45, Math.min(ent.w * 0.45, ent._faceRelBox.dxC));
+        const faceCx = bodyCx + dxC;
+        const faceCy = ent.y + ent._faceRelBox.dyT;
+        return { x: faceCx - dw * 0.5, y: faceCy - ent._faceRelBox.fh * 0.5 - padTop, w: dw, h: dh, isExactFace: true };
+      }
+      // Compact fallback head-zone box before YuNet/TinyFace locks onto the actual face
+      const aspect = ent.h / Math.max(1, ent.w);
+      if (aspect <= 1.25 && ent.w <= 130) {
+        return { x: ent.x, y: ent.y, w: ent.w, h: ent.h, isExactFace: false };
+      }
+      const headFrac = aspect > 1.75 ? 0.185 : 0.26;
+      const side = Math.max(32, Math.min(62, Math.min(ent.w * 0.36, ent.h * headFrac)));
       const dw = side;
       const dh = side * 1.16;
       const dx = ent.x + (ent.w - dw) * 0.5;
-      const dy = ent.y + Math.max(0, ent.h * 0.02);
+      const dy = ent.y + Math.max(0, ent.h * 0.015);
       return { x: dx, y: dy, w: dw, h: dh, isExactFace: false };
+    }
+
+    // Ultra-fast (~5ms) browser-only live face-box tracker (TinyFaceDetector) to hug moving faces
+    // tightly between server YuNet scans — NEVER alters identity or logs!
+    let _lastLocalFaceTrackTime = 0;
+    let _isLocalFaceTracking = false;
+    let _localFaceTrackCanvas = null;
+    async function runFastLocalFaceBoxTrack(video, canvas) {
+      if (!isFaceBoxOnlyMode || _isLocalFaceTracking || !activeHumanEntities || activeHumanEntities.length === 0) return;
+      if (typeof faceapi === 'undefined' || !faceapi.nets || !faceapi.nets.tinyFaceDetector || !faceapi.nets.tinyFaceDetector.isLoaded) return;
+      const now = Date.now();
+      if (now - _lastLocalFaceTrackTime < 140) return;
+      const vw = video.videoWidth, vh = video.videoHeight;
+      if (!vw || !vh || !canvas.width || !canvas.height) return;
+      _lastLocalFaceTrackTime = now;
+      _isLocalFaceTracking = true;
+      try {
+        const sx = vw / canvas.width;
+        const sy = vh / canvas.height;
+        if (!_localFaceTrackCanvas) _localFaceTrackCanvas = document.createElement('canvas');
+        const tCtx = _localFaceTrackCanvas.getContext('2d', { willReadFrequently: true });
+        const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 128, scoreThreshold: 0.42 });
+        for (const ent of activeHumanEntities.slice(0, 4)) {
+          const lx = ent.targetX !== undefined ? ent.targetX : ent.x;
+          const ly = ent.targetY !== undefined ? ent.targetY : ent.y;
+          const lw = ent.targetW !== undefined ? ent.targetW : ent.w;
+          const lh = ent.targetH !== undefined ? ent.targetH : ent.h;
+          const asp = lh / Math.max(1, lw);
+          const hf = asp > 1.75 ? 0.30 : 0.48;
+          const px = lw * 0.10;
+          const hx = Math.max(0, Math.round((lx - px) * sx));
+          const hy = Math.max(0, Math.round((ly - lh * 0.04) * sy));
+          const hw = Math.max(32, Math.min(vw - hx, Math.round((lw + px * 2) * sx)));
+          const hh = Math.max(32, Math.min(vh - hy, Math.round(lh * hf * sy)));
+          const sc = Math.min(1.0, 160 / Math.max(hw, hh));
+          const ow = Math.max(32, Math.round(hw * sc));
+          const oh = Math.max(32, Math.round(hh * sc));
+          if (_localFaceTrackCanvas.width !== ow || _localFaceTrackCanvas.height !== oh) {
+            _localFaceTrackCanvas.width = ow;
+            _localFaceTrackCanvas.height = oh;
+          }
+          tCtx.drawImage(video, hx, hy, hw, hh, 0, 0, ow, oh);
+          const det = await faceapi.detectSingleFace(_localFaceTrackCanvas, opts);
+          if (det && det.box && det.box.width >= 10) {
+            const b = det.box;
+            const fx = (hx + b.x / sc) / sx;
+            const fy = (hy + b.y / sc) / sy;
+            const fw = (b.width / sc) / sx;
+            const fh = (b.height / sc) / sy;
+            updateEntityFaceRelBox(ent, fx, fy, fw, fh, Date.now(), { x: lx, y: ly, w: lw, h: lh });
+          }
+        }
+      } catch (e) {
+      } finally {
+        _isLocalFaceTracking = false;
+      }
     }
 
     function toggleAIFullscreen() {
@@ -6964,10 +7060,25 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       traceCorners();
       ctx.stroke();
 
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = isHovered ? 2.4 : 2.0;
+      const isSoftFallback = Boolean(typeof isFaceBoxOnlyMode !== 'undefined' && isFaceBoxOnlyMode && ent && ent._displayExactFace === false && !isVerified && !hasAutoVisitor);
+      ctx.strokeStyle = isSoftFallback ? hexToRgba(accent, isHovered ? 0.85 : 0.48) : accent;
+      ctx.lineWidth = isHovered ? 2.4 : (isSoftFallback ? 1.5 : 2.1);
       traceCorners();
       ctx.stroke();
+
+      // Subtle DSLR/HoloSens midpoint autofocus lock ticks when tightly locked onto a real face
+      if (ent && ent._displayExactFace && bw >= 34 && bh >= 34) {
+        const tick = 3;
+        const mx = bx + bw * 0.5, my = by + bh * 0.5;
+        ctx.strokeStyle = hexToRgba(accent, 0.85);
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(mx, by); ctx.lineTo(mx, by + tick);
+        ctx.moveTo(mx, by + bh); ctx.lineTo(mx, by + bh - tick);
+        ctx.moveTo(bx, my); ctx.lineTo(bx + tick, my);
+        ctx.moveTo(bx + bw, my); ctx.lineTo(bx + bw - tick, my);
+        ctx.stroke();
+      }
 
       // 3. Minimalist Floor Baseline Contact Tick (replaces sci-fi UFO ellipse)
       const footX = Math.round(bx + bw * 0.5);
@@ -9018,7 +9129,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             }
             if (isBlocked) continue;
           }
-          if (!confirmedByYoloPerson && typeof _yoloRejectedSpots !== 'undefined' && _yoloRejectedSpots.length > 0 && motionDelta < 1.35 && cp.score < 0.78) {
+          if (!confirmedByYoloPerson && typeof _yoloRejectedSpots !== 'undefined' && _yoloRejectedSpots.length > 0 && motionDelta < 1.35 && cp.score < 0.92) {
             const normCx = cx / Math.max(1, sourceW);
             const normCy = cy / Math.max(1, sourceH);
             const inDeadSpot = _yoloRejectedSpots.some(s =>
@@ -10077,10 +10188,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           );
           if (isInDisplayZone && (!ent.vx || Math.hypot(ent.vx, ent.vy) < 0.5)) continue;
 
-          // Instant 140ms polling for unidentified humans, 450ms for Re-ID guesses, 1.4s for locked VIS-xxx, 3.5s for locked staff
+          const moveSpeed = Math.hypot(ent.vx || 0, ent.vy || 0);
+          const faceBoxStale = isFaceBoxOnlyMode && (!ent._faceRelBox || (now - (ent._faceBoxAt || 0)) > 1100);
+          // Instant 140ms polling for unidentified humans; faster lock while moving/stale face box so reticle hugs walkers!
           const retryInterval = (ent.isIdentified && !ent._reidRecovered)
-            ? 3500
-            : (ent._reidRecovered ? 450 : (ent.autoVisitorId ? 1400 : 140));
+            ? ((moveSpeed > 2.2 || faceBoxStale) ? 950 : 3200)
+            : (ent._reidRecovered ? 420 : (ent.autoVisitorId ? ((moveSpeed > 2.2 || faceBoxStale) ? 450 : 1200) : 140));
           if (ent._lastArcFaceTry && (now - ent._lastArcFaceTry) < retryInterval) continue;
 
           // Zero-lag head crop using live detector target coordinates (never lags behind fast walkers!)
@@ -10088,7 +10201,6 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           const liveY = ent.targetY !== undefined ? ent.targetY : ent.y;
           const liveW = ent.targetW !== undefined ? ent.targetW : ent.w;
           const liveH = ent.targetH !== undefined ? ent.targetH : ent.h;
-          const moveSpeed = Math.hypot(ent.vx || 0, ent.vy || 0);
           const boxAspect = liveH / Math.max(1, liveW);
           const headHeightFrac = boxAspect > 1.75 ? 0.30 : 0.46;
           const padX = liveW * (moveSpeed > 10 ? 0.18 : (boxAspect > 1.75 ? 0.10 : 0.14));
@@ -10097,10 +10209,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           const headW = Math.max(32, Math.min(vw - headX, Math.round((liveW + padX * 2) * scaleX)));
           const headH = Math.max(32, Math.min(vh - headY, Math.round(liveH * headHeightFrac * scaleY)));
 
-          // Aspect-ratio-preserving compact head crop (max 300px, JPEG 0.85 -> 55% smaller upload, 2x faster decode!)
+          // Aspect-ratio-preserving crisp head crop (max 360px, JPEG 0.90 for sharp landmark alignment on soft CCTV)
           const targetScale = Math.min(
-            Math.max(220 / Math.min(headW, headH), 1.0),
-            300 / Math.max(headW, headH)
+            Math.max(240 / Math.min(headW, headH), 1.0),
+            360 / Math.max(headW, headH)
           );
           const outW = Math.max(32, Math.round(headW * targetScale));
           const outH = Math.max(32, Math.round(headH * targetScale));
@@ -10109,7 +10221,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           cropCanvas.width = outW;
           cropCanvas.height = outH;
           cropCanvas.getContext('2d').drawImage(video, headX, headY, headW, headH, 0, 0, outW, outH);
-          const cropB64 = cropCanvas.toDataURL('image/jpeg', 0.85);
+          const cropB64 = cropCanvas.toDataURL('image/jpeg', 0.90);
 
           const cropCanvasRect = {
             x: headX / Math.max(0.0001, scaleX),
@@ -10117,7 +10229,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             w: headW / Math.max(0.0001, scaleX),
             h: headH / Math.max(0.0001, scaleY)
           };
-          scanTargets.push({ ent, cropB64, cropCanvasRect });
+          const snapBodyRect = { x: liveX, y: liveY, w: liveW, h: liveH };
+          scanTargets.push({ ent, cropB64, cropCanvasRect, snapBodyRect });
         }
 
         if (scanTargets.length === 0) {
@@ -10163,7 +10276,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const resList = Array.isArray(batchJson && batchJson.results) ? batchJson.results : [];
 
         for (let bIdx = 0; bIdx < batch.length; bIdx++) {
-          const { ent, cropB64, cropCanvasRect } = batch[bIdx];
+          const { ent, cropB64, cropCanvasRect, snapBodyRect } = batch[bIdx];
           const afData = resList.find(r => String(r.id) === String(bIdx)) || resList[bIdx];
           if (!afData) continue;
 
@@ -10175,7 +10288,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               cropCanvasRect.y + fb.y * cropCanvasRect.h,
               fb.w * cropCanvasRect.w,
               fb.h * cropCanvasRect.h,
-              now
+              Date.now(),
+              snapBodyRect
             );
           }
 
@@ -10402,6 +10516,15 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const fCtx = _fullFrameScanCanvas.getContext('2d');
         fCtx.drawImage(video, 0, 0, sw, sh);
         const frameB64 = _fullFrameScanCanvas.toDataURL('image/jpeg', 0.90);
+        const ffSnapBodies = new Map();
+        for (const e of activeHumanEntities) {
+          ffSnapBodies.set(e.id, {
+            x: e.targetX !== undefined ? e.targetX : e.x,
+            y: e.targetY !== undefined ? e.targetY : e.y,
+            w: e.targetW !== undefined ? e.targetW : e.w,
+            h: e.targetH !== undefined ? e.targetH : e.h
+          });
+        }
 
         const res = await fetch('../api/deepface_proxy.php?endpoint=/api/v1/faces/recognize-frame', {
           method: 'POST',
@@ -10587,7 +10710,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             // 2. STATIC GHOST PURGE: Even for inanimate objects not in COCO prop list (empty chairs, racks, boxes),
             //    once server YOLOv8n confirms absence 2 consecutive times (~1.9s) on a static unidentified box (<0.75),
             //    purge the ghost box AND lock the static dead-spot so COCO-SSD cannot respawn it!
-            if (misses >= 2 && !isProtectedIdentity && (e.rawScore || 0) < 0.75 && speedPx < 5) {
+            const ghostScore = (e.rawScore || 0);
+            if (!isProtectedIdentity && speedPx < 6 && ((misses >= 2 && ghostScore < 0.75) || (misses >= 3 && ghostScore < 0.92))) {
               const nx = (e.x + e.w * 0.5) / Math.max(1, canvas.width);
               const ny = (e.y + e.h * 0.5) / Math.max(1, canvas.height);
               _yoloRejectedSpots.push({ camId: activeCamIdProp, nx, ny, time: now });
@@ -10614,7 +10738,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             const inX = (faceCx >= e.x - fw * 0.35) && (faceCx <= e.x + e.w + fw * 0.35);
             const inY = (faceCy >= e.y - fh * 0.35) && (faceCy <= e.y + e.h * 0.60);
             if (inX && inY) {
-              updateEntityFaceRelBox(e, fx, fy, fw, fh, now);
+              updateEntityFaceRelBox(e, fx, fy, fw, fh, Date.now(), ffSnapBodies.get(e.id));
               break;
             }
           }
@@ -11741,7 +11865,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             // Process Tripwire Line Crossing for active tracked humans
             processTripwireCrossings(canvas.width, canvas.height);
 
-            // Run periodic biometric face recognition on detected humans + direct full-frame YuNet scan
+            // Run periodic biometric face recognition + fast 140ms local face-box autofocus tracker + full-frame YuNet scan
+            runFastLocalFaceBoxTrack(video, canvas);
             runCCTVBiometricFaceScan(video, canvas);
             runCCTVFullFrameFaceScan(video, canvas);
 
@@ -11756,6 +11881,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             const renderNowTs = Date.now();
             for (const ent of activeHumanEntities) {
               const dBox = getEntityDisplayBox(ent, renderNowTs);
+              ent._displayExactFace = Boolean(dBox.isExactFace);
               drawSurveillancePedestrianReticle(ctx, dBox.x, dBox.y, dBox.w, dBox.h, ent);
             }
 
@@ -13471,6 +13597,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         startHeaderSystemClock();
         updateClothingColorUI();
         updateFaceBoxOnlyUI();
+        updateVideoSharpenUI();
         loadCameras();
         if (typeof loadCountingLineConfig === 'function') {
           loadCountingLineConfig();

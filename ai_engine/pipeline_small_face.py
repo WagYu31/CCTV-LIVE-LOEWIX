@@ -452,39 +452,89 @@ class SmallFaceRecognitionPipeline:
             pass
         return None
 
+    @staticmethod
+    def _adaptive_focus_enhance(bgr: np.ndarray, sharp: Optional[float] = None, mean_l: Optional[float] = None, std_l: Optional[float] = None) -> np.ndarray:
+        """
+        Adaptive software focus enhancement for soft/out-of-focus or backlit CCTV crops.
+        - Applies mild LAB-CLAHE ONLY when dark/backlit/low-contrast (mean < 95 or std < 38).
+        - Applies Laplacian-guided Unsharp Mask ONLY when genuinely soft (sharp < 120).
+        - Already-sharp, well-lit crops are returned untouched (zero over-sharpening!).
+        """
+        if sharp is None or mean_l is None or std_l is None:
+            gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY) if bgr.ndim == 3 else bgr
+            if sharp is None:
+                sharp = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+            if mean_l is None:
+                mean_l = float(gray.mean())
+            if std_l is None:
+                std_l = float(gray.std())
+        out = bgr
+        if out.ndim == 3 and (mean_l < 95.0 or std_l < 38.0):
+            lab = cv2.cvtColor(out, cv2.COLOR_BGR2LAB)
+            l_ch, a_ch, b_ch = cv2.split(lab)
+            cl = cv2.createCLAHE(clipLimit=1.8, tileGridSize=(4, 4)).apply(l_ch)
+            out = cv2.cvtColor(cv2.merge((cl, a_ch, b_ch)), cv2.COLOR_LAB2BGR)
+        if sharp < 120.0:
+            strength = min(1.0, max(0.35, (120.0 - sharp) / 120.0))
+            blur = cv2.GaussianBlur(out, (0, 0), 1.4)
+            out = cv2.addWeighted(out, 1.0 + strength, blur, -strength, 0)
+        return out
+
     def detect_face_in_crop(self, crop: np.ndarray, strict: bool = False) -> Optional[Dict[str, Any]]:
         """
         Detect face inside the zoomed crop and return BOTH:
           - face_img (ArcFace canonical 5-point aligned 112x112)
           - facenet_img (eye-rotated bounding-box crop calibrated for FaceNet 128-D)
         When strict=True (live CCTV recognition), enforces frontal/3-quarter pose & quality gates.
+        Uses Lanczos4 upscaling + adaptive 2-pass focus enhancement only when a crop is soft/backlit.
         """
         h, w = crop.shape[:2]
         if h < 20 or w < 20:
             return None
 
-        # Upscale small crops so YuNet 5-point landmark alignment stays crisp on distant/sub-stream CCTV heads
+        # Upscale small crops with Lanczos4 so YuNet 5-point landmarks stay crisp on distant CCTV heads
         if min(h, w) < 200:
             up_scale = min(2.5, 220.0 / float(min(h, w)))
-            crop = cv2.resize(crop, (int(round(w * up_scale)), int(round(h * up_scale))), interpolation=cv2.INTER_CUBIC)
+            crop = cv2.resize(crop, (int(round(w * up_scale)), int(round(h * up_scale))), interpolation=cv2.INTER_LANCZOS4)
             h, w = crop.shape[:2]
 
         # Method A: OpenCV YuNet (3ms CNN with 5 facial landmarks)
         if self.yunet_detector is not None:
             try:
-                with self._infer_lock:
-                    self.yunet_detector.setInputSize((w, h))
-                    _, faces = self.yunet_detector.detect(crop)
-                if faces is not None and len(faces) > 0:
-                    # Pick highest-confidence face closest to the horizontal center of this person's head crop
-                    # (prevents stealing a neighbor's face when people stand close together in crowded CCTV!)
-                    crop_cx = w * 0.5
-                    def _face_rank_key(item):
-                        f_cx = float(item[0]) + float(item[2]) * 0.5
-                        center_weight = 1.0 / (1.0 + 1.8 * abs(f_cx - crop_cx) / max(1.0, float(w)))
-                        return float(item[14]) * max(1.0, float(item[2]) * float(item[3])) * center_weight
+                crop_cx = w * 0.5
+                def _face_rank_key(item):
+                    f_cx = float(item[0]) + float(item[2]) * 0.5
+                    center_weight = 1.0 / (1.0 + 1.8 * abs(f_cx - crop_cx) / max(1.0, float(w)))
+                    return float(item[14]) * max(1.0, float(item[2]) * float(item[3])) * center_weight
 
-                    best_f = max(faces, key=_face_rank_key)
+                def _run_yunet(img_bgr):
+                    with self._infer_lock:
+                        self.yunet_detector.setInputSize((w, h))
+                        _, dets = self.yunet_detector.detect(img_bgr)
+                    if dets is not None and len(dets) > 0:
+                        return max(dets, key=_face_rank_key)
+                    return None
+
+                best_f = _run_yunet(crop)
+                used_crop = crop
+
+                # Pass 2: if missed or low confidence (< 0.72), retry with adaptive CLAHE + Unsharp Mask
+                # ONLY when the image is actually soft/out-of-focus or backlit/dark (0ms cost on sharp faces!).
+                if best_f is None or float(best_f[14]) < 0.72:
+                    gray_c = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
+                    sh_val = float(cv2.Laplacian(gray_c, cv2.CV_64F).var())
+                    ml_val = float(gray_c.mean())
+                    st_val = float(gray_c.std())
+                    if sh_val < 120.0 or ml_val < 95.0 or st_val < 38.0:
+                        enh_crop = self._adaptive_focus_enhance(crop, sh_val, ml_val, st_val)
+                        enh_f = _run_yunet(enh_crop)
+                        if enh_f is not None and (best_f is None or float(enh_f[14]) > float(best_f[14]) + 0.03):
+                            best_f = enh_f
+                            # Keep enhanced crop for alignment when genuinely soft/dark (improves blurred recognition)
+                            used_crop = enh_crop if (sh_val < 45.0 or ml_val < 85.0) else crop
+
+                if best_f is not None:
+                    crop = used_crop
                     fx, fy, fw, fh = map(int, best_f[:4])
                     conf = float(best_f[14])
                     min_conf = 0.50 if strict else 0.35
