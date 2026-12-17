@@ -21,8 +21,10 @@ import sys
 import time
 import json
 import base64
+import hashlib
 import logging
 import asyncio
+import threading
 from io import BytesIO
 from pathlib import Path
 from datetime import datetime
@@ -408,7 +410,7 @@ def _rank_identities(vdb, query_emb):
     """Search FAISS index and aggregate best cosine similarity per unique identity_id."""
     if query_emb is None or vdb.size() == 0:
         return []
-    matches = vdb.search(query_emb, top_k=min(32, vdb.size()))
+    matches = vdb.search(query_emb, top_k=min(64, vdb.size()))
     per_identity_best = {}
     for m in matches:
         iid = int(m["identity_id"])
@@ -961,6 +963,8 @@ def _analyze_full_frame(
                 c_entry["_sf_vec"] = sf_norm_vec
                 c_entry["_cached_hit"] = True
                 c_entry["_verified_ts"] = float(best_cf.get("verified_ts", now_eval_ts))
+                if save_crops and roi_crop is not None and getattr(roi_crop, "size", 0) > 0:
+                    c_entry["_crop_img"] = roi_crop.copy()
                 av_c = c_entry.get("auto_visitor")
                 if isinstance(av_c, dict) and av_c.get("visitor_code"):
                     av_copy = dict(av_c)
@@ -979,6 +983,12 @@ def _analyze_full_frame(
                 matched_name, category, confidence, similarity,
                 distance, margin, fn_sim, arc_sim, sf_sim
             ) = _match_dual_consensus(face_info, target_vdb, target_fndb, target_sfdb)
+
+        if matched_name != "STRANGER" and loc_id == "default" and sf_sim >= 0.56 and margin >= 0.20:
+            try:
+                _auto_enrich_registered_face(matched_name, face_info, roi_crop)
+            except Exception as enrich_err:
+                logger.debug(f"Auto-enrich notice: {enrich_err}")
 
         auto_visitor_info = None
         if matched_name == "STRANGER" and auto_visitor:
@@ -1050,7 +1060,7 @@ def _analyze_full_frame(
                 roi_proc = cv2.resize(
                     head_roi,
                     (max(32, int(round(head_roi.shape[1] * scale))), max(32, int(round(head_roi.shape[0] * scale)))),
-                    interpolation=cv2.INTER_CUBIC if scale > 1.0 else cv2.INTER_AREA
+                    interpolation=cv2.INTER_LANCZOS4 if scale > 1.0 else cv2.INTER_AREA
                 )
             else:
                 roi_proc = head_roi
@@ -1058,14 +1068,27 @@ def _analyze_full_frame(
             face_info = pipeline.detect_face_in_crop(roi_proc, strict=True)
             if face_info is None:
                 continue
-            fbx, fby, fbw, fbh = face_info["box"]
-            inv_s = 1.0 / max(scale, 1e-5)
-            norm_box = {
-                "x": round(max(0.0, min(1.0, (hx1 + fbx * inv_s) / fw_img)), 4),
-                "y": round(max(0.0, min(1.0, (hy1 + fby * inv_s) / fh_img)), 4),
-                "w": round(max(0.01, min(1.0, (fbw * inv_s) / fw_img)), 4),
-                "h": round(max(0.01, min(1.0, (fbh * inv_s) / fh_img)), 4)
-            }
+            roi_w = float(hx2 - hx1)
+            roi_h = float(hy2 - hy1)
+            fbn = face_info.get("face_box_norm")
+            if isinstance(fbn, dict) and float(fbn.get("w", 0.0)) > 0.0 and float(fbn.get("h", 0.0)) > 0.0:
+                # detect_face_in_crop may upscale roi_proc a second time when min(h, w) < 200;
+                # use face_box_norm (normalized to that exact upscaled crop) to avoid right/down box drift!
+                norm_box = {
+                    "x": round(max(0.0, min(1.0, (hx1 + float(fbn["x"]) * roi_w) / fw_img)), 4),
+                    "y": round(max(0.0, min(1.0, (hy1 + float(fbn["y"]) * roi_h) / fh_img)), 4),
+                    "w": round(max(0.01, min(1.0, (float(fbn["w"]) * roi_w) / fw_img)), 4),
+                    "h": round(max(0.01, min(1.0, (float(fbn["h"]) * roi_h) / fh_img)), 4)
+                }
+            else:
+                fbx, fby, fbw, fbh = face_info["box"]
+                inv_s = 1.0 / max(scale, 1e-5)
+                norm_box = {
+                    "x": round(max(0.0, min(1.0, (hx1 + fbx * inv_s) / fw_img)), 4),
+                    "y": round(max(0.0, min(1.0, (hy1 + fby * inv_s) / fh_img)), 4),
+                    "w": round(max(0.01, min(1.0, (fbw * inv_s) / fw_img)), 4),
+                    "h": round(max(0.01, min(1.0, (fbh * inv_s) / fh_img)), 4)
+                }
             _evaluate_detected_face(face_info, norm_box, head_roi, face_info.get("confidence", 0.7))
 
         return {
@@ -1260,7 +1283,7 @@ def api_patrol_status(
     Pass skip_camera_id=<id> when Single-Cam Focus mode is already scanning that channel.
     """
     if wall:
-        multi_cam_patrol.mark_wall_active(12.0)
+        multi_cam_patrol.mark_wall_active(12.0, clear_skips=not bool(skip_camera_id))
     if skip_camera_id:
         multi_cam_patrol.mark_skip_camera(skip_camera_id, 12.0)
     return multi_cam_patrol.get_status(since_event_id=since_event_id)
@@ -1285,11 +1308,523 @@ async def get_detection_logs(
 
 
 
+FAISS_MANIFEST_PATH = PROJECT_ROOT / "data" / "faiss_sync_manifest.json"
+MANIFEST_SCHEMA_VERSION = 2
+MAX_AUTO_ENRICH_FILES = 8
+MAX_SYNC_CANDIDATES_PER_PERSON = 10
+_enrich_lock = threading.Lock()
+_auto_enrich_last_ts: Dict[str, float] = {}
+
+
+class EnrichFromSnapshotsRequest(BaseModel):
+    name: str
+    snapshots: List[str] = []
+    max_add: int = 6
+
+
+def _clean_face_dir_name(name: str) -> str:
+    return "".join(c for c in (name or "") if c.isalnum() or c in (" ", "-", "_")).strip()
+
+
+def _compute_face_sharpness(img: Optional[np.ndarray]) -> float:
+    if img is None or getattr(img, "size", 0) == 0:
+        return 0.0
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
+    return float(cv2.Laplacian(gray, cv2.CV_64F).var())
+
+
+def _save_face_training_crop(
+    img: np.ndarray,
+    out_path: Path,
+    face_box_norm: Optional[Dict[str, Any]] = None,
+    max_side: int = 360
+) -> bool:
+    if img is None or getattr(img, "size", 0) == 0:
+        return False
+    h, w = img.shape[:2]
+    crop = img
+    if isinstance(face_box_norm, dict) and w > 40 and h > 40:
+        fw = float(face_box_norm.get("w", 0.0)) * w
+        fh = float(face_box_norm.get("h", 0.0)) * h
+        fx = float(face_box_norm.get("x", 0.0)) * w
+        fy = float(face_box_norm.get("y", 0.0)) * h
+        if fw >= 18.0 and fh >= 18.0:
+            x1 = max(0, int(round(fx - fw * 0.65)))
+            y1 = max(0, int(round(fy - fh * 0.70)))
+            x2 = min(w, int(round(fx + fw + fw * 0.65)))
+            y2 = min(h, int(round(fy + fh + fh * 0.55)))
+            if (x2 - x1) >= 40 and (y2 - y1) >= 40:
+                crop = img[y1:y2, x1:x2]
+    ch, cw = crop.shape[:2]
+    if max(ch, cw) > max_side:
+        sc = float(max_side) / float(max(ch, cw))
+        crop = cv2.resize(crop, (max(32, int(round(cw * sc))), max(32, int(round(ch * sc)))), interpolation=cv2.INTER_AREA)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    return bool(cv2.imwrite(str(out_path), crop, [int(cv2.IMWRITE_JPEG_QUALITY), 90]))
+
+
+def _find_identity_by_name(name: str) -> Optional[Dict[str, Any]]:
+    target = (name or "").strip().lower()
+    if not target:
+        return None
+    for ident in get_all_identities():
+        if str(ident.get("full_name", "")).strip().lower() == target:
+            return ident
+    return None
+
+
+def _get_identity_sface_vectors(identity_id: int) -> List[np.ndarray]:
+    vecs: List[np.ndarray] = []
+    if len(sface_vector_db.vectors_mem) != len(sface_vector_db.id_map):
+        return vecs
+    for iid, vec in zip(sface_vector_db.id_map, sface_vector_db.vectors_mem):
+        if int(iid) == int(identity_id):
+            arr = np.asarray(vec, dtype=np.float32).reshape(-1)
+            nrm = float(np.linalg.norm(arr))
+            if nrm > 1e-8:
+                vecs.append(arr / nrm)
+    return vecs
+
+
+def _evaluate_sface_against_identity(sf_emb: Any, identity_id: int):
+    """Returns (is_top1, self_sim, second_sim, has_others)."""
+    ranked = _rank_identities(sface_vector_db, sf_emb)
+    if not ranked:
+        return False, 0.0, 0.0, False
+    is_top1 = int(ranked[0][0]) == int(identity_id)
+    self_sim = 0.0
+    second_sim = 0.0
+    has_others = False
+    for iid, stats in ranked:
+        if int(iid) == int(identity_id):
+            self_sim = float(stats["similarity"])
+        elif not has_others:
+            second_sim = float(stats["similarity"])
+            has_others = True
+    return is_top1, self_sim, second_sim, has_others
+
+
+def _append_face_embeddings_to_default_dbs(identity_id: int, face_info: Dict[str, Any], add_flip_if_side: bool = True) -> bool:
+    arc_img = face_info.get("face_img")
+    fn_img = face_info.get("facenet_img", arc_img)
+    sf_img = face_info.get("sface_img", arc_img)
+    if arc_img is None or getattr(arc_img, "size", 0) == 0:
+        return False
+
+    arc_emb = face_info.get("_arc_emb")
+    if arc_emb is None:
+        arc_emb = pipeline.extract_arcface_embedding(arc_img, detect_if_needed=False)
+    fn_emb = face_info.get("_fn_emb")
+    if fn_emb is None and fn_img is not None:
+        fn_emb = pipeline.extract_facenet_embedding(fn_img, detect_if_needed=False)
+    sf_emb = face_info.get("_sf_emb")
+    if sf_emb is None and sf_img is not None:
+        sf_emb = pipeline.extract_sface_embedding(sf_img)
+
+    if arc_emb is None or sf_emb is None:
+        return False
+
+    vector_db.add_face(identity_id, arc_emb)
+    sface_vector_db.add_face(identity_id, sf_emb)
+    if fn_emb is not None:
+        facenet_vector_db.add_face(identity_id, fn_emb)
+
+    if add_flip_if_side and float(face_info.get("frontal_sym", 1.0)) < 0.65:
+        try:
+            arc_flip = pipeline.extract_arcface_embedding(cv2.flip(arc_img, 1), detect_if_needed=False)
+            fn_flip = pipeline.extract_facenet_embedding(cv2.flip(fn_img, 1), detect_if_needed=False) if fn_img is not None else None
+            sf_flip = pipeline.extract_sface_embedding(cv2.flip(sf_img, 1)) if sf_img is not None else None
+            if arc_flip is not None:
+                vector_db.add_face(identity_id, arc_flip)
+            if fn_flip is not None:
+                facenet_vector_db.add_face(identity_id, fn_flip)
+            if sf_flip is not None:
+                sface_vector_db.add_face(identity_id, sf_flip)
+        except Exception:
+            pass
+    return True
+
+
+def _list_person_extra_files(person_dir: Path, primary_resolved: Optional[Path] = None) -> List[Path]:
+    """List person gallery files prioritizing manual uploads over auto-enriched CCTV snapshots."""
+    if not person_dir.is_dir():
+        return []
+    manual_files: List[Path] = []
+    auto_files: List[Path] = []
+    for p in person_dir.iterdir():
+        if not p.is_file() or p.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp"):
+            continue
+        if p.name.startswith("face_synced_"):
+            continue
+        if primary_resolved is not None:
+            try:
+                if p.resolve() == primary_resolved:
+                    continue
+            except Exception:
+                pass
+        if p.name.startswith("auto_"):
+            auto_files.append(p)
+        else:
+            manual_files.append(p)
+    manual_files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    auto_files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    return manual_files + auto_files
+
+
+def _compute_web_faces_fingerprint(ai_faces: List[Dict[str, Any]]) -> str:
+    entries = []
+    for face in sorted(ai_faces or [], key=lambda x: str(x.get("name", "")).strip().lower()):
+        name = str(face.get("name", "")).strip()
+        if not name:
+            continue
+        category = str(face.get("category", "employee"))
+        photo = str(face.get("photo", ""))
+        primary_meta = None
+        primary_resolved = None
+        if photo.startswith("data:image"):
+            primary_meta = ["data", len(photo), hashlib.sha256(photo.encode("utf-8", errors="ignore")).hexdigest()[:16]]
+        elif photo and photo != "assets/image/avatar-default.png":
+            pf = PROJECT_ROOT / photo.lstrip("/")
+            if pf.is_file():
+                st = pf.stat()
+                primary_meta = [photo, int(st.st_size), int(st.st_mtime_ns)]
+                primary_resolved = pf.resolve()
+        clean_dir = _clean_face_dir_name(name)
+        extras_meta = []
+        if clean_dir:
+            cap = MAX_SYNC_CANDIDATES_PER_PERSON - (1 if primary_meta is not None else 0)
+            for ef in _list_person_extra_files(FACES_DIR / clean_dir, primary_resolved)[:max(0, cap)]:
+                st = ef.stat()
+                extras_meta.append([ef.name, int(st.st_size), int(st.st_mtime_ns)])
+        entries.append([name, category, primary_meta, extras_meta])
+    raw = json.dumps({"v": MANIFEST_SCHEMA_VERSION, "entries": entries}, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _save_web_faces_manifest(ai_faces: Optional[List[Dict[str, Any]]] = None):
+    try:
+        if ai_faces is None:
+            web_db_path = PROJECT_ROOT / "data" / "loewix_db.json"
+            if not web_db_path.exists():
+                return
+            with open(web_db_path, "r", encoding="utf-8") as f:
+                ai_faces = json.load(f).get("ai_faces", [])
+        payload = {
+            "schema_version": MANIFEST_SCHEMA_VERSION,
+            "fingerprint": _compute_web_faces_fingerprint(ai_faces),
+            "counts": [vector_db.size(), facenet_vector_db.size(), sface_vector_db.size()],
+            "saved_at": datetime.now().isoformat()
+        }
+        FAISS_MANIFEST_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = FAISS_MANIFEST_PATH.with_suffix(".json.tmp")
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f)
+        tmp_path.replace(FAISS_MANIFEST_PATH)
+    except Exception as e:
+        logger.debug(f"Could not save FAISS manifest: {e}")
+
+
+def _can_skip_faiss_rebuild(ai_faces: List[Dict[str, Any]]) -> bool:
+    if not FAISS_MANIFEST_PATH.is_file():
+        return False
+    if vector_db.size() == 0 or facenet_vector_db.size() == 0 or sface_vector_db.size() == 0:
+        return False
+    if len(sface_vector_db.vectors_mem) != sface_vector_db.size():
+        return False
+    for db_obj in (vector_db, facenet_vector_db, sface_vector_db):
+        if db_obj.use_faiss and db_obj.index is not None and db_obj.index.ntotal != db_obj.size():
+            return False
+    try:
+        with open(FAISS_MANIFEST_PATH, "r", encoding="utf-8") as f:
+            manifest = json.load(f)
+    except Exception:
+        return False
+    if int(manifest.get("schema_version", 0)) != MANIFEST_SCHEMA_VERSION:
+        return False
+    if manifest.get("counts") != [vector_db.size(), facenet_vector_db.size(), sface_vector_db.size()]:
+        return False
+    if manifest.get("fingerprint") != _compute_web_faces_fingerprint(ai_faces):
+        return False
+    for iid in set(vector_db.id_map):
+        if get_identity_by_id(int(iid)) is None and get_identity_by_vector_id(int(iid)) is None:
+            return False
+    return True
+
+
+def _auto_enrich_registered_face(matched_name: str, face_info: Dict[str, Any], roi_crop: Optional[np.ndarray]) -> bool:
+    """
+    Ultra-safe automatic online self-learning: saves a sharp, distinct CCTV angle for an already-registered
+    person ONLY on an unmistakable match (SFace >= 0.56, second_sim < 0.34, margin >= 0.22) so twins and
+    look-alikes can never cross-contaminate each other. Permanently capped at MAX_AUTO_ENRICH_FILES.
+    """
+    if roi_crop is None or getattr(roi_crop, "size", 0) == 0:
+        return False
+    name_key = (matched_name or "").strip().lower()
+    if not name_key:
+        return False
+    now_ts = time.time()
+    if (now_ts - _auto_enrich_last_ts.get(name_key, 0.0)) < 90.0:
+        return False
+
+    clean_dir = _clean_face_dir_name(matched_name)
+    if not clean_dir:
+        return False
+    person_dir = FACES_DIR / clean_dir
+    existing_auto = [p for p in person_dir.glob("auto_*.jpg") if p.is_file()] if person_dir.is_dir() else []
+    if len(existing_auto) >= MAX_AUTO_ENRICH_FILES:
+        _auto_enrich_last_ts[name_key] = now_ts + 3600.0
+        return False
+
+    conf = float(face_info.get("confidence", 0.0))
+    box = face_info.get("box") or (0, 0, 0, 0)
+    if (
+        conf < 0.78
+        or not bool(face_info.get("nose_inside_eyes", False))
+        or float(face_info.get("frontal_sym", 0.0)) < 0.38
+        or float(face_info.get("eye_width_ratio", 0.0)) < 0.30
+        or min(int(box[2]), int(box[3])) < 24
+    ):
+        return False
+
+    sf_img = face_info.get("sface_img") if face_info.get("sface_img") is not None else face_info.get("face_img")
+    if _compute_face_sharpness(sf_img) < 28.0:
+        return False
+
+    sf_emb = face_info.get("_sf_emb")
+    if sf_emb is None:
+        return False
+    sf_arr = np.asarray(sf_emb, dtype=np.float32).reshape(-1)
+    nrm = float(np.linalg.norm(sf_arr))
+    if nrm <= 1e-8:
+        return False
+    sf_norm = sf_arr / nrm
+
+    with _enrich_lock:
+        if (time.time() - _auto_enrich_last_ts.get(name_key, 0.0)) < 90.0:
+            return False
+        existing_auto = [p for p in person_dir.glob("auto_*.jpg") if p.is_file()] if person_dir.is_dir() else []
+        if len(existing_auto) >= MAX_AUTO_ENRICH_FILES:
+            return False
+        ident = _find_identity_by_name(matched_name)
+        if not ident:
+            return False
+        iid = int(ident["id"])
+        is_top1, self_sim, second_sim, has_others = _evaluate_sface_against_identity(sf_emb, iid)
+        if not is_top1 or self_sim < 0.56:
+            return False
+        if has_others and (second_sim >= 0.34 or (self_sim - second_sim) < 0.22):
+            return False
+        self_vecs = _get_identity_sface_vectors(iid)
+        if self_vecs and max(float(np.dot(sf_norm, v)) for v in self_vecs) > 0.88:
+            _auto_enrich_last_ts[name_key] = time.time()
+            return False
+
+        out_name = f"auto_live_{datetime.now().strftime('%Y%m%d_%H%M%S')}.jpg"
+        out_path = person_dir / out_name
+        if not _save_face_training_crop(roi_crop, out_path, face_info.get("face_box_norm")):
+            return False
+        if not _append_face_embeddings_to_default_dbs(iid, face_info, add_flip_if_side=True):
+            try:
+                out_path.unlink()
+            except Exception:
+                pass
+            return False
+
+        vector_db.save()
+        facenet_vector_db.save()
+        sface_vector_db.save()
+        _save_web_faces_manifest()
+        _auto_enrich_last_ts[name_key] = time.time()
+        logger.info(
+            f"🧠 Auto-learned new CCTV angle for '{matched_name}' "
+            f"(sf={self_sim:.3f}, 2nd={second_sim:.3f}, auto={len(existing_auto) + 1}/{MAX_AUTO_ENRICH_FILES})"
+        )
+        return True
+
+
+@app.post("/api/v1/faces/enrich-from-snapshots")
+def api_enrich_from_snapshots(req: EnrichFromSnapshotsRequest):
+    """
+    Select the sharpest, most diverse verified snapshots from a registered person's historical
+    investigation timeline, save them into assets/uploads/faces/<name>/, and add their SFace +
+    ArcFace + FaceNet embeddings directly to live FAISS indexes for faster & stronger recognition.
+    """
+    name = (req.name or "").strip()
+    if not name:
+        return {"success": False, "message": "Nama profil wajib diisi."}
+    clean_dir = _clean_face_dir_name(name)
+    if not clean_dir:
+        return {"success": False, "message": "Nama profil tidak valid."}
+
+    # Lock ordering: multi_cam_patrol._analyze_lock -> _enrich_lock (matches _analyze_full_frame, prevents deadlock & TF/FAISS races)
+    with multi_cam_patrol._analyze_lock, _enrich_lock:
+        ident = _find_identity_by_name(name)
+        if not ident:
+            return {
+                "success": False,
+                "message": f"Profil '{name}' belum terdaftar di AI Engine. Daftarkan 1 foto dulu melalui menu Registrasi."
+            }
+        iid = int(ident["id"])
+        self_vecs = _get_identity_sface_vectors(iid)
+        if not self_vecs:
+            return {
+                "success": False,
+                "message": f"Profil '{name}' belum memiliki vektor biometrik awal. Daftarkan 1 foto dulu atau klik Segarkan Data AI."
+            }
+
+        person_dir = FACES_DIR / clean_dir
+        existing_auto = [p for p in person_dir.glob("auto_*.jpg") if p.is_file()] if person_dir.is_dir() else []
+        remaining_slots = max(0, MAX_AUTO_ENRICH_FILES - len(existing_auto))
+        max_add = min(max(1, min(8, int(req.max_add or 6))), remaining_slots)
+
+        uploads_root = (PROJECT_ROOT / "assets" / "uploads").resolve()
+        seen_paths = set()
+        candidates = []
+        checked = 0
+        rejected_quality = 0
+        rejected_mismatch = 0
+
+        for rel in (req.snapshots or []):
+            if checked >= 60:
+                break
+            rel_clean = str(rel or "").strip().lstrip("/")
+            if not rel_clean or rel_clean in seen_paths or rel_clean.startswith(("http://", "https://", "data:")):
+                continue
+            seen_paths.add(rel_clean)
+            try:
+                abs_path = (PROJECT_ROOT / rel_clean).resolve()
+                if not abs_path.is_relative_to(uploads_root) or not abs_path.is_file():
+                    continue
+            except Exception:
+                continue
+
+            img = cv2.imread(str(abs_path))
+            if img is None or getattr(img, "size", 0) == 0 or min(img.shape[0], img.shape[1]) < 24:
+                continue
+            checked += 1
+
+            face_info = pipeline.detect_face_in_crop(img, strict=True)
+            if face_info is None:
+                rejected_quality += 1
+                continue
+            conf = float(face_info.get("confidence", 0.0))
+            box = face_info.get("box") or (0, 0, 0, 0)
+            fsym = float(face_info.get("frontal_sym", 0.0))
+            ewr = float(face_info.get("eye_width_ratio", 0.0))
+            sf_img = face_info.get("sface_img") if face_info.get("sface_img") is not None else face_info.get("face_img")
+            sharp = _compute_face_sharpness(sf_img)
+            if conf < 0.74 or not bool(face_info.get("nose_inside_eyes", False)) or fsym < 0.34 or ewr < 0.27 or sharp < 22.0 or min(int(box[2]), int(box[3])) < 20:
+                rejected_quality += 1
+                continue
+
+            sf_emb = pipeline.extract_sface_embedding(sf_img) if sf_img is not None else None
+            if sf_emb is None:
+                rejected_quality += 1
+                continue
+            face_info["_sf_emb"] = sf_emb
+            sf_arr = np.asarray(sf_emb, dtype=np.float32).reshape(-1)
+            nrm = float(np.linalg.norm(sf_arr))
+            if nrm <= 1e-8:
+                rejected_quality += 1
+                continue
+            sf_norm = sf_arr / nrm
+
+            is_top1, self_sim, second_sim, has_others = _evaluate_sface_against_identity(sf_emb, iid)
+            # Require >= 0.48 (strictly above twin/look-alike ceiling ~0.458) & clear margin against other staff
+            if not is_top1 or self_sim < 0.48 or (has_others and (second_sim >= 0.36 or (self_sim - second_sim) < 0.12)):
+                rejected_mismatch += 1
+                continue
+
+            q_score = sharp * conf * (0.5 + 0.5 * fsym) * (0.7 + 0.3 * self_sim)
+            candidates.append({
+                "img": img,
+                "face_info": face_info,
+                "sf_norm": sf_norm,
+                "self_sim": self_sim,
+                "sharp": sharp,
+                "q_score": q_score,
+                "rel": rel_clean
+            })
+
+        candidates.sort(key=lambda c: c["q_score"], reverse=True)
+        added = 0
+        best_photo = ""
+        ts_tag = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+        for cand in candidates:
+            if added >= max_add:
+                break
+            max_sim_existing = max((float(np.dot(cand["sf_norm"], v)) for v in self_vecs), default=0.0)
+            if max_sim_existing > 0.89:
+                continue
+            out_name = f"auto_hist_{ts_tag}_{added + 1}.jpg"
+            out_path = person_dir / out_name
+            if not _save_face_training_crop(cand["img"], out_path, cand["face_info"].get("face_box_norm")):
+                continue
+            if not _append_face_embeddings_to_default_dbs(iid, cand["face_info"], add_flip_if_side=True):
+                try:
+                    out_path.unlink()
+                except Exception:
+                    pass
+                continue
+            self_vecs.append(cand["sf_norm"])
+            added += 1
+            if not best_photo:
+                best_photo = f"assets/uploads/faces/{clean_dir}/{out_name}"
+
+        if not best_photo:
+            if existing_auto:
+                newest_auto = max(existing_auto, key=lambda p: p.stat().st_mtime)
+                best_photo = f"assets/uploads/faces/{clean_dir}/{newest_auto.name}"
+            elif candidates:
+                avatar_path = person_dir / f"avatar_healed_{ts_tag}.jpg"
+                if _save_face_training_crop(candidates[0]["img"], avatar_path, candidates[0]["face_info"].get("face_box_norm")):
+                    best_photo = f"assets/uploads/faces/{clean_dir}/{avatar_path.name}"
+
+        if added > 0:
+            vector_db.save()
+            facenet_vector_db.save()
+            sface_vector_db.save()
+            _save_web_faces_manifest()
+            logger.info(
+                f"🎓 Enriched '{name}' with {added} verified snapshot angle(s) "
+                f"(checked={checked}, passed={len(candidates)}, rej_qual={rejected_quality}, rej_id={rejected_mismatch})"
+            )
+
+        total_files = len([p for p in person_dir.iterdir() if p.is_file() and p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")]) if person_dir.is_dir() else 0
+        total_auto = len(existing_auto) + added
+
+        if checked == 0:
+            msg = f"Belum ada file snapshot tersimpan untuk {name}."
+        elif added > 0:
+            msg = f"Berhasil melatih AI dengan {added} sudut wajah baru untuk {name} (dari {checked} snapshot, total {total_files} foto referensi)."
+        elif remaining_slots == 0:
+            msg = f"{name} sudah memiliki batas maksimal {MAX_AUTO_ENRICH_FILES} foto latihan otomatis (total {total_files} foto referensi)."
+        elif candidates:
+            msg = f"Semua {len(candidates)} snapshot {name} yang lolos verifikasi sudah sangat mirip dengan referensi yang ada (sudut sudah lengkap)."
+        else:
+            msg = f"Dari {checked} snapshot {name}, belum ada yang cukup tajam/frontal untuk dijadikan data latih (ditolak kualitas: {rejected_quality}, ditolak kecocokan: {rejected_mismatch})."
+
+        return {
+            "success": True,
+            "name": name,
+            "added": added,
+            "checked": checked,
+            "passed": len(candidates),
+            "rejected_quality": rejected_quality,
+            "rejected_mismatch": rejected_mismatch,
+            "total_auto": total_auto,
+            "total_files": total_files,
+            "best_photo": best_photo,
+            "message": msg
+        }
+
+
 def sync_registered_faces_from_web_db(force_rebuild: bool = True):
     """
-    Synchronize registered faces from data/loewix_db.json into SQLite + BOTH FAISS indexes
-    (ArcFace 512-D and FaceNet 128-D). When force_rebuild=True, clears stale/deleted vectors
-    first so FAISS is always an exact 1:1 mirror of the active web face database.
+    Synchronize registered faces from data/loewix_db.json into SQLite + Triple FAISS indexes
+    (ArcFace 512-D, FaceNet 128-D, SFace 128-D). When force_rebuild=False (startup), skips
+    re-embedding if the saved manifest fingerprint matches and all indexes + SQLite IDs are intact.
     """
     web_db_path = PROJECT_ROOT / "data" / "loewix_db.json"
     if not web_db_path.exists():
@@ -1304,16 +1839,23 @@ def sync_registered_faces_from_web_db(force_rebuild: bool = True):
 
     ai_faces = data.get("ai_faces", [])
 
-    if force_rebuild:
-        vector_db.clear()
-        facenet_vector_db.clear()
-        sface_vector_db.clear()
+    if not force_rebuild and ai_faces and _can_skip_faiss_rebuild(ai_faces):
+        logger.info(
+            f"⚡ FAISS manifest unchanged — skipped rebuild! Loaded "
+            f"{vector_db.size()} ArcFace + {facenet_vector_db.size()} FaceNet + {sface_vector_db.size()} SFace vectors in <1s."
+        )
+        return len(ai_faces)
+
+    # Always clear before rebuilding so we never append duplicate vectors onto stale ones
+    vector_db.clear()
+    facenet_vector_db.clear()
+    sface_vector_db.clear()
 
     if not ai_faces:
-        if force_rebuild:
-            vector_db.save()
-            facenet_vector_db.save()
-            sface_vector_db.save()
+        vector_db.save()
+        facenet_vector_db.save()
+        sface_vector_db.save()
+        _save_web_faces_manifest(ai_faces)
         return 0
 
     synced_count = 0
@@ -1324,10 +1866,10 @@ def sync_registered_faces_from_web_db(force_rebuild: bool = True):
         photo = face.get("photo", "")
         notes = face.get("notes", "")
 
-        if not name or not photo or photo == "assets/image/avatar-default.png":
+        if not name:
             continue
 
-        # Collect primary enrollment photo + up to 4 additional clear multi-angle samples in assets/uploads/faces/<name>/
+        # Collect primary enrollment photo + up to 9 additional clear multi-angle samples in assets/uploads/faces/<name>/
         candidate_imgs = []
         primary_rel = ""
         if photo.startswith("data:image"):
@@ -1337,7 +1879,7 @@ def sync_registered_faces_from_web_db(force_rebuild: bool = True):
                     candidate_imgs.append((img_p, True))
             except Exception:
                 pass
-        else:
+        elif photo and photo != "assets/image/avatar-default.png":
             primary_rel = photo
             photo_file = PROJECT_ROOT / photo.lstrip("/")
             if photo_file.exists():
@@ -1348,22 +1890,13 @@ def sync_registered_faces_from_web_db(force_rebuild: bool = True):
                 except Exception:
                     pass
 
-        clean_dir_name = "".join(c for c in name if c.isalnum() or c in (" ", "-", "_")).strip()
+        clean_dir_name = _clean_face_dir_name(name)
         person_dir = FACES_DIR / clean_dir_name
         if clean_dir_name and person_dir.is_dir():
-            extra_files = sorted(
-                [p for p in person_dir.iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")],
-                key=lambda p: p.stat().st_mtime,
-                reverse=True
-            )
-            primary_resolved = (PROJECT_ROOT / primary_rel.lstrip("/")).resolve() if primary_rel else None
-            for ef in extra_files:
-                if len(candidate_imgs) >= 6:
+            primary_resolved = (PROJECT_ROOT / primary_rel.lstrip("/")).resolve() if (primary_rel and (PROJECT_ROOT / primary_rel.lstrip("/")).exists()) else None
+            for ef in _list_person_extra_files(person_dir, primary_resolved):
+                if len(candidate_imgs) >= MAX_SYNC_CANDIDATES_PER_PERSON:
                     break
-                if ef.name.startswith("face_synced_"):
-                    continue
-                if primary_resolved and ef.resolve() == primary_resolved:
-                    continue
                 try:
                     img_e = cv2.imread(str(ef))
                     if img_e is not None and img_e.size > 0:
@@ -1440,6 +1973,7 @@ def sync_registered_faces_from_web_db(force_rebuild: bool = True):
     vector_db.save()
     facenet_vector_db.save()
     sface_vector_db.save()
+    _save_web_faces_manifest(ai_faces)
     logger.info(f"🎉 Triple FAISS sync complete: {vector_db.size()} ArcFace + {facenet_vector_db.size()} FaceNet + {sface_vector_db.size()} SFace vectors.")
     try:
         auto_visitor_registry.purge_registered_overlaps(sface_vector_db, vector_db, sf_thresh=0.32, arc_thresh=0.32)
@@ -1507,9 +2041,9 @@ async def startup_event():
         auto_visitor_registry.merge_duplicate_visitors(sf_thresh=0.42, arc_thresh=0.42)
     except Exception as merge_err:
         logger.warning(f"Auto-visitor dedup notice: {merge_err}")
-    # Rebuild Dual FAISS (ArcFace 512-D + FaceNet 128-D) cleanly from web DB (no stale/duplicate vectors)
+    # Sync Triple FAISS from web DB using manifest cache on startup (~2s when unchanged; force rebuild via Segarkan Data AI)
     try:
-        sync_registered_faces_from_web_db(force_rebuild=True)
+        sync_registered_faces_from_web_db(force_rebuild=False)
     except Exception as e:
         logger.warning(f"Startup face sync notice: {e}")
     logger.info("=" * 65)

@@ -1787,5 +1787,151 @@ if ($action === 'update_visitor_profile') {
     exit;
 }
 
+// 12. ENRICH REGISTERED FACE FROM VERIFIED HISTORICAL TIMELINE SNAPSHOTS
+if ($action === 'enrich_face_from_history') {
+    $visitorId = trim($_POST['visitor_id'] ?? $_GET['visitor_id'] ?? '');
+    $reqName = trim($_POST['name'] ?? $_GET['name'] ?? '');
+
+    if ($visitorId === '' && $reqName === '') {
+        echo json_encode(['success' => false, 'message' => 'visitor_id atau name wajib diisi.']);
+        exit;
+    }
+
+    $profiles = is_array($db['visitor_profiles'] ?? null) ? $db['visitor_profiles'] : [];
+    $aiFaces = is_array($db['ai_faces'] ?? null) ? $db['ai_faces'] : [];
+    $aiLogs = is_array($db['ai_logs'] ?? null) ? $db['ai_logs'] : [];
+
+    $profile = null;
+    foreach ($profiles as $vp) {
+        $vpId = trim((string)($vp['id'] ?? ''));
+        $vpName = trim((string)($vp['name'] ?? ''));
+        if (($visitorId !== '' && $vpId === $visitorId) || ($reqName !== '' && strcasecmp($vpName, $reqName) === 0)) {
+            $profile = $vp;
+            break;
+        }
+    }
+
+    $targetName = $profile ? trim((string)($profile['name'] ?? '')) : $reqName;
+    $targetVid = $profile ? trim((string)($profile['id'] ?? '')) : $visitorId;
+
+    $isRegistered = false;
+    foreach ($aiFaces as $af) {
+        if (strcasecmp(trim((string)($af['name'] ?? '')), $targetName) === 0) {
+            $targetName = trim((string)$af['name']); // preserve exact canonical casing
+            $isRegistered = true;
+            break;
+        }
+    }
+
+    if (!$isRegistered) {
+        echo json_encode([
+            'success' => false,
+            'message' => 'Profil ini belum terdaftar resmi. Gunakan "Beri Nama / Ubah Status" untuk mendaftarkannya terlebih dahulu.'
+        ]);
+        exit;
+    }
+
+    $projectRoot = realpath(__DIR__ . '/..');
+    $uploadsRoot = realpath(__DIR__ . '/../assets/uploads');
+    $highConfSnaps = [];
+    $midConfSnaps = [];
+    $seen = [];
+
+    foreach ($aiLogs as $l) {
+        $lVid = trim((string)($l['visitor_id'] ?? ''));
+        $lLabel = trim((string)($l['label'] ?? ''));
+        if (!(($targetVid !== '' && $lVid === $targetVid) || strcasecmp($lLabel, $targetName) === 0)) {
+            continue;
+        }
+        $snap = ltrim(trim((string)($l['snapshot'] ?? '')), '/');
+        if ($snap === '' || isset($seen[$snap]) || str_starts_with($snap, 'data:') || str_starts_with($snap, 'http://') || str_starts_with($snap, 'https://')) {
+            continue;
+        }
+        $seen[$snap] = true;
+        $abs = $projectRoot ? realpath($projectRoot . '/' . $snap) : false;
+        if (!$abs || !$uploadsRoot || !str_starts_with($abs, $uploadsRoot . DIRECTORY_SEPARATOR) || !is_file($abs)) {
+            continue;
+        }
+        $conf = floatval($l['confidence'] ?? 0);
+        if ($conf >= 88.0) {
+            $highConfSnaps[] = $snap;
+            if (count($highConfSnaps) >= 60) break;
+        } elseif ($conf >= 80.0 && count($midConfSnaps) < 30) {
+            $midConfSnaps[] = $snap;
+        }
+    }
+
+    $snapshots = $highConfSnaps;
+    if (count($snapshots) < 30 && !empty($midConfSnaps)) {
+        $snapshots = array_slice(array_merge($snapshots, $midConfSnaps), 0, 60);
+    }
+
+    if (empty($snapshots)) {
+        echo json_encode([
+            'success' => false,
+            'message' => "Belum ada snapshot dengan file gambar valid untuk {$targetName}. Tunggu beberapa detik hingga kamera menangkap wajah."
+        ]);
+        exit;
+    }
+
+    $aiRes = callFastApiJson('/api/v1/faces/enrich-from-snapshots', [
+        'name' => $targetName,
+        'snapshots' => $snapshots,
+        'max_add' => 6
+    ], 60);
+
+    if (!$aiRes || !is_array($aiRes)) {
+        echo json_encode([
+            'success' => false,
+            'message' => 'AI Engine tidak merespons atau timeout saat melatih snapshot. Coba lagi sebentar.'
+        ]);
+        exit;
+    }
+
+    // Auto-heal missing primary avatar photo on disk (e.g. legacy deleted enrollment JPG)
+    $bestPhoto = trim((string)($aiRes['best_photo'] ?? ''));
+    $photoHealed = false;
+    if (!empty($aiRes['success']) && $bestPhoto !== '') {
+        $isMissingPhoto = function($val) use ($projectRoot) {
+            $v = trim((string)$val);
+            if ($v === '' || $v === 'assets/image/avatar-default.png') return true;
+            if (str_starts_with($v, 'data:') || str_starts_with($v, 'http://') || str_starts_with($v, 'https://')) return false;
+            return !($projectRoot && is_file($projectRoot . '/' . ltrim($v, '/')));
+        };
+
+        $freshDb = get_db_data();
+        if (isset($freshDb['ai_faces']) && is_array($freshDb['ai_faces'])) {
+            foreach ($freshDb['ai_faces'] as &$af) {
+                if (strcasecmp(trim((string)($af['name'] ?? '')), $targetName) === 0 && $isMissingPhoto($af['photo'] ?? '')) {
+                    $af['photo'] = $bestPhoto;
+                    $photoHealed = true;
+                }
+            }
+            unset($af);
+        }
+        if (isset($freshDb['visitor_profiles']) && is_array($freshDb['visitor_profiles'])) {
+            foreach ($freshDb['visitor_profiles'] as &$vp) {
+                $vpId = trim((string)($vp['id'] ?? ''));
+                $vpName = trim((string)($vp['name'] ?? ''));
+                if ((($targetVid !== '' && $vpId === $targetVid) || strcasecmp($vpName, $targetName) === 0) && $isMissingPhoto($vp['photo'] ?? '')) {
+                    $vp['photo'] = $bestPhoto;
+                    $photoHealed = true;
+                }
+            }
+            unset($vp);
+        }
+        if ($photoHealed) {
+            save_db_data($freshDb);
+        }
+    }
+
+    $aiRes['photo_healed'] = $photoHealed;
+    if ($photoHealed && !empty($aiRes['message'])) {
+        $aiRes['message'] .= ' Foto profil utama yang sebelumnya hilang juga otomatis dipulihkan.';
+    }
+    echo json_encode($aiRes);
+    exit;
+}
+
 echo json_encode(['success' => false, 'message' => 'Action tidak dikenali.']);
 exit;

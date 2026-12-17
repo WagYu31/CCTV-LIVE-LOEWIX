@@ -309,10 +309,12 @@ class MultiCamPatrolWorker:
         with self._lock:
             return self._enabled
 
-    def mark_wall_active(self, ttl_sec: float = 10.0):
+    def mark_wall_active(self, ttl_sec: float = 10.0, clear_skips: bool = False):
         """Boost scan cadence to turbo while the Multi-Cam AI Wall is open in a browser."""
         with self._lock:
             self._turbo_until = max(self._turbo_until, time.time() + ttl_sec)
+            if clear_skips:
+                self._skip_cam_until.clear()
 
     def mark_skip_camera(self, camera_id: Optional[str], ttl_sec: float = 10.0):
         """Avoid duplicating work on the camera currently being scanned live in Single-Cam mode."""

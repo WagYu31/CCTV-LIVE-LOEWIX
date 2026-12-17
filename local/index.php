@@ -3178,13 +3178,19 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           <div id="dossier-timeline-list" style="border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.45rem 0.85rem; max-height: 260px; overflow-y: auto; background: var(--bg-inset);">
             <!-- Injected via JavaScript -->
           </div>
+          <div id="dossier-train-status" style="display: none; margin-top: 0.6rem; padding: 0.5rem 0.75rem; border-radius: var(--radius-sm); font-size: 0.78rem; line-height: 1.4;"></div>
         </div>
       </div>
 
-      <div class="modal-footer" style="justify-content: space-between;">
-        <button type="button" class="btn btn-outline btn-sm" id="btn-dossier-rename" onclick="openRenameFromDossier()">
-          <i class="fas fa-edit"></i> Beri Nama / Ubah Status
-        </button>
+      <div class="modal-footer" style="justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;">
+        <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-dossier-rename" onclick="openRenameFromDossier()">
+            <i class="fas fa-edit"></i> Beri Nama / Ubah Status
+          </button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-dossier-train" onclick="trainAIFromDossier()" style="display: none;" title="Pilih snapshot paling tajam &amp; terverifikasi dari riwayat untuk mempercepat pengenalan wajah AI">
+            <i class="fas fa-brain"></i> Latih AI dari Foto
+          </button>
+        </div>
         <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('modalVisitorDossier')">Tutup</button>
       </div>
     </div>
@@ -9513,6 +9519,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     let _patrolPollTimer = null;
     let _patrolLastEventId = 0;
     let _patrolLatestCameras = {};
+    let _wallLiveFaceBoxes = {};
+    let _wallSmoothBoxes = {};
+    let _wallLocalTrackTimer = null;
+    let _wallLocalTrackCanvas = null;
+    let _wallLocalTrackIdx = 0;
+    let _wallLocalTrackBusy = false;
 
     function setMultiCamWallCols(cols) {
       multiCamWallCols = (cols === 2) ? 2 : 3;
@@ -9675,12 +9687,19 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         }, idx * 90);
       });
 
+      _wallLiveFaceBoxes = {};
+      _wallSmoothBoxes = {};
+      _startWallLocalFaceTracker();
+
       // Server Patrol in Turbo mode reads sharp FHD 1600x900 MediaMTX streams directly (<1ms grab, never blurry SD!)
       startPatrolPolling(true);
     }
 
     function stopMultiCamWall(resumeSingleCam = false) {
       isMultiCamWallActive = false;
+      _stopWallLocalFaceTracker();
+      _wallLiveFaceBoxes = {};
+      _wallSmoothBoxes = {};
       for (const cid of Object.keys(_wallConnections)) {
         const c = _wallConnections[cid];
         if (c && c.pc) {
@@ -9775,6 +9794,105 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }
     }
 
+    function _wallPersonKey(p, idx) {
+      if (p && p.identity) return 'id:' + String(p.identity).trim().toLowerCase();
+      if (p && p.auto_visitor_id) return 'vis:' + String(p.auto_visitor_id).trim();
+      const b = (p && p.box_norm) ? p.box_norm : { x: 0, w: 0 };
+      return 'anon:' + idx + ':' + Math.round((b.x + b.w * 0.5) * 10);
+    }
+
+    function _stopWallLocalFaceTracker() {
+      if (_wallLocalTrackTimer) {
+        clearInterval(_wallLocalTrackTimer);
+        _wallLocalTrackTimer = null;
+      }
+      _wallLocalTrackBusy = false;
+    }
+
+    function _startWallLocalFaceTracker() {
+      _stopWallLocalFaceTracker();
+      _wallLocalTrackTimer = setInterval(async () => {
+        if (!isMultiCamWallActive || _wallLocalTrackBusy) return;
+        if (typeof isFaceBoxOnlyMode !== 'undefined' && !isFaceBoxOnlyMode) return;
+        if (typeof faceapi === 'undefined' || !faceapi.nets || !faceapi.nets.tinyFaceDetector || !faceapi.nets.tinyFaceDetector.isLoaded) return;
+        const cams = Array.isArray(localCameras) ? localCameras : [];
+        if (cams.length === 0) return;
+
+        let chosen = null;
+        for (let step = 0; step < cams.length; step++) {
+          const cam = cams[(_wallLocalTrackIdx + step) % cams.length];
+          const cid = String(cam.id);
+          const st = _patrolLatestCameras ? _patrolLatestCameras[cid] : null;
+          if (!st || st.status !== 'online' || !Array.isArray(st.persons) || st.persons.length === 0) continue;
+          const vid = document.getElementById(`ai-wall-video-${cid}`);
+          if (!vid || vid.readyState < 2 || !vid.videoWidth || !vid.videoHeight) continue;
+          _wallLocalTrackIdx = (_wallLocalTrackIdx + step + 1) % cams.length;
+          chosen = { cid, st, vid };
+          break;
+        }
+        if (!chosen) return;
+
+        _wallLocalTrackBusy = true;
+        try {
+          const { cid, st, vid } = chosen;
+          const vw = vid.videoWidth;
+          const vh = vid.videoHeight;
+          if (!_wallLocalTrackCanvas) _wallLocalTrackCanvas = document.createElement('canvas');
+          const tCtx = _wallLocalTrackCanvas.getContext('2d', { willReadFrequently: true });
+          const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 128, scoreThreshold: 0.42 });
+          const nowMs = Date.now();
+          if (!_wallLiveFaceBoxes[cid]) _wallLiveFaceBoxes[cid] = {};
+          let updated = false;
+
+          const personsSlice = st.persons.slice(0, 4);
+          for (let pIdx = 0; pIdx < personsSlice.length; pIdx++) {
+            const p = personsSlice[pIdx];
+            if (!p || !p.box_norm) continue;
+            const px = p.box_norm.x * vw;
+            const py = p.box_norm.y * vh;
+            const pw = p.box_norm.w * vw;
+            const ph = p.box_norm.h * vh;
+            if (pw < 20 || ph < 24) continue;
+            const asp = ph / Math.max(1, pw);
+            const hf = asp > 1.75 ? 0.38 : 0.58;
+            const padX = pw * 0.22;
+            const hx = Math.max(0, Math.round(px - padX));
+            const hy = Math.max(0, Math.round(py - ph * 0.08));
+            const hw = Math.max(32, Math.min(vw - hx, Math.round(pw + padX * 2)));
+            const hh = Math.max(32, Math.min(vh - hy, Math.round(ph * hf + ph * 0.08)));
+            const sc = Math.min(1.0, 160 / Math.max(hw, hh));
+            const ow = Math.max(32, Math.round(hw * sc));
+            const oh = Math.max(32, Math.round(hh * sc));
+            if (_wallLocalTrackCanvas.width !== ow || _wallLocalTrackCanvas.height !== oh) {
+              _wallLocalTrackCanvas.width = ow;
+              _wallLocalTrackCanvas.height = oh;
+            }
+            tCtx.drawImage(vid, hx, hy, hw, hh, 0, 0, ow, oh);
+            const det = await faceapi.detectSingleFace(_wallLocalTrackCanvas, opts);
+            if (det && det.box && det.box.width >= 10 && det.box.height >= 10) {
+              const b = det.box;
+              const pKey = _wallPersonKey(p, pIdx);
+              _wallLiveFaceBoxes[cid][pKey] = {
+                x: (hx + (b.x / ow) * hw) / vw,
+                y: (hy + (b.y / oh) * hh) / vh,
+                w: ((b.width / ow) * hw) / vw,
+                h: ((b.height / oh) * hh) / vh,
+                ts: nowMs
+              };
+              updated = true;
+            }
+          }
+          if (updated && isMultiCamWallActive && _patrolLatestCameras && _patrolLatestCameras[cid]) {
+            drawWallTileOverlay(cid, _patrolLatestCameras[cid], window._patrolCycleSec);
+          }
+        } catch (e) {
+          // Ignore transient tainted/paused frame errors
+        } finally {
+          _wallLocalTrackBusy = false;
+        }
+      }, 220);
+    }
+
     function drawWallTileOverlay(cid, camState, cycleSec) {
       const canvas = document.getElementById(`ai-wall-canvas-${cid}`);
       const video = document.getElementById(`ai-wall-video-${cid}`);
@@ -9832,7 +9950,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
       // Keep boxes solid across the full 6-cam round-robin cycle so tiles never blink on/off while waiting their turn!
       // Only fade/clear if a camera actually failed to scan for >1.75 full cycles (stale/offline).
-      if (persons.length === 0 || ageSec > maxBoxAgeSec) return;
+      if (persons.length === 0 || ageSec > maxBoxAgeSec) {
+        delete _wallSmoothBoxes[cid];
+        delete _wallLiveFaceBoxes[cid];
+        return;
+      }
 
       const boxAlpha = ageSec > holdFullSec
         ? Math.max(0.55, 1.0 - ((ageSec - holdFullSec) / Math.max(3.0, maxBoxAgeSec - holdFullSec)) * 0.45)
@@ -9847,45 +9969,122 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const placedLabels = [];
 
       const wallFaces = Array.isArray(camState.faces) ? camState.faces : [];
-      for (const p of persons) {
+      const usedFaceIdx = new Set();
+      const liveMap = _wallLiveFaceBoxes[cid] || {};
+      const prevSmooth = _wallSmoothBoxes[cid] || {};
+      const nextSmooth = {};
+      const nowDrawMs = Date.now();
+
+      for (let pIdx = 0; pIdx < persons.length; pIdx++) {
+        const p = persons[pIdx];
         if (!p || !p.box_norm) continue;
+        const pKey = _wallPersonKey(p, pIdx);
         let bx = Math.round(rect.x + p.box_norm.x * rect.width);
         let by = Math.round(rect.y + p.box_norm.y * rect.height);
         let bw = Math.max(14, Math.round(p.box_norm.w * rect.width));
         let bh = Math.max(18, Math.round(p.box_norm.h * rect.height));
         if (typeof isFaceBoxOnlyMode !== 'undefined' && isFaceBoxOnlyMode) {
           let matchedFaceBox = null;
-          for (const wf of wallFaces) {
-            if (!wf || !wf.box_norm) continue;
-            const fcx = wf.box_norm.x + wf.box_norm.w * 0.5;
-            const fcy = wf.box_norm.y + wf.box_norm.h * 0.5;
-            if (fcx >= p.box_norm.x - 0.02 && fcx <= p.box_norm.x + p.box_norm.w + 0.02 &&
-                fcy >= p.box_norm.y - 0.03 && fcy <= p.box_norm.y + p.box_norm.h * 0.65) {
-              matchedFaceBox = wf.box_norm;
-              break;
+
+          // 1. Prefer fresh live local face detection directly on the playing WebRTC video frame
+          const lf = liveMap[pKey];
+          if (lf && (nowDrawMs - lf.ts) <= 1600) {
+            const lcx = lf.x + lf.w * 0.5;
+            const lcy = lf.y + lf.h * 0.5;
+            if (lcx >= p.box_norm.x - 0.10 && lcx <= p.box_norm.x + p.box_norm.w + 0.10 &&
+                lcy >= p.box_norm.y - 0.10 && lcy <= p.box_norm.y + p.box_norm.h * 0.78) {
+              matchedFaceBox = lf;
             }
           }
+
+          // 2. Identity-first match against server patrol faces (prevents grabbing a neighbor's face)
+          if (!matchedFaceBox && (p.identity || p.auto_visitor_id)) {
+            const wantId = p.identity ? String(p.identity).trim().toLowerCase() : '';
+            const wantVis = p.auto_visitor_id ? String(p.auto_visitor_id).trim() : '';
+            for (let fi = 0; fi < wallFaces.length; fi++) {
+              if (usedFaceIdx.has(fi)) continue;
+              const wf = wallFaces[fi];
+              if (!wf || !wf.box_norm) continue;
+              const wfId = (wf.identity && wf.identity !== 'STRANGER') ? String(wf.identity).trim().toLowerCase() : '';
+              const wfVis = (wf.auto_visitor && wf.auto_visitor.visitor_code) ? String(wf.auto_visitor.visitor_code).trim() : '';
+              const sameWho = (wantId && wfId === wantId) || (!wantId && wantVis && wfVis === wantVis);
+              if (!sameWho) continue;
+              const fcx = wf.box_norm.x + wf.box_norm.w * 0.5;
+              const fcy = wf.box_norm.y + wf.box_norm.h * 0.5;
+              if (fcx >= p.box_norm.x - 0.10 && fcx <= p.box_norm.x + p.box_norm.w + 0.10 &&
+                  fcy >= p.box_norm.y - 0.10 && fcy <= p.box_norm.y + p.box_norm.h * 0.80) {
+                matchedFaceBox = wf.box_norm;
+                usedFaceIdx.add(fi);
+                break;
+              }
+            }
+          }
+
+          // 3. Closest unclaimed spatial match inside upper body ROI
+          if (!matchedFaceBox) {
+            const pcx = p.box_norm.x + p.box_norm.w * 0.5;
+            const pcy = p.box_norm.y + p.box_norm.h * 0.25;
+            let bestFi = -1;
+            let bestDist = 1e9;
+            for (let fi = 0; fi < wallFaces.length; fi++) {
+              if (usedFaceIdx.has(fi)) continue;
+              const wf = wallFaces[fi];
+              if (!wf || !wf.box_norm) continue;
+              const fcx = wf.box_norm.x + wf.box_norm.w * 0.5;
+              const fcy = wf.box_norm.y + wf.box_norm.h * 0.5;
+              if (fcx >= p.box_norm.x - 0.03 && fcx <= p.box_norm.x + p.box_norm.w + 0.03 &&
+                  fcy >= p.box_norm.y - 0.04 && fcy <= p.box_norm.y + p.box_norm.h * 0.65) {
+                const d = Math.hypot(fcx - pcx, fcy - pcy);
+                if (d < bestDist) {
+                  bestDist = d;
+                  bestFi = fi;
+                }
+              }
+            }
+            if (bestFi >= 0) {
+              matchedFaceBox = wallFaces[bestFi].box_norm;
+              usedFaceIdx.add(bestFi);
+            }
+          }
+
           if (matchedFaceBox) {
             const fw = matchedFaceBox.w * rect.width;
             const fh = matchedFaceBox.h * rect.height;
-            const px = Math.max(3, fw * 0.20);
-            const pt = Math.max(3, fh * 0.25);
-            const pb = Math.max(2, fh * 0.16);
+            const px = Math.max(3, fw * 0.16);
+            const pt = Math.max(3, fh * 0.22);
+            const pb = Math.max(2, fh * 0.14);
             bx = Math.round(rect.x + matchedFaceBox.x * rect.width - px);
             by = Math.round(rect.y + matchedFaceBox.y * rect.height - pt);
             bw = Math.max(18, Math.round(fw + px * 2));
             bh = Math.max(20, Math.round(fh + pt + pb));
           } else {
             const asp = bh / Math.max(1, bw);
+            const isEdgeClose = asp <= 1.35 && (p.box_norm.y + p.box_norm.h) >= 0.94;
             if (!(asp <= 1.25 && bw <= 72)) {
-              const side = Math.max(18, Math.min(bw * 0.50, bh * (asp > 1.75 ? 0.24 : 0.34)));
+              const hFrac = asp > 1.75 ? 0.24 : (isEdgeClose ? 0.48 : 0.34);
+              const side = Math.max(18, Math.min(bw * 0.54, bh * hFrac));
               bx = Math.round(bx + (bw - side) * 0.5);
-              by = Math.round(by + bh * 0.02);
+              by = Math.round(by + bh * 0.04);
               bw = Math.round(side);
               bh = Math.round(side * 1.15);
             }
           }
         }
+
+        // Gentle jitter dampening for tiny shifts; snap directly on larger motion (zero lag)
+        const ps = prevSmooth[pKey];
+        if (ps) {
+          const shift = Math.hypot((bx + bw * 0.5) - (ps.x + ps.w * 0.5), (by + bh * 0.5) - (ps.y + ps.h * 0.5));
+          const sizeDiff = Math.max(Math.abs(bw - ps.w) / Math.max(1, ps.w), Math.abs(bh - ps.h) / Math.max(1, ps.h));
+          if (shift <= Math.max(bw, bh) * 0.40 && sizeDiff <= 0.45) {
+            const a = 0.62;
+            bx = Math.round(ps.x + (bx - ps.x) * a);
+            by = Math.round(ps.y + (by - ps.y) * a);
+            bw = Math.round(ps.w + (bw - ps.w) * a);
+            bh = Math.round(ps.h + (bh - ps.h) * a);
+          }
+        }
+        nextSmooth[pKey] = { x: bx, y: by, w: bw, h: bh };
 
         const cat = (p.category || 'guest').toLowerCase();
         const isVIP = cat === 'vip';
@@ -9943,6 +10142,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         ctx.fillText(labelTxt, px + 6, py + ph / 2 + 0.5);
         ctx.restore();
       }
+      _wallSmoothBoxes[cid] = nextSmooth;
     }
 
     function renderMultiCamWallOverlays(camerasMap) {
@@ -13398,6 +13598,17 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
     async function openVisitorDossier(visitorId) {
       try {
+        const trainBtnInit = document.getElementById('btn-dossier-train');
+        const trainStatusInit = document.getElementById('dossier-train-status');
+        if (trainBtnInit) {
+          trainBtnInit.style.display = 'none';
+          trainBtnInit.disabled = false;
+          trainBtnInit.innerHTML = '<i class="fas fa-brain"></i> Latih AI dari Foto';
+        }
+        if (trainStatusInit) {
+          trainStatusInit.style.display = 'none';
+          trainStatusInit.textContent = '';
+        }
         openModal('modalVisitorDossier');
 
         const nameEl = document.getElementById('dossier-name');
@@ -13434,6 +13645,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         if (notesEl) notesEl.textContent = p.notes || 'Tidak ada catatan investigasi khusus.';
 
         const cat = (p.category || 'stranger').toLowerCase();
+        const isAnonVis = cat === 'stranger' || String(p.id || '').toUpperCase().startsWith('VIS-');
+        const trainBtn = document.getElementById('btn-dossier-train');
+        if (trainBtn) {
+          trainBtn.style.display = isAnonVis ? 'none' : 'inline-flex';
+        }
         if (badgeEl) {
           if (cat === 'employee') badgeEl.className = 'badge-cat badge-employee';
           else if (cat === 'stranger') badgeEl.className = 'badge-cat badge-stranger';
@@ -13540,6 +13756,67 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         currentDossierProfile.notes
       );
     }
+
+    async function trainAIFromDossier() {
+      if (!currentDossierProfile) return;
+      const btn = document.getElementById('btn-dossier-train');
+      const statusEl = document.getElementById('dossier-train-status');
+      const setBanner = (ok, text) => {
+        if (!statusEl) return;
+        statusEl.style.display = 'block';
+        statusEl.style.background = ok ? 'rgba(20, 184, 166, 0.14)' : 'rgba(229, 57, 53, 0.14)';
+        statusEl.style.border = ok ? '1px solid rgba(20, 184, 166, 0.45)' : '1px solid rgba(229, 57, 53, 0.45)';
+        statusEl.style.color = ok ? '#99f6e4' : '#fecaca';
+        statusEl.textContent = text;
+      };
+
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Melatih AI...';
+      }
+      setBanner(true, `Memeriksa & memverifikasi snapshot terbaru untuk ${currentDossierProfile.name}...`);
+
+      try {
+        const fd = new FormData();
+        fd.append('action', 'enrich_face_from_history');
+        fd.append('visitor_id', String(currentDossierProfile.id || ''));
+        fd.append('name', String(currentDossierProfile.name || ''));
+
+        const res = await fetch('api.php', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!data || !data.success) {
+          const msg = (data && data.message) ? data.message : 'Gagal melatih AI dari snapshot.';
+          setBanner(false, msg);
+          if (typeof showToast === 'function') showToast(msg, 'warning');
+          return;
+        }
+
+        setBanner(true, data.message || 'Pelatihan AI selesai.');
+        if (typeof showToast === 'function') {
+          showToast(data.message || 'Pelatihan AI selesai.', data.added > 0 ? 'success' : 'info');
+        }
+
+        if (data.best_photo && data.photo_healed) {
+          currentDossierProfile.photo = data.best_photo;
+          const photoEl = document.getElementById('dossier-photo');
+          if (photoEl) {
+            const srcUrl = (data.best_photo.startsWith('assets/') ? ('../' + data.best_photo) : data.best_photo) + '?t=' + Date.now();
+            photoEl.innerHTML = `<img src="${escapeHtml(srcUrl)}" style="width: 100%; height: 100%; object-fit: cover;">`;
+          }
+        }
+        if (typeof loadAIFaceData === 'function') loadAIFaceData(false);
+        if (typeof loadVisitorAnalytics === 'function') loadVisitorAnalytics(true);
+      } catch (e) {
+        console.error('trainAIFromDossier error:', e);
+        setBanner(false, 'Terjadi kesalahan koneksi saat melatih AI dari snapshot.');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = '<i class="fas fa-brain"></i> Latih AI dari Foto';
+        }
+      }
+    }
+    window.trainAIFromDossier = trainAIFromDossier;
 
     function openRenameVisitor(id, name, category, notes) {
       const idEl = document.getElementById('rename-visitor-id');
