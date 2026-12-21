@@ -170,6 +170,7 @@ if ($action === 'admin_add' || $action === 'add') {
     $userId = (int) ($_POST['user_id'] ?? ($user['id'] ?? 1));
     $title = trim($_POST['title'] ?? '');
     $city = trim($_POST['city'] ?? 'siantar');
+    $room = trim($_POST['room'] ?? '');
     $connectionType = trim($_POST['connection_type'] ?? 'rtsp');
     $streamPath = trim($_POST['streamPath'] ?? '');
     $lat = trim($_POST['lat'] ?? '');
@@ -206,6 +207,7 @@ if ($action === 'admin_add' || $action === 'add') {
         'user_id' => $userId,
         'title' => $title,
         'city' => $city,
+        'room' => $room,
         'connection_type' => $connectionType,
         'serial_number' => $serialNumber,
         'device_user' => $deviceUser,
@@ -326,6 +328,7 @@ if ($action === 'admin_edit' || $action === 'edit') {
     $camId = (int) ($_POST['id'] ?? 0);
     $title = trim($_POST['title'] ?? '');
     $city = trim($_POST['city'] ?? 'siantar');
+    $room = isset($_POST['room']) ? trim($_POST['room']) : null;
     $connectionType = trim($_POST['connection_type'] ?? 'rtsp');
     $streamPath = trim($_POST['streamPath'] ?? '');
     $lat = trim($_POST['lat'] ?? '');
@@ -345,6 +348,9 @@ if ($action === 'admin_edit' || $action === 'edit') {
         if ($c['id'] === $camId) {
             $c['title'] = $title;
             $c['city'] = $city;
+            if ($room !== null) {
+                $c['room'] = $room;
+            }
             $c['connection_type'] = $connectionType;
             $c['serial_number'] = $serialNumber;
             $c['device_user'] = $deviceUser;

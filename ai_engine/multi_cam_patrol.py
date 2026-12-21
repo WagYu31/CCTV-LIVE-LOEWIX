@@ -269,6 +269,9 @@ class MultiCamPatrolWorker:
         self._recent_events: List[Dict[str, Any]] = []
         self._event_seq = 0
         self._last_logged_staff: Dict[str, float] = {}     # "camId:name" -> ts
+        self._last_logged_room_entity: Dict[str, Any] = {} # "room_low:entity_low" -> (ts, cam_id)
+        self._room_active_vis: Dict[str, Dict[str, float]] = {}  # room_low -> {vis_code: last_seen_ts}
+        self._room_dedup_sec: int = 60                     # same-room cross-camera dedup window (sec)
         self._cam_active_vis: Dict[str, Dict[str, float]] = {}  # camId -> {vis_code: last_seen_ts}
         self._cam_vis_misses: Dict[str, Dict[str, int]] = {}    # camId -> {vis_code: consecutive_missed_scans}
         self._global_active_vis: Dict[str, float] = {}     # vis_code -> last_seen_ts across ALL cameras!
@@ -353,6 +356,7 @@ class MultiCamPatrolWorker:
         auto_vis_enabled = bool(settings.get("auto_visitor_enabled", True))
         cooldown_sec = max(1, int(settings.get("auto_visitor_cooldown_sec", 5) or 5))
         daily_mode = cooldown_sec >= 86400
+        self._room_dedup_sec = max(10, min(3600, int(settings.get("room_dedup_window_sec", 60) or 60)))
         return cams, auto_vis_enabled, cooldown_sec, daily_mode
 
     def scan_single_camera(
@@ -369,6 +373,8 @@ class MultiCamPatrolWorker:
         cam_id = str(cam.get("id", ""))
         title = str(cam.get("title") or f"Camera {cam_id}")
         city = str(cam.get("city") or "")
+        room = str(cam.get("room") or "").strip()
+        room_low = room.lower()
         stream_path = str(cam.get("streamPath") or f"cam_live_{cam_id}")
         rtsp_url = str(cam.get("rtsp_url") or "")
 
@@ -394,6 +400,7 @@ class MultiCamPatrolWorker:
                 "camera_id": cam_id,
                 "title": title,
                 "city": city,
+                "room": room,
                 "streamPath": stream_path,
                 "status": "offline",
                 "source": source_used,
@@ -438,16 +445,19 @@ class MultiCamPatrolWorker:
             self._prev_thumb[cam_id] = gray_thumb
             self._last_full_scan_ts[cam_id] = now
 
-        # Determine which VIS-xxx codes are continuously visible across THIS camera OR ANY overlapping camera!
+        # Determine which VIS-xxx codes are continuously visible across THIS camera, SAME ROOM, OR ANY overlapping camera!
         with self._lock:
             prev_vis_map = dict(self._cam_active_vis.get(cam_id, {}))
             prev_miss_map = dict(self._cam_vis_misses.get(cam_id, {}))
+            room_vis_snap = dict(self._room_active_vis.get(room_low, {})) if room_low else {}
             global_vis_snap = dict(self._global_active_vis)
-        # Keep continuous presence across overlapping cameras (CH3/4/5/6 looking at same room) & slow cycles!
+        # Keep continuous presence across overlapping cameras (CH2/CH3 in same room) & slow cycles!
         presence_window = max(65.0, float(cooldown_sec) * 3.0)
+        room_presence_window = max(presence_window, float(self._room_dedup_sec))
         active_vis_for_cam = {code for code, ts in prev_vis_map.items() if (now - ts) <= presence_window}
+        active_vis_for_room = {code for code, ts in room_vis_snap.items() if (now - ts) <= room_presence_window}
         active_vis_global = {code for code, ts in global_vis_snap.items() if (now - ts) <= max(35.0, float(cooldown_sec) * 2.5)}
-        continuous_vis_set = active_vis_for_cam | active_vis_global
+        continuous_vis_set = active_vis_for_cam | active_vis_for_room | active_vis_global
 
         if self._analyze_frame_fn is None:
             with self._lock:
@@ -539,7 +549,7 @@ class MultiCamPatrolWorker:
                     cam_id=cam_id, cam_title=title, label=ident, category=cat,
                     confidence=conf, is_auto_visitor=False, visit_count=0, today_visits=0,
                     is_new_visit=False, snapshot_path=f.get("_snapshot_path", ""),
-                    crop_img=f.get("_crop_img"), now=now
+                    crop_img=f.get("_crop_img"), now=now, cam_room=room
                 )
             elif av and av.get("visitor_code"):
                 vcode = str(av["visitor_code"]).upper()
@@ -569,7 +579,7 @@ class MultiCamPatrolWorker:
                         cam_id=cam_id, cam_title=title, label=vcode, category="stranger",
                         confidence=96.0, is_auto_visitor=True, visit_count=vcount, today_visits=vtoday,
                         is_new_visit=True, snapshot_path=av.get("snapshot_path", ""),
-                        crop_img=None, now=now
+                        crop_img=None, now=now, cam_room=room
                     )
 
         # Refresh active VIS-xxx presence map for this camera:
@@ -588,6 +598,12 @@ class MultiCamPatrolWorker:
         with self._lock:
             self._cam_active_vis[cam_id] = next_vis_map
             self._cam_vis_misses[cam_id] = next_miss_map
+            if room_low:
+                rm_map = self._room_active_vis.setdefault(room_low, {})
+                for code in seen_vis_this_frame:
+                    rm_map[code] = now
+                prune_rm = max(120.0, float(self._room_dedup_sec) * 2.0)
+                self._room_active_vis[room_low] = {c: t for c, t in rm_map.items() if (now - t) <= prune_rm}
             for code in seen_vis_this_frame:
                 self._global_active_vis[code] = now
             # Prune stale global presence entries (> 120s unseen on ALL cameras)
@@ -655,6 +671,7 @@ class MultiCamPatrolWorker:
             "camera_id": cam_id,
             "title": title,
             "city": city,
+            "room": room,
             "streamPath": stream_path,
             "status": "online",
             "source": source_used,
@@ -686,15 +703,33 @@ class MultiCamPatrolWorker:
         is_new_visit: bool,
         snapshot_path: str,
         crop_img: Optional[np.ndarray],
-        now: float
+        now: float,
+        cam_room: str = ""
     ):
-        # Debounce registered staff per camera (30s) so logs stay crisp & meaningful
+        room_clean = str(cam_room or "").strip()
+        room_low = room_clean.lower()
+        room_dedup_sec = float(max(10, int(getattr(self, "_room_dedup_sec", 60) or 60)))
+
+        # Debounce registered staff per camera (30s) AND across same-room cameras (room_dedup_sec)
         if not is_auto_visitor:
             key = f"{cam_id}:{label.lower()}"
             last_t = self._last_logged_staff.get(key, 0.0)
             if (now - last_t) < 30.0:
                 return
+            if room_low:
+                rkey = f"{room_low}:{label.lower()}"
+                prev_rm = self._last_logged_room_entity.get(rkey)
+                if prev_rm and (now - float(prev_rm[0])) < room_dedup_sec:
+                    return
+                self._last_logged_room_entity[rkey] = (now, cam_id)
             self._last_logged_staff[key] = now
+        elif room_low:
+            # Auto-ID VIS-xxx: suppress cross-camera double-counting within the SAME room
+            rkey = f"{room_low}:{label.lower()}"
+            prev_rm = self._last_logged_room_entity.get(rkey)
+            if prev_rm and str(prev_rm[1]) != str(cam_id) and (now - float(prev_rm[0])) < room_dedup_sec:
+                return
+            self._last_logged_room_entity[rkey] = (now, cam_id)
 
         snap = snapshot_path
         if not snap and crop_img is not None:
@@ -708,6 +743,7 @@ class MultiCamPatrolWorker:
                 "time_str": datetime.fromtimestamp(now).strftime("%H:%M:%S"),
                 "camera_id": cam_id,
                 "camera_title": cam_title,
+                "camera_room": room_clean,
                 "label": label,
                 "category": category,
                 "confidence": round(float(confidence), 1),
@@ -725,6 +761,7 @@ class MultiCamPatrolWorker:
             "category": "stranger" if is_auto_visitor else category,
             "camera_id": cam_id,
             "camera_title": cam_title,
+            "camera_room": room_clean,
             "direction": "melintas",
             "confidence": round(float(confidence), 1),
             "person_id": label if is_auto_visitor else "",

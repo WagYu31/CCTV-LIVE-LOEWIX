@@ -135,7 +135,8 @@ if (!isset($db['ai_settings']) || !is_array($db['ai_settings'])) {
         'min_confidence_face' => 85,
         'min_confidence_anpr' => 80,
         'auto_visitor_enabled' => true,
-        'auto_visitor_cooldown_sec' => 5
+        'auto_visitor_cooldown_sec' => 5,
+        'room_dedup_window_sec' => 60
     ];
 } else {
     if (!array_key_exists('auto_visitor_enabled', $db['ai_settings'])) {
@@ -143,6 +144,9 @@ if (!isset($db['ai_settings']) || !is_array($db['ai_settings'])) {
     }
     if (!array_key_exists('auto_visitor_cooldown_sec', $db['ai_settings'])) {
         $db['ai_settings']['auto_visitor_cooldown_sec'] = 5;
+    }
+    if (!array_key_exists('room_dedup_window_sec', $db['ai_settings'])) {
+        $db['ai_settings']['room_dedup_window_sec'] = 60;
     }
 }
 
@@ -1723,6 +1727,12 @@ if ($action === 'update_ai_settings') {
         if ($cd > 86400) $cd = 86400;
         $cur['auto_visitor_cooldown_sec'] = $cd;
     }
+    if (isset($_POST['room_dedup_window_sec'])) {
+        $rd = (int)$_POST['room_dedup_window_sec'];
+        if ($rd < 10) $rd = 10;
+        if ($rd > 3600) $rd = 3600;
+        $cur['room_dedup_window_sec'] = $rd;
+    }
 
     $db['ai_settings'] = $cur;
     save_db_data($db);
@@ -1775,6 +1785,42 @@ function calc_face_descriptor_distance($desc1, $desc2) {
     return sqrt($sum);
 }
 
+/**
+ * Build camera_id -> room map and distinct room summary list from $db['cameras'].
+ */
+function buildCameraRoomLookup($db) {
+    $byId = [];
+    $roomsMap = [];
+    foreach (($db['cameras'] ?? []) as $cam) {
+        $cid = (int)($cam['id'] ?? 0);
+        $room = trim((string)($cam['room'] ?? ''));
+        if ($cid > 0) {
+            $byId[$cid] = $room;
+        }
+        if ($room !== '') {
+            $rk = strtolower($room);
+            if (!isset($roomsMap[$rk])) {
+                $roomsMap[$rk] = ['name' => $room, 'camera_count' => 0, 'camera_ids' => []];
+            }
+            $roomsMap[$rk]['camera_count']++;
+            if ($cid > 0) $roomsMap[$rk]['camera_ids'][] = $cid;
+        }
+    }
+    return ['by_id' => $byId, 'rooms' => array_values($roomsMap)];
+}
+
+/**
+ * Resolve a log entry's room: prefer live camera assignment (so newly grouped rooms cover
+ * earlier logs from those cameras retroactively), falling back to stored camera_room.
+ */
+function resolveLogCameraRoom($log, $camRoomById) {
+    $cid = (int)($log['camera_id'] ?? 0);
+    if ($cid > 0 && isset($camRoomById[$cid]) && $camRoomById[$cid] !== '') {
+        return $camRoomById[$cid];
+    }
+    return trim((string)($log['camera_room'] ?? ''));
+}
+
 // 7. LOG VISITOR / STRANGER DETECTION EVENT
 if ($action === 'log_visitor_event') {
     $now = date('Y-m-d H:i:s');
@@ -1785,6 +1831,12 @@ if ($action === 'log_visitor_event') {
     $category = trim($_POST['category'] ?? 'stranger'); // employee | vip | stranger | guest | blacklist
     $cameraId = (int)($_POST['camera_id'] ?? 5001);
     $cameraTitle = trim($_POST['camera_title'] ?? 'CCTV Camera');
+    $camRoomLookup = buildCameraRoomLookup($db);
+    $camRoomById = $camRoomLookup['by_id'];
+    $cameraRoom = trim((string)($_POST['camera_room'] ?? ''));
+    if ($cameraRoom === '' && isset($camRoomById[$cameraId])) {
+        $cameraRoom = $camRoomById[$cameraId];
+    }
     $direction = trim($_POST['direction'] ?? 'melintas'); // masuk | keluar | melintas
     $confidence = (float)($_POST['confidence'] ?? 95.0);
     $personId = trim($_POST['person_id'] ?? '');
@@ -1872,6 +1924,77 @@ if ($action === 'log_visitor_event') {
         }
     }
 
+    // Same-room cross-camera anti-double-counting deduplication (Opsi B):
+    // When multiple cameras monitor the SAME room (e.g. CH 2 & CH 3 in "L12 LT3"), seeing the same
+    // person on another camera in that room within room_dedup_window_sec (default 60s) updates their
+    // last_seen & attaches the secondary camera to the existing visit row WITHOUT incrementing visits!
+    if ($matchedProfile && $cameraRoom !== '' && isset($db['ai_logs']) && is_array($db['ai_logs'])) {
+        $roomDedupSec = max(10, min(3600, (int)($db['ai_settings']['room_dedup_window_sec'] ?? 60)));
+        $nowTs = strtotime($now);
+        $matchIdUp = strtoupper(trim((string)($matchedProfile['id'] ?? '')));
+        $matchNameLow = strtolower(trim((string)($matchedProfile['name'] ?? '')));
+        $dedupIdx = -1;
+
+        foreach ($db['ai_logs'] as $lIdx => $lEntry) {
+            $lTs = strtotime((string)($lEntry['timestamp'] ?? ''));
+            if ($lTs <= 0) continue;
+            $ageSec = $nowTs - $lTs;
+            if ($ageSec > $roomDedupSec) {
+                break; // ai_logs is ordered newest-first
+            }
+            if ($ageSec < -5) continue;
+
+            $samePerson = (
+                ($matchIdUp !== '' && strtoupper(trim((string)($lEntry['visitor_id'] ?? ''))) === $matchIdUp)
+                || ($matchNameLow !== '' && strtolower(trim((string)($lEntry['label'] ?? ''))) === $matchNameLow)
+            );
+            if (!$samePerson) continue;
+
+            $lRoom = resolveLogCameraRoom($lEntry, $camRoomById);
+            if ($lRoom === '' || strcasecmp($lRoom, $cameraRoom) !== 0) continue;
+
+            $isDiffCamSameRoom = ((int)($lEntry['camera_id'] ?? 0) !== $cameraId);
+            $isSameCamStaffDup = (!$isDiffCamSameRoom && $autoVisitorId === '' && $ageSec <= min(25, $roomDedupSec));
+            if ($isDiffCamSameRoom || $isSameCamStaffDup) {
+                $dedupIdx = $lIdx;
+                break;
+            }
+        }
+
+        if ($dedupIdx >= 0) {
+            $matchedProfile['last_seen'] = $now;
+            $matchedProfile['last_camera_room'] = $cameraRoom;
+            $db['ai_logs'][$dedupIdx]['camera_room'] = $cameraRoom;
+            $origCamTitle = trim((string)($db['ai_logs'][$dedupIdx]['camera_title'] ?? ''));
+            if ($cameraTitle !== '' && strcasecmp($origCamTitle, $cameraTitle) !== 0) {
+                $alsoCams = is_array($db['ai_logs'][$dedupIdx]['also_cameras'] ?? null)
+                    ? $db['ai_logs'][$dedupIdx]['also_cameras']
+                    : [];
+                $alreadyListed = false;
+                foreach ($alsoCams as $ac) {
+                    if (strcasecmp((string)$ac, $cameraTitle) === 0) {
+                        $alreadyListed = true;
+                        break;
+                    }
+                }
+                if (!$alreadyListed) {
+                    $alsoCams[] = $cameraTitle;
+                    $db['ai_logs'][$dedupIdx]['also_cameras'] = $alsoCams;
+                }
+            }
+            save_db_data($db);
+            echo json_encode([
+                'success' => true,
+                'deduplicated' => true,
+                'dedup_reason' => 'same_room',
+                'room' => $cameraRoom,
+                'visitor' => $matchedProfile,
+                'log' => $db['ai_logs'][$dedupIdx]
+            ]);
+            exit;
+        }
+    }
+
     // Update existing profile or create new one
     if ($matchedProfile) {
         if ($countVisitFlag) {
@@ -1892,6 +2015,7 @@ if ($action === 'log_visitor_event') {
         $matchedProfile['last_seen'] = $now;
         $matchedProfile['last_camera_id'] = $cameraId;
         $matchedProfile['last_camera_title'] = $cameraTitle;
+        $matchedProfile['last_camera_room'] = $cameraRoom;
         $matchedProfile['last_direction'] = $direction;
         if (!empty($snapshotPath)) {
             $matchedProfile['last_snapshot'] = $snapshotPath;
@@ -1934,6 +2058,7 @@ if ($action === 'log_visitor_event') {
             ],
             'last_camera_id' => $cameraId,
             'last_camera_title' => $cameraTitle,
+            'last_camera_room' => $cameraRoom,
             'last_direction' => $direction,
             'notes' => $isAutoVis ? 'Auto-ID biometrik oleh Loewix AI Vision (Repeat-Visitor Tracker)' : ($isStranger ? 'Terdeteksi otomatis oleh AI Camera' : 'Profil terdaftar resmi'),
             'descriptor' => (is_array($descriptor) && count($descriptor) === 128) ? $descriptor : null
@@ -1948,6 +2073,7 @@ if ($action === 'log_visitor_event') {
     }
     $logId = count($db['ai_logs']) > 0 ? (max(array_column($db['ai_logs'], 'id')) + 1) : 1;
 
+    $roomDetailTag = ($cameraRoom !== '') ? " [Ruangan: {$cameraRoom}]" : '';
     $newLog = [
         'id' => $logId,
         'user_id' => $userId,
@@ -1957,12 +2083,13 @@ if ($action === 'log_visitor_event') {
         'confidence' => $confidence,
         'camera_id' => $cameraId,
         'camera_title' => $cameraTitle,
+        'camera_room' => $cameraRoom,
         'direction' => $direction,
         'snapshot' => $snapshotPath ?: ($matchedProfile['photo'] ?? ''),
         'timestamp' => $now,
         'date' => $today,
         'time' => $time,
-        'details' => "[{$direction}] {$matchedProfile['name']} di {$cameraTitle} (Total kunjungan: {$matchedProfile['total_visits']}x)"
+        'details' => "[{$direction}] {$matchedProfile['name']} di {$cameraTitle}{$roomDetailTag} (Total kunjungan: {$matchedProfile['total_visits']}x)"
     ];
 
     array_unshift($db['ai_logs'], $newLog);
@@ -2014,18 +2141,56 @@ if ($action === 'get_visitor_analytics') {
     // Lightweight (throttled 20s) sync of any VIS-xxx duplicates merged/promoted in FastAPI SQLite
     syncMergedVisitorsFromFastApi($db, false);
 
-    // Calculate Today's KPI metrics
+    $roomFilter = trim((string)($_GET['room'] ?? $_POST['room'] ?? ''));
+    if (strtolower($roomFilter) === 'all') $roomFilter = '';
+    $camRoomLookup = buildCameraRoomLookup($db);
+    $camRoomById = $camRoomLookup['by_id'];
+
+    // Calculate Today's KPI metrics (optionally scoped to selected room)
     $totalVisitsToday = 0;
     $karyawanToday = 0;
     $strangerToday = 0;
     $blacklistToday = 0;
     $todayPeopleMap = [];
-
-    // 24 Hour Traffic distribution for today
     $hourlyTraffic = array_fill(0, 24, 0);
 
+    $filteredLogs = [];
+    $roomTotalByKey = [];
+    $roomTodayByKey = [];
+    $roomLastSeenByKey = [];
+    $roomLastCamByKey = [];
+
     foreach ($db['ai_logs'] as $l) {
+        $lRoom = resolveLogCameraRoom($l, $camRoomById);
+        if ($roomFilter !== '' && strcasecmp($lRoom, $roomFilter) !== 0) {
+            continue;
+        }
+        $l['camera_room'] = $lRoom;
+        $filteredLogs[] = $l;
+
+        $vIdKey = strtoupper(trim((string)($l['visitor_id'] ?? '')));
+        $vNameKey = strtolower(trim((string)($l['label'] ?? '')));
         $logDate = $l['date'] ?? substr($l['timestamp'] ?? '', 0, 10);
+
+        if ($roomFilter !== '') {
+            if ($vIdKey !== '') {
+                $roomTotalByKey['id:' . $vIdKey] = ($roomTotalByKey['id:' . $vIdKey] ?? 0) + 1;
+                if ($logDate === $today) $roomTodayByKey['id:' . $vIdKey] = ($roomTodayByKey['id:' . $vIdKey] ?? 0) + 1;
+                if (!isset($roomLastSeenByKey['id:' . $vIdKey])) {
+                    $roomLastSeenByKey['id:' . $vIdKey] = $l['timestamp'] ?? '';
+                    $roomLastCamByKey['id:' . $vIdKey] = $l['camera_title'] ?? '';
+                }
+            }
+            if ($vNameKey !== '') {
+                $roomTotalByKey['nm:' . $vNameKey] = ($roomTotalByKey['nm:' . $vNameKey] ?? 0) + 1;
+                if ($logDate === $today) $roomTodayByKey['nm:' . $vNameKey] = ($roomTodayByKey['nm:' . $vNameKey] ?? 0) + 1;
+                if (!isset($roomLastSeenByKey['nm:' . $vNameKey])) {
+                    $roomLastSeenByKey['nm:' . $vNameKey] = $l['timestamp'] ?? '';
+                    $roomLastCamByKey['nm:' . $vNameKey] = $l['camera_title'] ?? '';
+                }
+            }
+        }
+
         if ($logDate === $today) {
             $totalVisitsToday++;
             $cat = strtolower($l['category'] ?? '');
@@ -2047,8 +2212,33 @@ if ($action === 'get_visitor_analytics') {
         }
     }
 
+    // Prepare visitor profiles (room-scoped counts when a room filter is active)
+    $profiles = [];
+    foreach ($db['visitor_profiles'] as $vp) {
+        $p = $vp;
+        unset($p['descriptor']);
+        $lCid = (int)($p['last_camera_id'] ?? 0);
+        $p['last_camera_room'] = ($lCid > 0 && !empty($camRoomById[$lCid]))
+            ? $camRoomById[$lCid]
+            : trim((string)($p['last_camera_room'] ?? ''));
+
+        if ($roomFilter !== '') {
+            $idK = 'id:' . strtoupper(trim((string)($p['id'] ?? '')));
+            $nmK = 'nm:' . strtolower(trim((string)($p['name'] ?? '')));
+            $rTot = $roomTotalByKey[$idK] ?? ($roomTotalByKey[$nmK] ?? 0);
+            if ($rTot <= 0) continue;
+            $rToday = $roomTodayByKey[$idK] ?? ($roomTodayByKey[$nmK] ?? 0);
+            $p['total_visits'] = $rTot;
+            $p['daily_visits'] = [$today => $rToday];
+            $p['last_seen'] = $roomLastSeenByKey[$idK] ?? ($roomLastSeenByKey[$nmK] ?? ($p['last_seen'] ?? ''));
+            $p['last_camera_title'] = $roomLastCamByKey[$idK] ?? ($roomLastCamByKey[$nmK] ?? ($p['last_camera_title'] ?? ''));
+            $p['last_camera_room'] = $roomFilter;
+            $p['room_filtered'] = true;
+        }
+        $profiles[] = $p;
+    }
+
     // Sort visitor profiles by today's visits, then total visits
-    $profiles = $db['visitor_profiles'];
     usort($profiles, function($a, $b) use ($today) {
         $aToday = $a['daily_visits'][$today] ?? 0;
         $bToday = $b['daily_visits'][$today] ?? 0;
@@ -2058,17 +2248,12 @@ if ($action === 'get_visitor_analytics') {
         return ($b['total_visits'] ?? 0) <=> ($a['total_visits'] ?? 0);
     });
 
-    // Strip bulky descriptors from analytics overview list for fast loading
-    $lightProfiles = array_map(function($p) {
-        unset($p['descriptor']);
-        return $p;
-    }, array_slice($profiles, 0, 50));
-
-    $recentLogs = array_slice($db['ai_logs'], 0, 50);
+    $lightProfiles = array_slice($profiles, 0, 50);
+    $recentLogs = array_slice($filteredLogs, 0, 50);
 
     $repeatVisitorsTotal = 0;
     $autoVisitorsTotal = 0;
-    foreach ($db['visitor_profiles'] as $vp) {
+    foreach ($profiles as $vp) {
         if ((int)($vp['total_visits'] ?? 0) >= 2) $repeatVisitorsTotal++;
         $vidUp = strtoupper((string)($vp['id'] ?? ''));
         if (!empty($vp['is_auto_visitor']) || str_starts_with($vidUp, 'VIS-')) $autoVisitorsTotal++;
@@ -2077,13 +2262,15 @@ if ($action === 'get_visitor_analytics') {
     echo json_encode([
         'success' => true,
         'today' => $today,
+        'active_room' => $roomFilter,
+        'rooms' => $camRoomLookup['rooms'],
         'summary' => [
             'total_visits_today' => $totalVisitsToday,
             'unique_people_today' => count($todayPeopleMap),
             'karyawan_today' => $karyawanToday,
             'stranger_today' => $strangerToday,
             'blacklist_today' => $blacklistToday,
-            'total_registered_profiles' => count($db['visitor_profiles']),
+            'total_registered_profiles' => count($profiles),
             'repeat_visitors_total' => $repeatVisitorsTotal,
             'auto_visitors_total' => $autoVisitorsTotal
         ],
@@ -2103,9 +2290,14 @@ if ($action === 'search_visitors') {
     if ($catFilter === 'repeat') $catFilter = 'all';
     $dateFilter = trim($_POST['date_filter'] ?? $_GET['date_filter'] ?? 'all');
     $camFilter = (int)($_POST['camera_id'] ?? $_GET['camera_id'] ?? 0);
+    $roomFilter = trim((string)($_POST['room'] ?? $_GET['room'] ?? ''));
+    if (strtolower($roomFilter) === 'all') $roomFilter = '';
 
     if (!isset($db['visitor_profiles'])) $db['visitor_profiles'] = [];
     if (!isset($db['ai_logs'])) $db['ai_logs'] = [];
+
+    $camRoomLookup = buildCameraRoomLookup($db);
+    $camRoomById = $camRoomLookup['by_id'];
 
     $today = date('Y-m-d');
     $startDate = '';
@@ -2124,6 +2316,9 @@ if ($action === 'search_visitors') {
     // Filter matching logs
     $matchingLogs = [];
     $matchedVisitorIds = [];
+    $matchedVisitorNames = [];
+    $scopedCountsByKey = [];
+    $scopedTodayByKey = [];
 
     foreach ($db['ai_logs'] as $l) {
         $logDate = $l['date'] ?? substr($l['timestamp'] ?? '', 0, 10);
@@ -2131,6 +2326,7 @@ if ($action === 'search_visitors') {
         $lCam = (int)($l['camera_id'] ?? 0);
         $lName = strtolower($l['label'] ?? '');
         $lVisId = strtolower($l['visitor_id'] ?? '');
+        $lRoom = resolveLogCameraRoom($l, $camRoomById);
 
         // Date check
         if (!empty($startDate)) {
@@ -2148,6 +2344,11 @@ if ($action === 'search_visitors') {
             continue;
         }
 
+        // Room check
+        if ($roomFilter !== '' && strcasecmp($lRoom, $roomFilter) !== 0) {
+            continue;
+        }
+
         // Camera check
         if ($camFilter > 0 && $lCam !== $camFilter) {
             continue;
@@ -2155,32 +2356,67 @@ if ($action === 'search_visitors') {
 
         // Keyword check
         if (!empty($keyword)) {
-            $matchKey = (str_contains($lName, $keyword) || str_contains($lVisId, $keyword) || str_contains(strtolower($l['camera_title'] ?? ''), $keyword));
+            $matchKey = (
+                str_contains($lName, $keyword)
+                || str_contains($lVisId, $keyword)
+                || str_contains(strtolower($l['camera_title'] ?? ''), $keyword)
+                || str_contains(strtolower($lRoom), $keyword)
+            );
             if (!$matchKey) continue;
         }
 
+        $l['camera_room'] = $lRoom;
         $matchingLogs[] = $l;
         if (!empty($l['visitor_id'])) {
             $matchedVisitorIds[$l['visitor_id']] = true;
+            $kId = 'id:' . strtoupper(trim((string)$l['visitor_id']));
+            $scopedCountsByKey[$kId] = ($scopedCountsByKey[$kId] ?? 0) + 1;
+            if ($logDate === $today) $scopedTodayByKey[$kId] = ($scopedTodayByKey[$kId] ?? 0) + 1;
+        }
+        if ($lName !== '') {
+            $matchedVisitorNames[$lName] = true;
+            $kNm = 'nm:' . $lName;
+            $scopedCountsByKey[$kNm] = ($scopedCountsByKey[$kNm] ?? 0) + 1;
+            if ($logDate === $today) $scopedTodayByKey[$kNm] = ($scopedTodayByKey[$kNm] ?? 0) + 1;
         }
     }
 
     // Filter matching visitor profiles
+    $hasScopedLocationFilter = ($roomFilter !== '' || $camFilter > 0);
     $matchingProfiles = [];
     foreach ($db['visitor_profiles'] as $vp) {
         $vId = $vp['id'] ?? '';
         $vName = strtolower($vp['name'] ?? '');
         $vCat = strtolower($vp['category'] ?? '');
 
-        $hasLogMatch = isset($matchedVisitorIds[$vId]);
+        $hasLogMatch = isset($matchedVisitorIds[$vId]) || ($vName !== '' && isset($matchedVisitorNames[$vName]));
         $directKeywordMatch = empty($keyword) || str_contains($vName, $keyword) || str_contains(strtolower($vId), $keyword);
         $catMatch = ($catFilter === 'all' || $vCat === $catFilter);
-        $repeatMatch = (!$repeatOnly || (int)($vp['total_visits'] ?? 0) >= 2);
 
-        if (($hasLogMatch || $directKeywordMatch) && $catMatch && $repeatMatch) {
+        $matchesScope = $hasScopedLocationFilter
+            ? ($hasLogMatch && $directKeywordMatch)
+            : ($hasLogMatch || $directKeywordMatch);
+
+        if ($matchesScope && $catMatch) {
             $p = $vp;
             unset($p['descriptor']);
-            $matchingProfiles[] = $p;
+            $lCid = (int)($p['last_camera_id'] ?? 0);
+            $p['last_camera_room'] = ($lCid > 0 && !empty($camRoomById[$lCid]))
+                ? $camRoomById[$lCid]
+                : trim((string)($p['last_camera_room'] ?? ''));
+            if ($hasScopedLocationFilter) {
+                $idK = 'id:' . strtoupper(trim((string)$vId));
+                $nmK = 'nm:' . $vName;
+                $sTot = $scopedCountsByKey[$idK] ?? ($scopedCountsByKey[$nmK] ?? 0);
+                $sTod = $scopedTodayByKey[$idK] ?? ($scopedTodayByKey[$nmK] ?? 0);
+                $p['total_visits'] = $sTot;
+                $p['daily_visits'] = [$today => $sTod];
+                if ($roomFilter !== '') $p['last_camera_room'] = $roomFilter;
+            }
+            $repeatMatch = (!$repeatOnly || (int)($p['total_visits'] ?? 0) >= 2);
+            if ($repeatMatch) {
+                $matchingProfiles[] = $p;
+            }
         }
     }
     usort($matchingProfiles, function($a, $b) {
@@ -2189,6 +2425,8 @@ if ($action === 'search_visitors') {
 
     echo json_encode([
         'success' => true,
+        'active_room' => $roomFilter,
+        'rooms' => $camRoomLookup['rooms'],
         'count_visitors' => count($matchingProfiles),
         'count_logs' => count($matchingLogs),
         'visitors' => array_slice($matchingProfiles, 0, 50),
@@ -2236,11 +2474,15 @@ if ($action === 'get_visitor_detail') {
     }
 
     // Gather all logs for this visitor
+    $camRoomLookup = buildCameraRoomLookup($db);
+    $camRoomById = $camRoomLookup['by_id'];
     $logs = [];
     $dailyBreakdown = [];
 
     foreach ($db['ai_logs'] as $l) {
         if (($l['visitor_id'] ?? '') === $profile['id'] || strtolower(trim($l['label'] ?? '')) === strtolower($profile['name'])) {
+            $lRoom = resolveLogCameraRoom($l, $camRoomById);
+            $l['camera_room'] = $lRoom;
             $logs[] = $l;
             $d = $l['date'] ?? substr($l['timestamp'] ?? '', 0, 10);
             if (!isset($dailyBreakdown[$d])) {
@@ -2249,7 +2491,8 @@ if ($action === 'get_visitor_detail') {
                     'count' => 0,
                     'first_time' => $l['timestamp'],
                     'last_time' => $l['timestamp'],
-                    'cameras' => []
+                    'cameras' => [],
+                    'rooms' => []
                 ];
             }
             $dailyBreakdown[$d]['count']++;
@@ -2261,6 +2504,9 @@ if ($action === 'get_visitor_detail') {
             }
             if (!empty($l['camera_title']) && !in_array($l['camera_title'], $dailyBreakdown[$d]['cameras'])) {
                 $dailyBreakdown[$d]['cameras'][] = $l['camera_title'];
+            }
+            if ($lRoom !== '' && !in_array($lRoom, $dailyBreakdown[$d]['rooms'])) {
+                $dailyBreakdown[$d]['rooms'][] = $lRoom;
             }
         }
     }

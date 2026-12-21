@@ -234,14 +234,24 @@ if ($action === 'get_cameras') {
 
     // Filter cameras for customer if not super_admin
     $result = [];
+    $roomsCount = [];
     foreach ($cameras as $c) {
         if ($currentUserRole === 'super_admin' || (int)($c['user_id'] ?? 0) === (int)$currentUserId) {
-            // Standardize HLS URL and streamPath
+            // Standardize HLS URL, streamPath, and room grouping field
             if (empty($c['streamPath'])) {
                 $c['streamPath'] = 'cam_live_' . $c['id'];
             }
             if (empty($c['hls_url'])) {
                 $c['hls_url'] = "https://stream.loewixcctv.com/{$c['streamPath']}/index.m3u8";
+            }
+            $c['room'] = trim((string)($c['room'] ?? ''));
+            if ($c['room'] !== '') {
+                $rKey = strtolower($c['room']);
+                if (!isset($roomsCount[$rKey])) {
+                    $roomsCount[$rKey] = ['name' => $c['room'], 'count' => 0, 'camera_ids' => []];
+                }
+                $roomsCount[$rKey]['count']++;
+                $roomsCount[$rKey]['camera_ids'][] = (int)$c['id'];
             }
             $result[] = $c;
         }
@@ -250,7 +260,8 @@ if ($action === 'get_cameras') {
     echo json_encode([
         'success' => true,
         'count' => count($result),
-        'cameras' => $result
+        'cameras' => $result,
+        'rooms' => array_values($roomsCount)
     ]);
     exit;
 }
@@ -313,6 +324,7 @@ if ($action === 'save_camera') {
     $camId = (int)($_POST['id'] ?? 0);
     $title = trim($_POST['title'] ?? '');
     $city = trim($_POST['city'] ?? 'Local');
+    $room = trim($_POST['room'] ?? '');
     $connType = trim($_POST['connection_type'] ?? 'rtsp');
     $rtspUrl = trim($_POST['rtsp_url'] ?? '');
     $hlsUrl = trim($_POST['hls_url'] ?? '');
@@ -363,6 +375,7 @@ if ($action === 'save_camera') {
 
                 $c['title'] = $title;
                 $c['city'] = $city;
+                $c['room'] = $room;
                 $c['connection_type'] = $connType;
                 $c['rtsp_url'] = $effectiveRtspUrl;
                 $postedHlsUrl = trim((string)($_POST['hls_url'] ?? ''));
@@ -398,6 +411,7 @@ if ($action === 'save_camera') {
             'user_id' => (int)$currentUserId,
             'title' => $title,
             'city' => $city,
+            'room' => $room,
             'connection_type' => $connType,
             'rtsp_url' => $rtspUrl,
             'hls_url' => $hlsUrl,

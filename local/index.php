@@ -1388,6 +1388,107 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       flex-shrink: 0;
     }
 
+    /* Room / Zone Grouping Controls (Opsi B) */
+    .room-filter-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.55rem;
+      flex-wrap: wrap;
+      padding: 0.55rem 0.8rem;
+      margin-bottom: 0.9rem;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-left: 3px solid #14B8A6;
+      border-radius: var(--radius-sm);
+    }
+    .room-filter-pills {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+      flex-wrap: wrap;
+    }
+    .room-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      min-block-size: 28px;
+      padding: 0.18rem 0.62rem;
+      border-radius: 4px;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-color);
+      color: var(--text-secondary);
+      font-size: 0.74rem;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    .room-pill:hover {
+      background: var(--bg-hover);
+      border-color: var(--border-strong);
+      color: var(--text-main);
+    }
+    .room-pill.active {
+      background: rgba(20, 184, 166, 0.16);
+      border-color: #14B8A6;
+      color: #5EEAD4;
+      font-weight: 600;
+    }
+    .room-pill .room-pill-count {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      opacity: 0.85;
+      padding: 0.04rem 0.32rem;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .room-badge-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.28rem;
+      font-family: var(--font-mono);
+      font-size: 0.64rem;
+      font-weight: 600;
+      color: #5EEAD4;
+      background: rgba(20, 184, 166, 0.12);
+      border: 1px solid rgba(20, 184, 166, 0.32);
+      border-radius: 3px;
+      padding: 0.06rem 0.38rem;
+      white-space: nowrap;
+    }
+    .ai-channel-room-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.24rem;
+      padding: 0.12rem 0.28rem;
+      border-radius: 4px;
+      background: rgba(20, 184, 166, 0.06);
+      border: 1px solid rgba(20, 184, 166, 0.26);
+      flex-shrink: 0;
+    }
+    .ai-channel-room-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.24rem;
+      padding: 0.14rem 0.42rem;
+      border-radius: 3px;
+      background: transparent;
+      border: 1px solid transparent;
+      color: #5EEAD4;
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .ai-channel-room-tag:hover,
+    .ai-channel-room-tag.active {
+      background: rgba(20, 184, 166, 0.18);
+      border-color: rgba(20, 184, 166, 0.48);
+    }
+
     /* Tripwire Counter Strip */
     .ai-tripwire-bar {
       display: flex;
@@ -2128,11 +2229,14 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     }
     .toolbar-inputs-grid {
       display: grid;
-      grid-template-columns: 2fr 1fr 1fr 1fr auto;
-      gap: 0.65rem;
+      grid-template-columns: 1.7fr 1fr 1fr 1fr 1fr auto;
+      gap: 0.6rem;
       align-items: center;
     }
-    @media (max-width: 992px) {
+    @media (max-width: 1120px) {
+      .toolbar-inputs-grid { grid-template-columns: 1fr 1fr 1fr; }
+    }
+    @media (max-width: 720px) {
       .toolbar-inputs-grid { grid-template-columns: 1fr 1fr; }
     }
     @media (max-width: 600px) {
@@ -2502,6 +2606,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         </div>
       </div>
 
+      <!-- Room / Zone Filter Bar (Channel CCTV) -->
+      <div id="cctv-room-filter-bar" class="room-filter-bar" style="display: none;"></div>
+
       <!-- Camera Cards Grid Container -->
       <div id="camera-list-container" class="camera-grid">
         <!-- Injected by JavaScript -->
@@ -2655,9 +2762,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               <button type="button" id="btn-toggle-multicam-wall" class="ai-nvr-btn" onclick="toggleMultiCamWall()" title="Pantau &amp; scan AI semua kamera sekaligus dalam Grid Multi-Cam">
                 <i class="fas fa-th" style="font-size: 0.68rem;"></i> Semua Kamera (AI Wall)
               </button>
-              <div id="ai-wall-layout-controls" style="display: none; align-items: center; gap: 0.25rem;">
+              <div id="ai-wall-layout-controls" style="display: none; align-items: center; gap: 0.25rem; flex-wrap: wrap;">
                 <button type="button" id="btn-wall-cols-2" class="ai-btn-pill" onclick="setMultiCamWallCols(2)" title="Tampilan Grid 2x2">2&times;2</button>
                 <button type="button" id="btn-wall-cols-3" class="ai-btn-pill active" onclick="setMultiCamWallCols(3)" title="Tampilan Grid 3x2 (6 Kamera)">3&times;2</button>
+                <span id="ai-wall-room-pills" style="display: inline-flex; align-items: center; gap: 0.25rem; flex-wrap: wrap; margin-left: 0.2rem;"></span>
               </div>
               <div class="ai-channel-strip" id="ai-channel-quick-pills">
                 <!-- Populated dynamically -->
@@ -2989,6 +3097,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           </div>
         </div>
 
+        <!-- Room / Zone Filter & Anti-Double-Count Bar -->
+        <div id="analytics-room-filter-bar" class="room-filter-bar" style="margin-bottom: 0; display: none;"></div>
+
         <!-- Segmented Analytics KPI Strip -->
         <div class="telemetry-strip" style="margin-bottom: 0;">
           <div class="telemetry-cell">
@@ -3078,6 +3189,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                 <option value="yesterday">Kemarin</option>
                 <option value="last_7_days">7 Hari Terakhir</option>
                 <option value="last_30_days">30 Hari Terakhir</option>
+              </select>
+            </div>
+            <div>
+              <select id="investigation-room-select" class="form-control" onchange="onAnalyticsRoomSelectChange(this.value)">
+                <option value="">Semua Ruangan</option>
               </select>
             </div>
             <div>
@@ -3277,6 +3393,13 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           <div class="form-group">
             <label for="cust-cam-title">Nama Kamera / Lokasi</label>
             <input type="text" id="cust-cam-title" class="form-control" placeholder="Contoh: Kamera Depan Gudang / Parkiran" required>
+          </div>
+
+          <div class="form-group">
+            <label for="cust-cam-room">Ruangan / Grup Kamera <span style="color: #5EEAD4; font-weight: 500; font-size: 0.72rem;">(Opsional · Anti Hitung Dobel)</span></label>
+            <input type="text" id="cust-cam-room" list="camera-rooms-datalist" class="form-control" placeholder="Contoh: L12 LT3, Ruang L8, Lobby (samakan untuk kamera 1 ruangan)">
+            <datalist id="camera-rooms-datalist"></datalist>
+            <span class="form-helper">Isi nama ruangan yang <strong>sama</strong> untuk kamera di satu ruangan (mis. CH 2 &amp; CH 3 &rarr; <code>L12 LT3</code>) agar dikelompokkan &amp; kunjungan orang tidak terhitung dobel.</span>
           </div>
 
           <div class="form-row">
@@ -4189,13 +4312,158 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       window.location.reload();
     }
 
+    // ==================== ROOM / ZONE GROUPING HELPERS (OPSI B) ====================
+    let activeCctvRoomFilter = 'all';
+    let activeWallRoomFilter = 'all';
+    let activeAnalyticsRoomFilter = '';
+    let roomDedupWindowSec = 60;
+
+    function getCameraRoomName(cam) {
+      return String((cam && cam.room) ? cam.room : '').trim();
+    }
+
+    function getDistinctCameraRooms() {
+      const map = new Map();
+      let unassignedCount = 0;
+      (localCameras || []).forEach((cam, idx) => {
+        const rm = getCameraRoomName(cam);
+        if (!rm) {
+          unassignedCount++;
+          return;
+        }
+        const key = rm.toLowerCase();
+        if (!map.has(key)) {
+          map.set(key, { name: rm, cameras: [], indices: [], count: 0 });
+        }
+        const entry = map.get(key);
+        entry.cameras.push(cam);
+        entry.indices.push(idx);
+        entry.count++;
+      });
+      return { rooms: Array.from(map.values()), unassignedCount };
+    }
+
+    function refreshCameraRoomDatalist() {
+      const dl = document.getElementById('camera-rooms-datalist');
+      const { rooms } = getDistinctCameraRooms();
+      if (dl) {
+        dl.innerHTML = rooms.map(r => `<option value="${escapeHtml(r.name)}"></option>`).join('');
+      }
+      const invRoom = document.getElementById('investigation-room-select');
+      if (invRoom) {
+        const prevVal = activeAnalyticsRoomFilter || invRoom.value || '';
+        invRoom.innerHTML = '<option value="">Semua Ruangan</option>' +
+          rooms.map(r => `<option value="${escapeHtml(r.name)}">${escapeHtml(r.name)} (${r.count} CH)</option>`).join('');
+        invRoom.value = rooms.some(r => r.name.toLowerCase() === prevVal.toLowerCase())
+          ? (rooms.find(r => r.name.toLowerCase() === prevVal.toLowerCase()).name)
+          : '';
+      }
+    }
+
+    function getFilteredCctvCameras() {
+      if (!Array.isArray(localCameras)) return [];
+      if (activeCctvRoomFilter === 'all') return localCameras;
+      if (activeCctvRoomFilter === '__unassigned__') {
+        return localCameras.filter(c => !getCameraRoomName(c));
+      }
+      const target = activeCctvRoomFilter.toLowerCase();
+      return localCameras.filter(c => getCameraRoomName(c).toLowerCase() === target);
+    }
+
+    function getActiveWallCameras() {
+      if (!Array.isArray(localCameras)) return [];
+      if (!activeWallRoomFilter || activeWallRoomFilter === 'all') return localCameras;
+      const target = activeWallRoomFilter.toLowerCase();
+      const matched = localCameras.filter(c => getCameraRoomName(c).toLowerCase() === target);
+      return matched.length > 0 ? matched : localCameras;
+    }
+
+    function setCctvRoomFilter(roomVal) {
+      activeCctvRoomFilter = roomVal || 'all';
+      renderCameraGrid();
+    }
+
+    function openRoomInAIWall(roomName) {
+      const targetRoom = (roomName && roomName !== 'all') ? roomName : 'all';
+      const aiPane = document.getElementById('view-ai-pane');
+      const isAlreadyInAI = aiPane && aiPane.style.display !== 'none';
+      if (!isAlreadyInAI) {
+        switchMainTab('ai');
+        setTimeout(() => startMultiCamWall(targetRoom), 120);
+      } else {
+        startMultiCamWall(targetRoom);
+      }
+    }
+
+    function renderCctvRoomFilterBar() {
+      const bar = document.getElementById('cctv-room-filter-bar');
+      if (!bar) return;
+      const { rooms, unassignedCount } = getDistinctCameraRooms();
+      if (rooms.length === 0) {
+        activeCctvRoomFilter = 'all';
+        bar.style.display = 'none';
+        bar.innerHTML = '';
+        return;
+      }
+      // Reset stale filter if selected room no longer exists
+      if (
+        activeCctvRoomFilter !== 'all'
+        && activeCctvRoomFilter !== '__unassigned__'
+        && !rooms.some(r => r.name.toLowerCase() === activeCctvRoomFilter.toLowerCase())
+      ) {
+        activeCctvRoomFilter = 'all';
+      }
+      bar.style.display = 'flex';
+
+      let pillsHtml = `
+        <button type="button" class="room-pill ${activeCctvRoomFilter === 'all' ? 'active' : ''}" onclick="setCctvRoomFilter('all')">
+          <i class="fas fa-layer-group"></i> Semua Ruangan
+          <span class="room-pill-count">${localCameras.length}</span>
+        </button>
+      `;
+      rooms.forEach(r => {
+        const isAct = activeCctvRoomFilter.toLowerCase() === r.name.toLowerCase();
+        const safeJs = escapeHtml(r.name).replace(/'/g, "\'");
+        pillsHtml += `
+          <button type="button" class="room-pill ${isAct ? 'active' : ''}" onclick="setCctvRoomFilter('${safeJs}')">
+            <i class="fas fa-door-open"></i> ${escapeHtml(r.name)}
+            <span class="room-pill-count">${r.count} CH</span>
+          </button>
+        `;
+      });
+      if (unassignedCount > 0) {
+        pillsHtml += `
+          <button type="button" class="room-pill ${activeCctvRoomFilter === '__unassigned__' ? 'active' : ''}" onclick="setCctvRoomFilter('__unassigned__')">
+            <i class="fas fa-video"></i> Tanpa Ruangan
+            <span class="room-pill-count">${unassignedCount}</span>
+          </button>
+        `;
+      }
+
+      const activeRoomObj = (activeCctvRoomFilter !== 'all' && activeCctvRoomFilter !== '__unassigned__')
+        ? rooms.find(r => r.name.toLowerCase() === activeCctvRoomFilter.toLowerCase())
+        : null;
+      const rightActionHtml = activeRoomObj
+        ? `<button type="button" class="btn btn-secondary btn-sm" onclick="openRoomInAIWall('${escapeHtml(activeRoomObj.name).replace(/'/g, "\'")}')" title="Buka AI Wall khusus kamera di ruangan ${escapeHtml(activeRoomObj.name)}">
+            <i class="fas fa-th"></i> Pantau AI Wall: ${escapeHtml(activeRoomObj.name)}
+          </button>`
+        : `<span style="font-size: 0.72rem; color: var(--text-muted);"><i class="fas fa-shield-alt" style="color:#14B8A6; margin-right:4px;"></i>Kamera 1 ruangan otomatis anti hitung dobel</span>`;
+
+      bar.innerHTML = `<div class="room-filter-pills">${pillsHtml}</div>${rightActionHtml}`;
+    }
+
     // Open Modal Tambah Kamera Baru
     function openAddCameraModal() {
+      refreshCameraRoomDatalist();
       const titleEl = document.getElementById('camFormModalTitle');
       if (titleEl) titleEl.innerHTML = '<i class="fas fa-plus-circle text-info mr-2"></i> Tambah Kamera CCTV Baru';
 
       document.getElementById('cust-cam-id').value = '0';
       document.getElementById('cust-cam-title').value = '';
+      const roomInput = document.getElementById('cust-cam-room');
+      if (roomInput) {
+        roomInput.value = (activeCctvRoomFilter !== 'all' && activeCctvRoomFilter !== '__unassigned__') ? activeCctvRoomFilter : '';
+      }
       document.getElementById('cust-cam-city').value = 'Lokal';
       document.getElementById('cust-cam-conn-type').value = 'rtsp';
       document.getElementById('cust-cam-rtsp').value = '';
@@ -4219,6 +4487,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
     // Open Modal Edit Kamera
     function openEditCameraModal(camId) {
+      refreshCameraRoomDatalist();
       const cam = localCameras.find(c => c.id == camId);
       if (!cam) return;
 
@@ -4227,6 +4496,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
       document.getElementById('cust-cam-id').value = cam.id;
       document.getElementById('cust-cam-title').value = cam.title || '';
+      const roomInput = document.getElementById('cust-cam-room');
+      if (roomInput) roomInput.value = cam.room || '';
       document.getElementById('cust-cam-city').value = cam.city || 'Lokal';
       document.getElementById('cust-cam-conn-type').value = cam.connection_type || 'rtsp';
       document.getElementById('cust-cam-rtsp').value = cam.rtsp_url || '';
@@ -4300,6 +4571,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       fd.append('action', 'save_camera');
       fd.append('id', document.getElementById('cust-cam-id').value);
       fd.append('title', document.getElementById('cust-cam-title').value);
+      fd.append('room', (document.getElementById('cust-cam-room')?.value || '').trim());
       fd.append('city', document.getElementById('cust-cam-city').value);
       fd.append('connection_type', connType);
       fd.append('rtsp_url', rtspVal);
@@ -4356,6 +4628,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const data = await res.json();
         if (data.success) {
           localCameras = data.cameras || [];
+          refreshCameraRoomDatalist();
           renderCameraGrid();
           if (typeof updateAICameraLists === 'function') {
             updateAICameraLists();
@@ -4497,6 +4770,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       if (totalEl) totalEl.innerText = localCameras.length;
       if (onlineEl) onlineEl.innerText = localCameras.filter(c => c.status === 'online').length;
 
+      renderCctvRoomFilterBar();
+
       if (!localCameras || localCameras.length === 0) {
         stopCameraGridPreviews();
         container.style.display = 'none';
@@ -4504,15 +4779,21 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         return;
       }
 
+      const visibleCams = getFilteredCctvCameras();
       container.style.display = 'grid';
       if (emptyState) emptyState.style.display = 'none';
 
-      container.innerHTML = localCameras.map((cam, idx) => {
+      container.innerHTML = visibleCams.map((cam) => {
+        const globalIdx = localCameras.findIndex(c => String(c.id) === String(cam.id));
         const isOnline = (cam.status || 'online') === 'online';
         const connLabel = (cam.connection_type === 'xmeye_p2p') ? 'XMeye P2P' : (cam.connection_type === 'ipcamlive' ? 'IPCamLive' : 'RTSP / WebRTC');
         const rawPath = cam.rtsp_url || cam.hls_url || (cam.serial_number ? `SN: ${cam.serial_number}` : 'Stream Lokal');
         const pathMasked = maskRtspPassword(rawPath);
-        const chCode = 'CH-' + String(idx + 1).padStart(2, '0');
+        const chCode = 'CH-' + String((globalIdx >= 0 ? globalIdx : 0) + 1).padStart(2, '0');
+        const camRoom = getCameraRoomName(cam);
+        const roomBadgeHtml = camRoom
+          ? `<span class="room-badge-tag" title="Ruangan / Grup: ${escapeHtml(camRoom)}"><i class="fas fa-door-open"></i> ${escapeHtml(camRoom)}</span>`
+          : '';
 
         return `
           <div class="camera-card">
@@ -4521,7 +4802,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                 <span class="camera-ch-code">${chCode}</span>
                 <span>${escapeHtml(cam.title || ('Kamera ' + cam.id))}</span>
               </div>
-              <span class="font-mono" style="font-size: 0.68rem; color: var(--text-muted);">${escapeHtml((cam.city || 'LOKAL').toUpperCase())}</span>
+              <div style="display:flex; align-items:center; gap:0.35rem; flex-shrink:0;">
+                ${roomBadgeHtml}
+                <span class="font-mono" style="font-size: 0.68rem; color: var(--text-muted);">${escapeHtml((cam.city || 'LOKAL').toUpperCase())}</span>
+              </div>
             </div>
 
             <div class="camera-preview-thumb" onclick="playLiveStream(${cam.id})">
@@ -5166,13 +5450,31 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
       let opts = `<option value="webcam" ${currentVal === 'webcam' ? 'selected' : ''}>[LOCAL] Webcam Laptop</option>`;
       if (Array.isArray(localCameras) && localCameras.length > 0) {
-        localCameras.forEach((cam, idx) => {
+        const { rooms } = getDistinctCameraRooms();
+        const renderOpt = (cam, idx) => {
           const isSelected = String(cam.id) === currentVal ? 'selected' : '';
           const cityUpper = (cam.city || 'Lokal').toUpperCase();
           const isOnline = cam.status !== 'offline';
           const statusTag = isOnline ? 'LIVE' : 'OFF';
-          opts += `<option value="${cam.id}" ${isSelected}>[${statusTag}] CH ${idx + 1} — ${escapeHtml(cam.title || 'Kamera ' + cam.id)} (${cityUpper})</option>`;
-        });
+          const rm = getCameraRoomName(cam);
+          const rmSuffix = rm ? ` · ${escapeHtml(rm)}` : '';
+          return `<option value="${cam.id}" ${isSelected}>[${statusTag}] CH ${idx + 1} — ${escapeHtml(cam.title || 'Kamera ' + cam.id)} (${cityUpper}${rmSuffix})</option>`;
+        };
+        if (rooms.length > 0) {
+          rooms.forEach(r => {
+            opts += `<optgroup label="Ruangan: ${escapeHtml(r.name)} (${r.count} CH)">`;
+            r.cameras.forEach((cam, i) => { opts += renderOpt(cam, r.indices[i]); });
+            opts += '</optgroup>';
+          });
+          const unassigned = localCameras.map((c, idx) => ({ c, idx })).filter(x => !getCameraRoomName(x.c));
+          if (unassigned.length > 0) {
+            opts += '<optgroup label="Kamera Tanpa Ruangan">';
+            unassigned.forEach(x => { opts += renderOpt(x.c, x.idx); });
+            opts += '</optgroup>';
+          }
+        } else {
+          localCameras.forEach((cam, idx) => { opts += renderOpt(cam, idx); });
+        }
       }
       select.innerHTML = opts;
       select.value = currentVal;
@@ -5184,26 +5486,51 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
       const activeId = isMultiCamWallActive ? '__wall__' : ((currentAICamera && currentAICamera.id) ? String(currentAICamera.id) : 'webcam');
       const wallBtn = document.getElementById('btn-toggle-multicam-wall');
-      if (wallBtn) wallBtn.classList.toggle('active', Boolean(isMultiCamWallActive));
-      
+      if (wallBtn) wallBtn.classList.toggle('active', Boolean(isMultiCamWallActive && (!activeWallRoomFilter || activeWallRoomFilter === 'all')));
+
       let html = `
         <button type="button" class="ai-nvr-btn ${activeId === 'webcam' ? 'active' : ''}" onclick="startAIWebcamLive()" title="Live Webcam Laptop">
           <i class="fas fa-camera" style="font-size: 0.68rem;"></i> Webcam
         </button>
       `;
 
+      const renderCamBtn = (cam, idx) => {
+        const isActive = String(cam.id) === activeId;
+        const isOnline = cam.status !== 'offline';
+        const statusDot = isActive ? '#FFFFFF' : (isOnline ? '#18A957' : '#E53935');
+        const rm = getCameraRoomName(cam);
+        const titleAttr = rm ? `[${rm}] ${cam.title || ''}` : (cam.title || '');
+        return `
+          <button type="button" class="ai-nvr-btn ${isActive ? 'active' : ''}" onclick="changeAICamera(${cam.id})" title="${escapeHtml(titleAttr)}">
+            <span class="status-dot" style="background: ${statusDot};"></span>
+            CH ${idx + 1}
+          </button>
+        `;
+      };
+
       if (Array.isArray(localCameras) && localCameras.length > 0) {
-        localCameras.forEach((cam, idx) => {
-          const isActive = String(cam.id) === activeId;
-          const isOnline = cam.status !== 'offline';
-          const statusDot = isActive ? '#FFFFFF' : (isOnline ? '#18A957' : '#E53935');
-          html += `
-            <button type="button" class="ai-nvr-btn ${isActive ? 'active' : ''}" onclick="changeAICamera(${cam.id})" title="${escapeHtml(cam.title || '')}">
-              <span class="status-dot" style="background: ${statusDot};"></span>
-              CH ${idx + 1}
-            </button>
-          `;
-        });
+        const { rooms } = getDistinctCameraRooms();
+        if (rooms.length > 0) {
+          rooms.forEach(r => {
+            const safeJs = escapeHtml(r.name).replace(/'/g, "\'");
+            const isRoomWallActive = isMultiCamWallActive && activeWallRoomFilter.toLowerCase() === r.name.toLowerCase();
+            html += `<div class="ai-channel-room-group">
+              <button type="button" class="ai-channel-room-tag ${isRoomWallActive ? 'active' : ''}" onclick="startMultiCamWall('${safeJs}')" title="Buka AI Wall khusus ruangan ${escapeHtml(r.name)} (${r.count} kamera)">
+                <i class="fas fa-door-open" style="font-size:0.62rem;"></i> ${escapeHtml(r.name)}
+              </button>
+              ${r.cameras.map((cam, i) => renderCamBtn(cam, r.indices[i])).join('')}
+            </div>`;
+          });
+          localCameras.forEach((cam, idx) => {
+            if (!getCameraRoomName(cam)) {
+              html += renderCamBtn(cam, idx);
+            }
+          });
+        } else {
+          localCameras.forEach((cam, idx) => {
+            html += renderCamBtn(cam, idx);
+          });
+        }
       }
 
       bar.innerHTML = html;
@@ -5236,12 +5563,19 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const cityUpper = (cam.city || 'Lokal').toUpperCase();
         const connType = (cam.connection_type || 'rtsp').toUpperCase();
         const chCode = 'CH-' + String(idx + 1).padStart(2, '0');
+        const camRoom = getCameraRoomName(cam);
+        const roomChip = camRoom
+          ? `<span class="room-badge-tag" style="margin-left: 0.25rem;"><i class="fas fa-door-open"></i> ${escapeHtml(camRoom)}</span>`
+          : '';
 
         return `
           <div class="ai-cctv-card ${isActive ? 'active' : ''}">
             <div>
-              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.45rem;">
-                <span class="camera-ch-code font-mono">${chCode} &bull; ${connType}</span>
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.3rem; flex-wrap: wrap; margin-bottom: 0.45rem;">
+                <span style="display:inline-flex; align-items:center; flex-wrap:wrap; gap:0.2rem;">
+                  <span class="camera-ch-code font-mono">${chCode} &bull; ${connType}</span>
+                  ${roomChip}
+                </span>
                 <span style="display: inline-flex; align-items: center; gap: 0.35rem; font-family: var(--font-mono); font-size: 0.66rem; font-weight: 600; color: ${isOnline ? '#4AD984' : '#F26E6B'};">
                   <span class="status-indicator ${isOnline ? 'online' : 'offline'}"></span>
                   ${isOnline ? 'ONLINE' : 'OFFLINE'}
@@ -9634,11 +9968,39 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }
     }
 
-    function startMultiCamWall() {
-      const cams = Array.isArray(localCameras) ? localCameras : [];
-      if (cams.length === 0) {
+    function renderWallRoomPills() {
+      const wrap = document.getElementById('ai-wall-room-pills');
+      if (!wrap) return;
+      const { rooms } = getDistinctCameraRooms();
+      if (rooms.length === 0) {
+        wrap.innerHTML = '';
+        return;
+      }
+      let html = `<button type="button" class="ai-btn-pill ${(!activeWallRoomFilter || activeWallRoomFilter === 'all') ? 'active' : ''}" onclick="setMultiCamWallRoom('all')" title="Tampilkan semua kamera di AI Wall">Semua (${localCameras.length})</button>`;
+      rooms.forEach(r => {
+        const isAct = activeWallRoomFilter && activeWallRoomFilter.toLowerCase() === r.name.toLowerCase();
+        const safeJs = escapeHtml(r.name).replace(/'/g, "\'");
+        html += `<button type="button" class="ai-btn-pill ${isAct ? 'active' : ''}" onclick="setMultiCamWallRoom('${safeJs}')" title="Pantau hanya kamera ruangan ${escapeHtml(r.name)}"><i class="fas fa-door-open" style="font-size:0.65rem;"></i> ${escapeHtml(r.name)} (${r.count})</button>`;
+      });
+      wrap.innerHTML = html;
+    }
+
+    function setMultiCamWallRoom(roomName) {
+      startMultiCamWall(roomName || 'all');
+    }
+
+    function startMultiCamWall(roomOverride = null) {
+      if (roomOverride !== null && roomOverride !== undefined) {
+        activeWallRoomFilter = roomOverride || 'all';
+      }
+      const allCams = Array.isArray(localCameras) ? localCameras : [];
+      if (allCams.length === 0) {
         showToast('Belum ada kamera CCTV terdaftar.', 'warning');
         return;
+      }
+      const cams = getActiveWallCameras();
+      if (roomOverride && roomOverride !== 'all' && cams.length <= 4) {
+        multiCamWallCols = 2;
       }
 
       stopMultiCamWall(false);
@@ -9669,17 +10031,19 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         wall.style.display = 'grid';
         wall.classList.toggle('cols-2', multiCamWallCols === 2);
         wall.classList.toggle('cols-3', multiCamWallCols === 3);
-        wall.innerHTML = cams.map((cam, idx) => {
+        wall.innerHTML = cams.map((cam) => {
           const cid = String(cam.id);
-          const chNum = idx + 1;
+          const globalIdx = allCams.findIndex(c => String(c.id) === cid);
+          const chNum = (globalIdx >= 0 ? globalIdx : 0) + 1;
           const titleTxt = escapeHtml(cam.title || ('Kamera ' + cid));
-          const cityTxt = cam.city ? ` (${escapeHtml(cam.city)})` : '';
+          const rmName = getCameraRoomName(cam);
+          const locTxt = rmName ? ` · ${escapeHtml(rmName)}` : (cam.city ? ` (${escapeHtml(cam.city)})` : '');
           return `
             <div class="ai-wall-tile" id="ai-wall-tile-${cid}" onclick="focusCameraFromWall('${cid}')">
               <div class="ai-wall-tile-head">
                 <span class="ai-wall-badge">
                   <span class="status-indicator online" id="ai-wall-dot-${cid}" style="width:6px;height:6px;"></span>
-                  <span>[CH ${chNum}] ${titleTxt}${cityTxt}</span>
+                  <span>[CH ${chNum}] ${titleTxt}${locTxt}</span>
                 </span>
                 <div style="display:flex;align-items:center;gap:0.25rem;">
                   <span class="ai-wall-badge" id="ai-wall-mode-${cid}" style="color:#38BDF8;">LIVE</span>
@@ -9699,11 +10063,22 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         }).join('');
       }
 
+      const isRoomScoped = activeWallRoomFilter && activeWallRoomFilter !== 'all';
+      const wallLabel = isRoomScoped
+        ? `AI Wall · Ruangan ${escapeHtml(activeWallRoomFilter)} (${cams.length} CH)`
+        : `Multi-Cam AI Wall (${cams.length} Kamera Aktif)`;
       const footerCam = document.getElementById('ai-footer-cam-name');
-      if (footerCam) footerCam.innerHTML = `<i class="fas fa-th text-info mr-1"></i> Multi-Cam AI Wall (${cams.length} Kamera Aktif)`;
+      if (footerCam) footerCam.innerHTML = `<i class="fas fa-th text-info mr-1"></i> ${wallLabel}`;
       const resTag = document.getElementById('ai-feed-resolution');
-      if (resTag) resTag.innerHTML = `<i class="fas fa-th text-success mr-1"></i> AI WALL · ${cams.length} CH`;
+      if (resTag) resTag.innerHTML = isRoomScoped
+        ? `<i class="fas fa-door-open text-success mr-1"></i> ${escapeHtml(activeWallRoomFilter)} · ${cams.length} CH`
+        : `<i class="fas fa-th text-success mr-1"></i> AI WALL · ${cams.length} CH`;
 
+      const b2 = document.getElementById('btn-wall-cols-2');
+      const b3 = document.getElementById('btn-wall-cols-3');
+      if (b2) b2.classList.toggle('active', multiCamWallCols === 2);
+      if (b3) b3.classList.toggle('active', multiCamWallCols === 3);
+      renderWallRoomPills();
       if (typeof renderAICameraPills === 'function') renderAICameraPills();
 
       // Connect each camera stream staggered slightly (80ms) so ICE handshakes settle cleanly
@@ -9764,10 +10139,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     }
 
     function toggleMultiCamWall() {
-      if (isMultiCamWallActive) {
+      if (isMultiCamWallActive && (!activeWallRoomFilter || activeWallRoomFilter === 'all')) {
         stopMultiCamWall(true);
       } else {
-        startMultiCamWall();
+        startMultiCamWall('all');
       }
     }
 
@@ -9841,7 +10216,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         if (!isMultiCamWallActive || _wallLocalTrackBusy) return;
         if (typeof isFaceBoxOnlyMode !== 'undefined' && !isFaceBoxOnlyMode) return;
         if (typeof faceapi === 'undefined' || !faceapi.nets || !faceapi.nets.tinyFaceDetector || !faceapi.nets.tinyFaceDetector.isLoaded) return;
-        const cams = Array.isArray(localCameras) ? localCameras : [];
+        const cams = getActiveWallCameras();
         if (cams.length === 0) return;
 
         let chosen = null;
@@ -10177,8 +10552,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const wallSummaryChips = [];
       let sumScanMs = 0;
       let onlineScanCnt = 0;
+      const wallCams = getActiveWallCameras();
       if (camerasMap) {
-        for (const cam of localCameras) {
+        for (const cam of wallCams) {
           const st = camerasMap[String(cam.id)];
           if (st && st.status === 'online') {
             sumScanMs += Math.max(250, Number(st.scan_ms || 0));
@@ -10189,7 +10565,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const cycleSec = onlineScanCnt > 0 ? Math.max(5.5, Math.min(22.0, sumScanMs / 1000.0)) : 8.0;
       window._patrolCycleSec = cycleSec;
 
-      for (const cam of localCameras) {
+      for (const cam of wallCams) {
         const cid = String(cam.id);
         const st = camerasMap ? camerasMap[cid] : null;
         drawWallTileOverlay(cid, st, cycleSec);
@@ -10203,10 +10579,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }
       const badge = document.getElementById('ai-active-count-badge');
       const chipsCont = document.getElementById('ai-active-chips-container');
-      if (badge) badge.textContent = `${totalPeople} Orang (${localCameras.length} CH)`;
+      const scopeTag = (activeWallRoomFilter && activeWallRoomFilter !== 'all') ? `${activeWallRoomFilter} · ${wallCams.length} CH` : `${wallCams.length} CH`;
+      if (badge) badge.textContent = `${totalPeople} Orang (${scopeTag})`;
       if (chipsCont) {
         if (wallSummaryChips.length === 0) {
-          chipsCont.innerHTML = `<span style="color: var(--text-muted); font-size: 0.74rem;">Patrol AI memantau ${localCameras.length} kamera sekaligus — klik kamera mana saja untuk masuk mode fokus penuh.</span>`;
+          chipsCont.innerHTML = `<span style="color: var(--text-muted); font-size: 0.74rem;">Patrol AI memantau ${wallCams.length} kamera (${escapeHtml(scopeTag)}) — klik kamera mana saja untuk masuk mode fokus penuh.</span>`;
         } else {
           chipsCont.innerHTML = wallSummaryChips.slice(0, 10).map(item => {
             const cat = (item.category || '').toLowerCase();
@@ -13573,10 +13950,14 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
     async function sendVisitorLog(data) {
       try {
-        const key = (data.auto_visitor_id || data.person_id || data.label || 'stranger') + '_' + (data.camera_id || 'cam');
+        const matchedCam = (localCameras || []).find(c => String(c.id) === String(data.camera_id || ''));
+        const resolvedRoom = String(data.camera_room || (matchedCam ? getCameraRoomName(matchedCam) : '') || '').trim();
+        const scopeKey = resolvedRoom ? ('room:' + resolvedRoom.toLowerCase()) : String(data.camera_id || 'cam');
+        const key = (data.auto_visitor_id || data.person_id || data.label || 'stranger') + '_' + scopeKey;
         const now = Date.now();
-        if (!data.bypassDebounce && lastServerVisitorLogTime[key] && (now - lastServerVisitorLogTime[key] < 15000)) {
-          return; // debounce 15s per person/camera
+        const debounceMs = resolvedRoom ? Math.max(15000, (roomDedupWindowSec || 60) * 1000) : 15000;
+        if (!data.bypassDebounce && lastServerVisitorLogTime[key] && (now - lastServerVisitorLogTime[key] < debounceMs)) {
+          return; // debounce per person/camera (or per room when grouped)
         }
         lastServerVisitorLogTime[key] = now;
 
@@ -13585,6 +13966,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         fd.append('category', data.category || 'stranger');
         fd.append('camera_id', data.camera_id || 5001);
         fd.append('camera_title', data.camera_title || 'Kamera CCTV');
+        if (resolvedRoom) fd.append('camera_room', resolvedRoom);
         fd.append('direction', data.direction || 'melintas');
         fd.append('confidence', data.confidence || 95.0);
         if (data.person_id) fd.append('person_id', data.person_id);
@@ -13630,16 +14012,22 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           if (feed) feed.innerHTML = '<div style="text-align: center; padding: 1.5rem; color: #94a3b8;"><i class="fas fa-spinner fa-spin mr-2"></i> Memuat linimasa rekaman kejadian...</div>';
         }
 
-        // Populate camera filter dropdown
+        // Populate camera & room filter dropdowns (always keep in sync with latest camera edits)
         const camSelect = document.getElementById('investigation-camera-select');
-        if (camSelect && camSelect.options.length <= 1 && Array.isArray(localCameras) && localCameras.length > 0) {
-          const cur = camSelect.value;
+        if (camSelect && Array.isArray(localCameras) && localCameras.length > 0) {
+          const cur = camSelect.value || '0';
           camSelect.innerHTML = '<option value="0">Semua Kamera CCTV</option>' +
-            localCameras.map((c, i) => `<option value="${c.id}">[CH ${i + 1}] ${escapeHtml(c.title || ('Kamera ' + c.id))}</option>`).join('');
-          camSelect.value = cur || '0';
+            localCameras.map((c, i) => {
+              const rm = getCameraRoomName(c);
+              const rmLbl = rm ? ` · ${escapeHtml(rm)}` : '';
+              return `<option value="${c.id}">[CH ${i + 1}] ${escapeHtml(c.title || ('Kamera ' + c.id))}${rmLbl}</option>`;
+            }).join('');
+          camSelect.value = localCameras.some(c => String(c.id) === String(cur)) ? cur : '0';
         }
+        refreshCameraRoomDatalist();
 
-        const res = await fetch('api.php?action=get_visitor_analytics&_t=' + Date.now());
+        const roomParam = activeAnalyticsRoomFilter ? ('&room=' + encodeURIComponent(activeAnalyticsRoomFilter)) : '';
+        const res = await fetch('api.php?action=get_visitor_analytics' + roomParam + '&_t=' + Date.now());
         const data = await res.json();
         if (!data || !data.success) {
           if (!isSilent && grid) grid.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; padding: 2rem; color: #ef4444;">Gagal memuat analitik. Periksa koneksi API.</div>';
@@ -13648,7 +14036,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
         cachedAnalyticsData = data;
 
-        // Sync Auto-ID settings from backend
+        // Sync Auto-ID & Room Dedup settings from backend
         if (data.ai_settings) {
           if (data.ai_settings.auto_visitor_enabled !== undefined) {
             autoVisitorEnabled = Boolean(data.ai_settings.auto_visitor_enabled);
@@ -13656,8 +14044,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           if (data.ai_settings.auto_visitor_cooldown_sec !== undefined) {
             autoVisitorCooldownSec = Math.max(1, parseInt(data.ai_settings.auto_visitor_cooldown_sec, 10) || 5);
           }
+          if (data.ai_settings.room_dedup_window_sec !== undefined) {
+            roomDedupWindowSec = Math.max(10, parseInt(data.ai_settings.room_dedup_window_sec, 10) || 60);
+          }
           syncAutoVisitorControlsUI();
         }
+        renderAnalyticsRoomFilterBar(data.rooms || []);
 
         // KPI Counts
         const s = data.summary || {};
@@ -13825,7 +14217,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             </div>
             <div class="visitor-meta-line">
               <i class="fas fa-video text-muted"></i>
-              <span class="text-truncate">Lokasi: <strong>${escapeHtml(v.last_camera_title || 'Kamera CCTV')}</strong></span>
+              <span class="text-truncate">Lokasi: <strong>${escapeHtml(v.last_camera_title || 'Kamera CCTV')}</strong>${v.last_camera_room ? ` <span class="room-badge-tag" style="margin-left:0.25rem;"><i class="fas fa-door-open"></i> ${escapeHtml(v.last_camera_room)}</span>` : ''}</span>
             </div>
 
             ${notesHtml}
@@ -13900,9 +14292,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                 <span class="badge-cat ${badgeClass}">${catLabel}</span>
                 ${dirBadge}
               </div>
-              <div class="font-mono tabular" style="font-size: 0.72rem; color: var(--text-secondary); display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap;">
+              <div class="font-mono tabular" style="font-size: 0.72rem; color: var(--text-secondary); display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
                 <span><i class="fas fa-clock text-muted mr-1"></i>${escapeHtml(timeFmt)}</span>
-                <span><i class="fas fa-video text-muted mr-1"></i>${escapeHtml(l.camera_title || 'Kamera CCTV')}</span>
+                <span><i class="fas fa-video text-muted mr-1"></i>${escapeHtml(l.camera_title || 'Kamera CCTV')}${Array.isArray(l.also_cameras) && l.also_cameras.length > 0 ? ` <span style="color:#5EEAD4;" title="Juga terlihat oleh kamera lain di ruangan yang sama (digabung agar 1x kunjungan)">(+${escapeHtml(l.also_cameras.join(', '))})</span>` : ''}</span>
+                ${l.camera_room ? `<span class="room-badge-tag"><i class="fas fa-door-open"></i> ${escapeHtml(l.camera_room)}</span>` : ''}
                 ${l.confidence ? `<span>Akurasi ${l.confidence}%</span>` : ''}
               </div>
             </div>
@@ -13916,12 +14309,104 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }).join('');
     }
 
+    function renderAnalyticsRoomFilterBar(serverRooms) {
+      const bar = document.getElementById('analytics-room-filter-bar');
+      if (!bar) return;
+      const rooms = (Array.isArray(serverRooms) && serverRooms.length > 0)
+        ? serverRooms.map(r => ({ name: r.name, count: r.camera_count || r.count || 1 }))
+        : getDistinctCameraRooms().rooms.map(r => ({ name: r.name, count: r.count }));
+
+      if (rooms.length === 0) {
+        bar.style.display = 'none';
+        bar.innerHTML = '';
+        return;
+      }
+
+      if (activeAnalyticsRoomFilter && !rooms.some(r => r.name.toLowerCase() === activeAnalyticsRoomFilter.toLowerCase())) {
+        activeAnalyticsRoomFilter = '';
+      }
+      bar.style.display = 'flex';
+
+      let pillsHtml = `
+        <span style="font-size: 0.72rem; font-weight: 600; color: var(--text-muted); font-family: var(--font-mono); margin-right: 0.15rem;">
+          <i class="fas fa-door-open" style="color:#14B8A6;"></i> RUANGAN:
+        </span>
+        <button type="button" class="room-pill ${!activeAnalyticsRoomFilter ? 'active' : ''}" onclick="selectAnalyticsRoom('')">
+          Semua Ruangan
+        </button>
+      `;
+      rooms.forEach(r => {
+        const isAct = activeAnalyticsRoomFilter && activeAnalyticsRoomFilter.toLowerCase() === r.name.toLowerCase();
+        const safeJs = escapeHtml(r.name).replace(/'/g, "\'");
+        pillsHtml += `
+          <button type="button" class="room-pill ${isAct ? 'active' : ''}" onclick="selectAnalyticsRoom('${safeJs}')">
+            <i class="fas fa-door-open"></i> ${escapeHtml(r.name)}
+            <span class="room-pill-count">${r.count} CH</span>
+          </button>
+        `;
+      });
+
+      const dedupOpts = [
+        [30, '30 Detik'],
+        [60, '60 Detik (Default)'],
+        [120, '2 Menit'],
+        [300, '5 Menit']
+      ];
+      const dedupHtml = `
+        <label style="display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.73rem; color: var(--text-secondary); margin: 0;" title="Jika orang yang sama tertangkap 2 kamera dalam 1 ruangan dalam jeda ini, tetap dihitung 1 kunjungan">
+          <i class="fas fa-shield-alt" style="color:#14B8A6;"></i>
+          <span>Anti Dobel 1 Ruangan:</span>
+          <select id="analytics-room-dedup-select" class="form-control" onchange="updateRoomDedupWindow(this.value)" style="width: auto; min-width: 132px; height: 28px; padding: 0.1rem 0.45rem; font-size: 0.73rem;">
+            ${dedupOpts.map(([val, lbl]) => `<option value="${val}" ${Number(roomDedupWindowSec) === val ? 'selected' : ''}>${lbl}</option>`).join('')}
+          </select>
+        </label>
+      `;
+
+      bar.innerHTML = `<div class="room-filter-pills">${pillsHtml}</div>${dedupHtml}`;
+    }
+
+    function selectAnalyticsRoom(roomName) {
+      activeAnalyticsRoomFilter = String(roomName || '').trim();
+      const invRoom = document.getElementById('investigation-room-select');
+      if (invRoom) invRoom.value = activeAnalyticsRoomFilter;
+      loadVisitorAnalytics(false);
+    }
+
+    function onAnalyticsRoomSelectChange(roomVal) {
+      activeAnalyticsRoomFilter = String(roomVal || '').trim();
+      const kw = (document.getElementById('investigation-keyword-input')?.value || '').trim();
+      const cat = document.getElementById('investigation-category-select')?.value || 'all';
+      const dt = document.getElementById('investigation-date-select')?.value || 'today';
+      const cam = document.getElementById('investigation-camera-select')?.value || '0';
+      if (kw || cat !== 'all' || dt !== 'today' || cam !== '0') {
+        renderAnalyticsRoomFilterBar((cachedAnalyticsData && cachedAnalyticsData.rooms) || []);
+        executeVisitorSearch();
+      } else {
+        loadVisitorAnalytics(false);
+      }
+    }
+
+    async function updateRoomDedupWindow(val) {
+      const sec = Math.max(10, Math.min(3600, parseInt(val, 10) || 60));
+      roomDedupWindowSec = sec;
+      try {
+        const fd = new FormData();
+        fd.append('room_dedup_window_sec', String(sec));
+        await fetch('api.php?action=update_ai_settings', { method: 'POST', body: fd });
+        showToast(`Anti hitung dobel 1 ruangan diatur ke ${sec} detik`, 'success');
+      } catch (e) {
+        console.warn('updateRoomDedupWindow error:', e);
+      }
+    }
+
     async function executeVisitorSearch() {
       try {
         const keyword = (document.getElementById('investigation-keyword-input')?.value || '').trim();
         const category = document.getElementById('investigation-category-select')?.value || 'all';
         const dateFilter = document.getElementById('investigation-date-select')?.value || 'all';
+        const roomFilter = (document.getElementById('investigation-room-select')?.value || '').trim();
         const cameraId = document.getElementById('investigation-camera-select')?.value || '0';
+        activeAnalyticsRoomFilter = roomFilter;
 
         const grid = document.getElementById('analytics-visitors-grid');
         const feed = document.getElementById('analytics-timeline-feed');
@@ -13931,6 +14416,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         fd.append('keyword', keyword);
         fd.append('category', category);
         fd.append('date_filter', dateFilter);
+        fd.append('room', roomFilter);
         fd.append('camera_id', cameraId);
 
         const res = await fetch('api.php?action=search_visitors', {
@@ -13943,6 +14429,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           return;
         }
 
+        if (Array.isArray(data.rooms)) {
+          renderAnalyticsRoomFilterBar(data.rooms);
+        }
         const todayStr = (cachedAnalyticsData && cachedAnalyticsData.today) ? cachedAnalyticsData.today : null;
         renderVisitorCards(data.visitors || [], todayStr);
         renderAnalyticsTimeline(data.logs || []);
@@ -13959,6 +14448,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       if (cat) cat.value = 'all';
       const dt = document.getElementById('investigation-date-select');
       if (dt) dt.value = 'today';
+      const rm = document.getElementById('investigation-room-select');
+      if (rm) rm.value = '';
+      activeAnalyticsRoomFilter = '';
       const cam = document.getElementById('investigation-camera-select');
       if (cam) cam.value = '0';
       loadVisitorAnalytics();
@@ -14057,13 +14549,16 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           `;
           breakdown.forEach(b => {
             const cams = Array.isArray(b.cameras) && b.cameras.length > 0 ? b.cameras.join(', ') : 'Kamera CCTV';
+            const rmsHtml = Array.isArray(b.rooms) && b.rooms.length > 0
+              ? ' ' + b.rooms.map(rm => `<span class="room-badge-tag" style="margin-left:3px;">${escapeHtml(rm)}</span>`).join('')
+              : '';
             tableHtml += `
               <tr style="border-bottom: 1px solid rgba(255, 255, 255, 0.05);">
                 <td style="padding: 8px 12px; font-weight: 700; color: #fff;">${escapeHtml(b.date)}</td>
                 <td style="padding: 8px 12px; text-align: center;"><span style="background: rgba(56, 189, 248, 0.15); color: #38bdf8; padding: 2px 8px; border-radius: 9999px; font-weight: 700;">${b.count}x</span></td>
                 <td style="padding: 8px 12px; color: #cbd5e1;">${escapeHtml(b.first_time || '-')}</td>
                 <td style="padding: 8px 12px; color: #cbd5e1;">${escapeHtml(b.last_time || '-')}</td>
-                <td style="padding: 8px 12px; color: #94a3b8;">${escapeHtml(cams)}</td>
+                <td style="padding: 8px 12px; color: #94a3b8;">${escapeHtml(cams)}${rmsHtml}</td>
               </tr>
             `;
           });
@@ -14103,8 +14598,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                   <div style="font-weight: 700; font-size: 0.82rem; color: #fff;">
                     ${escapeHtml(l.details || l.label || 'Terdeteksi Melintas')}
                   </div>
-                  <div style="font-size: 0.74rem; color: #94a3b8; margin-top: 2px;">
-                    <i class="fas fa-clock text-info mr-1"></i> ${escapeHtml(tStr)} • <i class="fas fa-video text-info mr-1"></i> ${escapeHtml(l.camera_title || 'Kamera')}
+                  <div style="font-size: 0.74rem; color: #94a3b8; margin-top: 2px; display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
+                    <span><i class="fas fa-clock text-info mr-1"></i> ${escapeHtml(tStr)}</span>
+                    <span>• <i class="fas fa-video text-info mr-1"></i> ${escapeHtml(l.camera_title || 'Kamera')}${Array.isArray(l.also_cameras) && l.also_cameras.length > 0 ? ` <span style="color:#5EEAD4;">(+${escapeHtml(l.also_cameras.join(', '))})</span>` : ''}</span>
+                    ${l.camera_room ? `<span class="room-badge-tag"><i class="fas fa-door-open"></i> ${escapeHtml(l.camera_room)}</span>` : ''}
                   </div>
                 </div>
                 <button type="button" class="btn btn-outline btn-sm" data-log-id="${safeLogId}" data-ts="${safeTs}" data-cam="${safeCam}" onclick="deleteVisitorLogEntry(this)" title="Hapus baris log salah ini" style="padding: 0.2rem 0.45rem; min-block-size: 26px; color: #f87171; border-color: rgba(248,113,113,0.3); flex-shrink: 0;">
