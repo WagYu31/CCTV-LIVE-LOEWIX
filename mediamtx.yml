@@ -218,6 +218,30 @@ paths:
     runOnDemand: ffmpeg -nostdin -loglevel error -fflags nobuffer -flags low_delay -max_delay 0 -rtsp_transport tcp -timeout 15000000 -i "rtsp://127.0.0.1:$RTSP_PORT/cam_live_5038" -map 0:v:0 -map 0:a:0? -vf "scale=800:-2" -c:v libx264 -preset ultrafast -tune zerolatency -threads 2 -pix_fmt yuv420p -r 15 -g 15 -keyint_min 15 -sc_threshold 0 -b:v 550k -maxrate 750k -bufsize 550k -c:a copy -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5038_sd
     runOnDemandRestart: yes
 
+  cam_live_5039:
+    runOnDemand: sh -c 'ffmpeg -nostdin -loglevel error -fflags nobuffer -flags low_delay -max_delay 0 -probesize 3000000 -analyzeduration 3000000 -use_wallclock_as_timestamps 1 -rtsp_transport tcp -timeout 12000000 -i "rtsp://admin:@192.168.11.205:554/user=admin2&password=&channel=1&stream=0.sdp" -map 0:v:0 -map 0:a:0? -vf scale=1440:-2 -c:v libx264 -preset ultrafast -tune zerolatency -threads 1 -pix_fmt yuv420p -r 12 -g 12 -keyint_min 12 -sc_threshold 0 -b:v 1600k -maxrate 2000k -bufsize 1600k -c:a libopus -ar 48000 -ac 1 -b:a 48k -application lowdelay -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5039 || exec ffmpeg -nostdin -loglevel error -fflags nobuffer -flags low_delay -max_delay 0 -probesize 1500000 -analyzeduration 1500000 -use_wallclock_as_timestamps 1 -rtsp_transport tcp -timeout 15000000 -i "rtsp://admin:@192.168.11.205:554/user=admin2&password=&channel=1&stream=1.sdp" -map 0:v:0 -map 0:a:0? -c:v libx264 -preset ultrafast -tune zerolatency -threads 1 -pix_fmt yuv420p -r 12 -g 12 -keyint_min 12 -sc_threshold 0 -b:v 1200k -maxrate 1600k -bufsize 1200k -c:a libopus -ar 48000 -ac 1 -b:a 48k -application lowdelay -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5039'
+    runOnDemandRestart: yes
+
+  cam_live_5039_hd:
+    runOnDemand: ffmpeg -nostdin -loglevel error -fflags nobuffer -flags low_delay -max_delay 0 -rtsp_transport tcp -timeout 15000000 -i "rtsp://127.0.0.1:$RTSP_PORT/cam_live_5039" -map 0:v:0 -map 0:a:0? -vf "scale=1280:-2" -c:v libx264 -preset ultrafast -tune zerolatency -threads 2 -pix_fmt yuv420p -r 15 -g 15 -keyint_min 15 -sc_threshold 0 -b:v 1100k -maxrate 1400k -bufsize 1100k -c:a copy -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5039_hd
+    runOnDemandRestart: yes
+
+  cam_live_5039_sd:
+    runOnDemand: ffmpeg -nostdin -loglevel error -fflags nobuffer -flags low_delay -max_delay 0 -rtsp_transport tcp -timeout 15000000 -i "rtsp://127.0.0.1:$RTSP_PORT/cam_live_5039" -map 0:v:0 -map 0:a:0? -vf "scale=800:-2" -c:v libx264 -preset ultrafast -tune zerolatency -threads 2 -pix_fmt yuv420p -r 15 -g 15 -keyint_min 15 -sc_threshold 0 -b:v 550k -maxrate 750k -bufsize 550k -c:a copy -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5039_sd
+    runOnDemandRestart: yes
+
+  cam_live_5040:
+    runOnDemand: sh -c 'ffmpeg -nostdin -loglevel error -fflags nobuffer -flags low_delay -max_delay 0 -probesize 3000000 -analyzeduration 3000000 -use_wallclock_as_timestamps 1 -rtsp_transport tcp -timeout 12000000 -i "rtsp://admin:@192.168.11.164:554/user=admin2&password=&channel=1&stream=0.sdp" -map 0:v:0 -map 0:a:0? -vf scale=1440:-2 -c:v libx264 -preset ultrafast -tune zerolatency -threads 1 -pix_fmt yuv420p -r 12 -g 12 -keyint_min 12 -sc_threshold 0 -b:v 1600k -maxrate 2000k -bufsize 1600k -c:a libopus -ar 48000 -ac 1 -b:a 48k -application lowdelay -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5040 || exec ffmpeg -nostdin -loglevel error -fflags nobuffer -flags low_delay -max_delay 0 -probesize 1500000 -analyzeduration 1500000 -use_wallclock_as_timestamps 1 -rtsp_transport tcp -timeout 15000000 -i "rtsp://admin:@192.168.11.164:554/user=admin2&password=&channel=1&stream=1.sdp" -map 0:v:0 -map 0:a:0? -c:v libx264 -preset ultrafast -tune zerolatency -threads 1 -pix_fmt yuv420p -r 12 -g 12 -keyint_min 12 -sc_threshold 0 -b:v 1200k -maxrate 1600k -bufsize 1200k -c:a libopus -ar 48000 -ac 1 -b:a 48k -application lowdelay -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5040'
+    runOnDemandRestart: yes
+
+  cam_live_5040_hd:
+    runOnDemand: ffmpeg -nostdin -loglevel error -fflags nobuffer -flags low_delay -max_delay 0 -rtsp_transport tcp -timeout 15000000 -i "rtsp://127.0.0.1:$RTSP_PORT/cam_live_5040" -map 0:v:0 -map 0:a:0? -vf "scale=1280:-2" -c:v libx264 -preset ultrafast -tune zerolatency -threads 2 -pix_fmt yuv420p -r 15 -g 15 -keyint_min 15 -sc_threshold 0 -b:v 1100k -maxrate 1400k -bufsize 1100k -c:a copy -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5040_hd
+    runOnDemandRestart: yes
+
+  cam_live_5040_sd:
+    runOnDemand: ffmpeg -nostdin -loglevel error -fflags nobuffer -flags low_delay -max_delay 0 -rtsp_transport tcp -timeout 15000000 -i "rtsp://127.0.0.1:$RTSP_PORT/cam_live_5040" -map 0:v:0 -map 0:a:0? -vf "scale=800:-2" -c:v libx264 -preset ultrafast -tune zerolatency -threads 2 -pix_fmt yuv420p -r 15 -g 15 -keyint_min 15 -sc_threshold 0 -b:v 550k -maxrate 750k -bufsize 550k -c:a copy -f rtsp -pkt_size 1316 -rtsp_transport tcp rtsp://127.0.0.1:$RTSP_PORT/cam_live_5040_sd
+    runOnDemandRestart: yes
+
 
   # ==========================================
   # LOEWIX DVR 16-CHANNELS (Direct LAN 192.168.11.161 On-Demand)
