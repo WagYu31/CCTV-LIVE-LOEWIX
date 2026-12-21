@@ -3897,7 +3897,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
     function applyQualityToStreamPath(relPath, quality) {
       const q = (quality || activeStreamQuality || 'fhd').toLowerCase();
-      return String(relPath || '').replace(/^(cam_live_(?:5032|5033|5035|5036|5037|5038))(?:_(?:sd|hd|fhd))?(\/)/i, (_, base, slash) => {
+      return String(relPath || '').replace(/^(cam_live_(?:5032|5033|5035|5036|5037|5038|5039|5040))(?:_(?:sd|hd|fhd))?(\/)/i, (_, base, slash) => {
         if (q === 'sd') return `${base}_sd${slash}`;
         if (q === 'hd') return `${base}_hd${slash}`;
         return `${base}${slash}`;
