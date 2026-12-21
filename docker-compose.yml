@@ -55,6 +55,8 @@ services:
       - LOEWIX_MEDIAMTX_RTSP=rtsp://mediamtx:8555
       - LOEWIX_WEB_URL=http://web
     volumes:
+      - ./app_fastapi_server.py:/app/app_fastapi_server.py:ro
+      - ./ai_engine:/app/ai_engine:ro
       - ./data:/app/data
       - ./assets/uploads/faces:/app/assets/uploads/faces
       - ./assets/uploads/snapshots:/app/assets/uploads/snapshots

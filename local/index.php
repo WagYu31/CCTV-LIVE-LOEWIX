@@ -3276,7 +3276,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               <span id="manual-merge-selected-list" style="font-size: 0.74rem; color: var(--text-secondary);">Klik kartu <strong>VIS-...</strong> di bawah untuk mencentang (bisa pilih banyak sekaligus).</span>
             </div>
             <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-              <select id="manual-merge-target-select" class="form-control" onchange="updateManualMergeBar()" style="width: auto; min-width: 215px; height: 32px; padding: 0.15rem 0.55rem; font-size: 0.76rem;">
+              <span style="font-size: 0.73rem; color: var(--text-muted); font-weight: 600;">Gabung ke:</span>
+              <select id="manual-merge-target-select" class="form-control" onchange="updateManualMergeBar()" style="width: auto; min-width: 220px; height: 32px; padding: 0.15rem 0.55rem; font-size: 0.76rem;">
                 <option value="__vis__">Gabung jadi 1 kartu VIS saja</option>
               </select>
               <input type="text" id="manual-merge-custom-name" class="form-control" placeholder="Ketik nama orang baru..." oninput="updateManualMergeBar()" style="display: none; width: 175px; height: 32px; padding: 0.15rem 0.55rem; font-size: 0.76rem;">
@@ -3957,6 +3958,38 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#039;');
     }
+
+    // Global Enterprise Toast Notification (used across AI Patrol, Room Grouping & VIS Merge)
+    function showToast(message, type = 'info') {
+      try {
+        let stack = document.getElementById('loewix-toast-stack');
+        if (!stack) {
+          stack = document.createElement('div');
+          stack.id = 'loewix-toast-stack';
+          stack.style.cssText = 'position:fixed;bottom:18px;right:18px;z-index:99999;display:flex;flex-direction:column;gap:8px;max-width:420px;pointer-events:none;';
+          document.body.appendChild(stack);
+        }
+        const palette = {
+          success: { border: '#14B8A6', icon: 'fa-check-circle', color: '#5EEAD4' },
+          warning: { border: '#F59E0B', icon: 'fa-exclamation-triangle', color: '#FCD34D' },
+          error:   { border: '#EF4444', icon: 'fa-times-circle', color: '#FCA5A5' },
+          info:    { border: '#38BDF8', icon: 'fa-info-circle', color: '#7DD3FC' }
+        };
+        const st = palette[type] || palette.info;
+        const item = document.createElement('div');
+        item.style.cssText = `pointer-events:auto;display:flex;align-items:flex-start;gap:0.55rem;padding:0.7rem 0.9rem;border-radius:6px;background:rgba(15,20,28,0.97);border:1px solid ${st.border};border-left:4px solid ${st.border};color:#F1F5F9;font-size:0.8rem;line-height:1.4;box-shadow:0 10px 28px rgba(0,0,0,0.55);cursor:pointer;transition:opacity 0.25s ease;`;
+        item.innerHTML = `<i class="fas ${st.icon}" style="color:${st.color};margin-top:2px;flex-shrink:0;"></i><div style="flex:1;">${escapeHtml(message)}</div>`;
+        item.onclick = () => { item.style.opacity = '0'; setTimeout(() => item.remove(), 220); };
+        stack.appendChild(item);
+        setTimeout(() => {
+          item.style.opacity = '0';
+          setTimeout(() => { try { item.remove(); } catch (e) {} }, 260);
+        }, 4800);
+      } catch (e) {
+        console.log('[Toast]', type, message);
+      }
+    }
+    window.showToast = showToast;
 
     let localCameras = [];
     let currentHlsInstance = null;

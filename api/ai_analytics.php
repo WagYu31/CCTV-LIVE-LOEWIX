@@ -313,11 +313,15 @@ function mergeVisitorProfilesInDb(&$db, $sourceCodes, $targetName, $targetCatego
         if (isPhotoMissingOnDisk($t['photo'] ?? '') && !isPhotoMissingOnDisk($src['photo'] ?? '')) {
             $t['photo'] = $src['photo'];
         }
-        if (!$isAnonTarget && $sCode !== '') {
+        if ($sCode !== '') {
             $prevFrom = array_filter(array_map('trim', explode(',', (string)($t['promoted_from'] ?? ''))));
             if (!in_array($sCode, $prevFrom, true)) $prevFrom[] = $sCode;
             $t['promoted_from'] = implode(', ', $prevFrom);
-            $t['notes'] = 'Digabung otomatis dari ' . implode(', ', $prevFrom);
+            if (!$isAnonTarget) {
+                $t['notes'] = 'Digabung otomatis dari ' . implode(', ', $prevFrom);
+            } else {
+                $t['notes'] = 'Digabung manual dari ' . implode(', ', $prevFrom);
+            }
         }
         $dropIndices[$sIdx] = true;
     }
@@ -2159,6 +2163,16 @@ if ($action === 'manual_merge_visitors') {
     foreach ($sourceIds as $sid) {
         $c = strtoupper(trim((string)$sid));
         if ($c !== '') $cleanIds[$c] = true;
+    }
+    // Also pull in any prior VIS aliases recorded in promoted_from so AI SQLite retires all of them too
+    foreach (($db['visitor_profiles'] ?? []) as $vpA) {
+        $vpIdUp = strtoupper(trim((string)($vpA['id'] ?? '')));
+        if (isset($cleanIds[$vpIdUp]) && !empty($vpA['promoted_from'])) {
+            foreach (explode(',', (string)$vpA['promoted_from']) as $alias) {
+                $alUp = strtoupper(trim($alias));
+                if (str_starts_with($alUp, 'VIS-')) $cleanIds[$alUp] = true;
+            }
+        }
     }
     $cleanList = array_values(array_keys($cleanIds));
 
