@@ -2262,6 +2262,54 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     .visitor-card:hover {
       border-color: var(--border-strong);
     }
+    .visitor-card.merge-selectable {
+      cursor: pointer;
+      border-style: dashed;
+      border-color: rgba(56, 189, 248, 0.45);
+      position: relative;
+    }
+    .visitor-card.merge-selected {
+      border-style: solid;
+      border-color: #14B8A6;
+      background: rgba(20, 184, 166, 0.08);
+      box-shadow: 0 0 0 1px rgba(20, 184, 166, 0.45);
+    }
+    .vis-select-checkbox {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      border-radius: 4px;
+      border: 1.5px solid rgba(148, 163, 184, 0.6);
+      background: var(--bg-inset);
+      color: transparent;
+      font-size: 0.72rem;
+      flex-shrink: 0;
+      transition: all 0.15s ease;
+    }
+    .visitor-card.merge-selected .vis-select-checkbox {
+      border-color: #14B8A6;
+      background: #14B8A6;
+      color: #061318;
+    }
+    .manual-merge-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+      padding: 0.75rem 0.95rem;
+      margin-bottom: 0.85rem;
+      background: rgba(15, 23, 34, 0.96);
+      border: 1px solid rgba(20, 184, 166, 0.55);
+      border-left: 3px solid #14B8A6;
+      border-radius: var(--radius-sm);
+      position: sticky;
+      top: 64px;
+      z-index: 25;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
     .visitor-card-header {
       display: flex;
       align-items: center;
@@ -3088,8 +3136,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                 <option value="86400">1x / Hari (Unik Harian)</option>
               </select>
             </label>
-            <button type="button" class="btn btn-outline btn-sm" onclick="mergeDuplicateVisitorsNow(this)" title="Deteksi &amp; gabungkan otomatis profil VIS-... yang berasal dari orang yang sama" style="color: #38BDF8; border-color: rgba(56,189,248,0.4);">
+            <button type="button" class="btn btn-outline btn-sm" onclick="mergeDuplicateVisitorsNow(this)" title="Deteksi &amp; gabungkan otomatis profil VIS-... yang sangat mirip" style="color: #38BDF8; border-color: rgba(56,189,248,0.4);">
               <i class="fas fa-object-group"></i> Gabung Duplikat VIS
+            </button>
+            <button type="button" id="btn-toggle-manual-merge" class="btn btn-outline btn-sm" onclick="toggleManualMergeMode()" title="Centang beberapa kartu VIS-... secara manual lalu gabungkan ke 1 Karyawan / 1 ID VIS sekaligus" style="color: #5EEAD4; border-color: rgba(20,184,166,0.48);">
+              <i class="fas fa-check-double"></i> Pilih &amp; Gabung Manual
             </button>
             <button type="button" class="btn btn-outline btn-sm" onclick="resetAutoVisitorsPrompt()" title="Hapus seluruh ID otomatis VIS-... (Karyawan terdaftar tetap aman)" style="color: #F87171; border-color: rgba(248,113,113,0.35);">
               <i class="fas fa-trash-alt"></i> Reset ID VIS
@@ -3217,6 +3268,29 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               <span id="visitor-result-count" class="count-pill">0 Orang</span>
             </div>
             <span style="font-size: 0.74rem; color: var(--text-muted);">Diurutkan berdasarkan frekuensi kunjungan tertinggi</span>
+          </div>
+
+          <div id="manual-merge-action-bar" class="manual-merge-bar">
+            <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+              <span class="count-pill" id="manual-merge-count-badge" style="color: #5EEAD4; border-color: rgba(20,184,166,0.5);">0 VIS dipilih</span>
+              <span id="manual-merge-selected-list" style="font-size: 0.74rem; color: var(--text-secondary);">Klik kartu <strong>VIS-...</strong> di bawah untuk mencentang (bisa pilih banyak sekaligus).</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+              <select id="manual-merge-target-select" class="form-control" onchange="updateManualMergeBar()" style="width: auto; min-width: 215px; height: 32px; padding: 0.15rem 0.55rem; font-size: 0.76rem;">
+                <option value="__vis__">Gabung jadi 1 kartu VIS saja</option>
+              </select>
+              <input type="text" id="manual-merge-custom-name" class="form-control" placeholder="Ketik nama orang baru..." oninput="updateManualMergeBar()" style="display: none; width: 175px; height: 32px; padding: 0.15rem 0.55rem; font-size: 0.76rem;">
+              <label id="manual-merge-train-wrap" style="display: none; align-items: center; gap: 0.35rem; font-size: 0.73rem; color: #5EEAD4; cursor: pointer; margin: 0; white-space: nowrap;" title="Salin foto tajam dari kartu VIS yang dicentang ke database AI (sangat membantu jika orang melepas kacamata / beda sudut)">
+                <input type="checkbox" id="manual-merge-train-ai" checked style="accent-color: #14B8A6;">
+                <span>Latih foto ke AI</span>
+              </label>
+              <button type="button" id="btn-execute-manual-merge" class="btn btn-primary btn-sm" onclick="executeManualMergeVisitors(this)" disabled>
+                <i class="fas fa-compress-arrows-alt"></i> Gabungkan
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="toggleManualMergeMode(false)">
+                Batal
+              </button>
+            </div>
           </div>
 
           <div class="visitor-cards-grid" id="analytics-visitors-grid">
@@ -3356,8 +3430,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               <option value="blacklist">Blacklist / Waspada (Keamanan)</option>
             </select>
             <small id="rename-visitor-promote-hint" style="display: none; color: #5EEAD4; font-size: 0.7rem; margin-top: 4px;">
-              Saat memberi nama pada ID VIS, profil otomatis didaftarkan ke AI &amp; digabung dengan ID VIS yang cocok.
+              Saat memberi nama pada ID VIS, riwayat kunjungan digabung ke orang tersebut.
             </small>
+            <label id="rename-visitor-train-wrap" style="display: none; align-items: center; gap: 0.4rem; margin-top: 0.55rem; padding: 0.45rem 0.6rem; border-radius: var(--radius-sm); background: rgba(20,184,166,0.08); border: 1px solid rgba(20,184,166,0.3); font-size: 0.74rem; color: #5EEAD4; cursor: pointer;">
+              <input type="checkbox" id="rename-visitor-train-ai" checked style="accent-color: #14B8A6;">
+              <span>Sekalian latih foto wajah ini ke AI (bantu kenali saat lepas kacamata / sudut lain)</span>
+            </label>
           </div>
 
           <div class="form-group">
@@ -14035,6 +14113,13 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         }
 
         cachedAnalyticsData = data;
+        if (Array.isArray(data.registered_faces)) {
+          cachedRegisteredFaces = data.registered_faces;
+          if ((!Array.isArray(cachedAIFaces) || cachedAIFaces.length === 0) && data.registered_faces.length > 0) {
+            cachedAIFaces = data.registered_faces;
+          }
+          if (typeof populateManualMergeTargets === 'function') populateManualMergeTargets();
+        }
 
         // Sync Auto-ID & Room Dedup settings from backend
         if (data.ai_settings) {
@@ -14131,10 +14216,189 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }).join('');
     }
 
+    let isManualMergeMode = false;
+    let selectedMergeVisIds = new Set();
+    let cachedRegisteredFaces = [];
+    let _lastRenderedVisitors = [];
+    let _lastRenderedTodayStr = null;
+
+    function populateManualMergeTargets() {
+      const sel = document.getElementById('manual-merge-target-select');
+      if (!sel) return;
+      const prev = sel.value || '__vis__';
+      const people = (Array.isArray(cachedRegisteredFaces) && cachedRegisteredFaces.length > 0)
+        ? cachedRegisteredFaces
+        : (Array.isArray(cachedAIFaces) ? cachedAIFaces : []);
+
+      let opts = '<option value="__vis__">Gabung jadi 1 kartu VIS saja</option>';
+      if (people.length > 0) {
+        opts += '<optgroup label="Gabungkan ke Personil / Wajah Terdaftar">';
+        people.forEach(p => {
+          const nm = String(p.name || '').trim();
+          if (!nm) return;
+          const cat = String(p.category || 'employee').toLowerCase();
+          const catLbl = cat === 'vip' ? 'VIP' : (cat === 'employee' ? 'Karyawan' : (cat === 'blacklist' ? 'Waspada' : 'Tamu'));
+          opts += `<option value="reg:${escapeHtml(nm)}">${escapeHtml(nm)} (${catLbl})</option>`;
+        });
+        opts += '</optgroup>';
+      }
+      opts += '<option value="__custom__">+ Ketik Nama Orang Baru...</option>';
+      sel.innerHTML = opts;
+      if (Array.from(sel.options).some(o => o.value === prev)) {
+        sel.value = prev;
+      }
+      updateManualMergeBar();
+    }
+
+    function toggleManualMergeMode(forceState) {
+      isManualMergeMode = (typeof forceState === 'boolean') ? forceState : !isManualMergeMode;
+      if (!isManualMergeMode) {
+        selectedMergeVisIds.clear();
+      }
+      const btn = document.getElementById('btn-toggle-manual-merge');
+      if (btn) {
+        btn.classList.toggle('btn-primary', isManualMergeMode);
+        btn.classList.toggle('btn-outline', !isManualMergeMode);
+        btn.innerHTML = isManualMergeMode
+          ? '<i class="fas fa-times"></i> Tutup Mode Pilih'
+          : '<i class="fas fa-check-double"></i> Pilih &amp; Gabung Manual';
+      }
+      const bar = document.getElementById('manual-merge-action-bar');
+      if (bar) {
+        bar.style.display = isManualMergeMode ? 'flex' : 'none';
+      }
+      if (isManualMergeMode) {
+        populateManualMergeTargets();
+        if (bar) setTimeout(() => bar.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60);
+      }
+      renderVisitorCards(_lastRenderedVisitors, _lastRenderedTodayStr);
+    }
+    window.toggleManualMergeMode = toggleManualMergeMode;
+
+    function toggleSelectMergeVisitor(visId, ev) {
+      if (ev) ev.stopPropagation();
+      const code = String(visId || '').trim().toUpperCase();
+      if (!code.startsWith('VIS-')) return;
+      if (selectedMergeVisIds.has(code)) {
+        selectedMergeVisIds.delete(code);
+      } else {
+        selectedMergeVisIds.add(code);
+      }
+      const card = document.querySelector(`.visitor-card[data-vis-id="${code}"]`);
+      if (card) {
+        card.classList.toggle('merge-selected', selectedMergeVisIds.has(code));
+      }
+      updateManualMergeBar();
+    }
+    window.toggleSelectMergeVisitor = toggleSelectMergeVisitor;
+
+    function updateManualMergeBar() {
+      const codes = Array.from(selectedMergeVisIds);
+      const cntEl = document.getElementById('manual-merge-count-badge');
+      const listEl = document.getElementById('manual-merge-selected-list');
+      const sel = document.getElementById('manual-merge-target-select');
+      const customInp = document.getElementById('manual-merge-custom-name');
+      const trainWrap = document.getElementById('manual-merge-train-wrap');
+      const execBtn = document.getElementById('btn-execute-manual-merge');
+
+      if (cntEl) cntEl.textContent = `${codes.length} VIS dipilih`;
+      if (listEl) {
+        listEl.innerHTML = codes.length > 0
+          ? `<span class="font-mono" style="color:#E2E8F0;">${escapeHtml(codes.join(', '))}</span>`
+          : 'Klik kartu <strong>VIS-...</strong> di bawah untuk mencentang (bisa pilih banyak sekaligus).';
+      }
+      const targetVal = sel ? sel.value : '__vis__';
+      const isCustom = targetVal === '__custom__';
+      const isNamed = targetVal.startsWith('reg:') || isCustom;
+      if (customInp) customInp.style.display = isCustom ? 'inline-block' : 'none';
+      if (trainWrap) trainWrap.style.display = isNamed ? 'inline-flex' : 'none';
+
+      let canSubmit = false;
+      if (targetVal === '__vis__') {
+        canSubmit = codes.length >= 2;
+      } else if (isCustom) {
+        canSubmit = codes.length >= 1 && (customInp && customInp.value.trim().length > 0);
+      } else if (targetVal.startsWith('reg:')) {
+        canSubmit = codes.length >= 1;
+      }
+      if (execBtn) {
+        execBtn.disabled = !canSubmit;
+        execBtn.innerHTML = `<i class="fas fa-compress-arrows-alt"></i> Gabungkan${codes.length > 0 ? ' (' + codes.length + ')' : ''}`;
+      }
+    }
+    window.updateManualMergeBar = updateManualMergeBar;
+
+    async function executeManualMergeVisitors(btn) {
+      const codes = Array.from(selectedMergeVisIds);
+      const sel = document.getElementById('manual-merge-target-select');
+      const customInp = document.getElementById('manual-merge-custom-name');
+      const trainChk = document.getElementById('manual-merge-train-ai');
+      const targetVal = sel ? sel.value : '__vis__';
+
+      if (codes.length === 0) return;
+      let targetType = 'vis';
+      let targetName = '';
+      if (targetVal.startsWith('reg:')) {
+        targetType = 'registered';
+        targetName = targetVal.slice(4).trim();
+      } else if (targetVal === '__custom__') {
+        targetType = 'registered';
+        targetName = (customInp ? customInp.value : '').trim();
+        if (!targetName) {
+          alert('Ketik nama orang tujuan terlebih dahulu.');
+          return;
+        }
+      } else if (codes.length < 2) {
+        alert('Pilih minimal 2 kartu VIS untuk digabungkan jadi 1 kartu VIS.');
+        return;
+      }
+
+      const trainAi = (targetType === 'registered' && trainChk && trainChk.checked) ? '1' : '0';
+      const origHtml = btn ? btn.innerHTML : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Menggabung...';
+      }
+      try {
+        const fd = new FormData();
+        fd.append('action', 'manual_merge_visitors');
+        fd.append('source_ids', JSON.stringify(codes));
+        fd.append('target_type', targetType);
+        if (targetName) fd.append('target_name', targetName);
+        fd.append('train_ai', trainAi);
+
+        const res = await fetch('api.php', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!data || !data.success) {
+          showToast((data && data.message) ? data.message : 'Gagal menggabungkan kartu VIS.', 'warning');
+          return;
+        }
+        showToast(data.message || 'Kartu VIS berhasil digabungkan!', 'success');
+        selectedMergeVisIds.clear();
+        toggleManualMergeMode(false);
+        loadVisitorAnalytics(false);
+        if (targetType === 'registered' && typeof loadAIFaceData === 'function') {
+          loadAIFaceData(false);
+        }
+      } catch (err) {
+        console.error('executeManualMergeVisitors error:', err);
+        showToast('Gagal menghubungi server saat menggabungkan kartu VIS.', 'error');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = origHtml;
+        }
+      }
+    }
+    window.executeManualMergeVisitors = executeManualMergeVisitors;
+
     function renderVisitorCards(visitors, todayStr) {
       const grid = document.getElementById('analytics-visitors-grid');
       const countEl = document.getElementById('visitor-result-count');
       if (!grid) return;
+
+      _lastRenderedVisitors = Array.isArray(visitors) ? visitors : [];
+      _lastRenderedTodayStr = todayStr || null;
 
       if (!todayStr) {
         const d = new Date();
@@ -14185,9 +14449,20 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
         const notesHtml = v.notes ? `<div style="font-size: 0.74rem; color: var(--text-secondary); background: var(--bg-inset); padding: 0.4rem 0.6rem; border-radius: var(--radius-sm); border-left: 2px solid var(--accent); overflow-wrap: break-word;">${escapeHtml(v.notes)}</div>` : '';
 
+        const vidUpper = String(v.id || '').trim().toUpperCase();
+        const isSelectableVis = isManualMergeMode && vidUpper.startsWith('VIS-');
+        const isSelectedVis = isSelectableVis && selectedMergeVisIds.has(vidUpper);
+        const safeVidJs = escapeHtml(vidUpper).replace(/'/g, "\'");
+        const cardClasses = `visitor-card${isSelectableVis ? ' merge-selectable' : ''}${isSelectedVis ? ' merge-selected' : ''}`;
+        const cardClickAttr = isSelectableVis ? ` onclick="toggleSelectMergeVisitor('${safeVidJs}', event)"` : '';
+        const checkBoxHtml = isSelectableVis
+          ? `<span class="vis-select-checkbox" title="Centang untuk digabung"><i class="fas fa-check"></i></span>`
+          : '';
+
         return `
-          <div class="visitor-card">
+          <div class="${cardClasses}" data-vis-id="${escapeHtml(vidUpper)}"${cardClickAttr}>
             <div class="visitor-card-header">
+              ${checkBoxHtml}
               <div class="visitor-avatar-wrap">
                 ${avatarHtml}
               </div>
@@ -14223,10 +14498,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             ${notesHtml}
 
             <div class="visitor-actions-row">
-              <button type="button" class="btn btn-outline btn-sm" onclick="openVisitorDossier('${escapeHtml(v.id)}')" style="flex: 1;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation(); openVisitorDossier('${escapeHtml(v.id)}')" style="flex: 1;">
                 <i class="fas fa-folder-open"></i> Rekam Jejak
               </button>
-              <button type="button" class="btn btn-secondary btn-sm btn-icon-only" onclick="openRenameVisitor('${escapeHtml(v.id)}', '${escapeHtml(v.name).replace(/'/g, "\\'")}', '${v.category}', '${escapeHtml(v.notes || '').replace(/'/g, "\\'")}')" title="Beri Nama / Ubah Status" aria-label="Beri Nama">
+              <button type="button" class="btn btn-secondary btn-sm btn-icon-only" onclick="event.stopPropagation(); openRenameVisitor('${escapeHtml(v.id)}', '${escapeHtml(v.name).replace(/'/g, "\\'")}', '${v.category}', '${escapeHtml(v.notes || '').replace(/'/g, "\\'")}')" title="Beri Nama / Ubah Status" aria-label="Beri Nama">
                 <i class="fas fa-tag"></i>
               </button>
             </div>
@@ -14753,11 +15028,18 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       if (catEl) catEl.value = (isVis && (!catStr || catStr === 'stranger')) ? 'guest' : (catStr || 'guest');
       if (notesEl) notesEl.value = notes || '';
       if (hintEl) hintEl.style.display = isVis ? 'block' : 'none';
+      const trainWrapEl = document.getElementById('rename-visitor-train-wrap');
+      const trainChkEl = document.getElementById('rename-visitor-train-ai');
+      if (trainWrapEl) trainWrapEl.style.display = isVis ? 'flex' : 'none';
+      if (trainChkEl) trainChkEl.checked = true;
 
+      const knownSource = (Array.isArray(cachedAIFaces) && cachedAIFaces.length > 0)
+        ? cachedAIFaces
+        : (Array.isArray(cachedRegisteredFaces) ? cachedRegisteredFaces : []);
       if (knownWrap && knownChips) {
-        if (isVis && Array.isArray(cachedAIFaces) && cachedAIFaces.length > 0) {
+        if (isVis && knownSource.length > 0) {
           knownWrap.style.display = 'block';
-          knownChips.innerHTML = cachedAIFaces.map(f => {
+          knownChips.innerHTML = knownSource.map(f => {
             const safeN = String(f.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
             const safeC = String(f.category || 'employee').replace(/'/g, "\\'");
             const dot = f.category === 'vip' ? '#F2B53A' : (f.category === 'employee' ? '#7DB0FF' : '#9CA5B4');
@@ -14791,6 +15073,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         fd.append('name', name);
         fd.append('category', category);
         fd.append('notes', notes);
+        const trainChk = document.getElementById('rename-visitor-train-ai');
+        if (trainChk && String(visitorId).toUpperCase().startsWith('VIS-')) {
+          fd.append('train_ai', trainChk.checked ? '1' : '0');
+        }
 
         const res = await fetch('api.php?action=update_visitor_profile', {
           method: 'POST',

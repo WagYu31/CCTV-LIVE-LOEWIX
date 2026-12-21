@@ -1103,9 +1103,15 @@ class AutoVisitorRegistry:
                         sf_sim = _pair_centroid(sf_by_vid.get(keep_id), sf_by_vid.get(dup_id))
                         arc_sim = _pair_centroid(arc_by_vid.get(keep_id), arc_by_vid.get(dup_id))
                         has_arc_pair = bool(arc_by_vid.get(keep_id) and arc_by_vid.get(dup_id))
-                        # Strict centroid agreement prevents 1 polluted vector from bridging two different people
+                        # Strict centroid agreement prevents 1 polluted vector from bridging two different people,
+                        # while still catching strong ArcFace matches across pose/glasses changes (e.g. sf=0.48, arc=0.88)
                         if has_arc_pair:
-                            same_person = bool((sf_sim >= 0.54 and arc_sim >= 0.36) or (sf_sim >= 0.60 and arc_sim >= 0.28))
+                            same_person = bool(
+                                (sf_sim >= 0.54 and arc_sim >= 0.36)
+                                or (sf_sim >= 0.60 and arc_sim >= 0.28)
+                                or (sf_sim >= 0.50 and arc_sim >= 0.48)
+                                or (sf_sim >= 0.46 and arc_sim >= 0.65)
+                            )
                         else:
                             same_person = bool(sf_sim >= 0.60)
                         if not same_person:
@@ -1174,6 +1180,108 @@ class AutoVisitorRegistry:
                     conn.close()
                 logger.warning(f"Auto-merge duplicate notice: {e}")
         return merged_pairs
+
+    def merge_visitors_manual(self, source_codes: List[str], target_code: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Human-verified manual merge of 2+ anonymous VIS-xxx profiles into one surviving VIS-xxx ID.
+        Combines visit counts, transfers diverse SFace/ArcFace vectors (up to 10/model), keeps the
+        highest-quality portrait, and marks duplicates as MERGED_INTO_<keep_code>.
+        """
+        self._ensure_ready()
+        clean_codes = sorted({str(c or "").strip().upper() for c in (source_codes or []) if str(c or "").strip().upper().startswith("VIS-")})
+        t_up = str(target_code or "").strip().upper()
+        if t_up.startswith("VIS-") and t_up not in clean_codes:
+            clean_codes.append(t_up)
+
+        with self._lock:
+            active_ids = [self._code_to_id[c] for c in clean_codes if c in self._code_to_id]
+            if len(active_ids) < 2:
+                keep_code = t_up if t_up.startswith("VIS-") else (clean_codes[0] if clean_codes else "")
+                return {"success": True, "keep_code": keep_code, "merged_codes": [], "total_visits": 0}
+
+            if t_up in self._code_to_id:
+                keep_id = self._code_to_id[t_up]
+            else:
+                keep_id = min(active_ids)
+            dup_ids = [vid for vid in sorted(active_ids) if vid != keep_id]
+
+            sf_by_vid: Dict[int, List[np.ndarray]] = {}
+            for vid, vec in zip(self._sf_ids, self._sf_vecs):
+                sf_by_vid.setdefault(vid, []).append(vec)
+            arc_by_vid: Dict[int, List[np.ndarray]] = {}
+            for vid, vec in zip(self._arc_ids, self._arc_vecs):
+                arc_by_vid.setdefault(vid, []).append(vec)
+
+            keep = self._visitors[keep_id]
+            keep_code = str(keep["visitor_code"])
+            merged_codes: List[str] = []
+
+            conn = get_db_connection()
+            try:
+                cur = conn.cursor()
+                for dup_id in dup_ids:
+                    dup = self._visitors[dup_id]
+                    dup_code = str(dup["visitor_code"])
+
+                    new_total = int(keep["visit_count"]) + int(dup["visit_count"])
+                    same_day = str(keep.get("today_date", "")) == str(dup.get("today_date", ""))
+                    new_today = (int(keep["today_visits"]) + int(dup["today_visits"])) if same_day else max(int(keep["today_visits"]), int(dup["today_visits"]))
+                    new_today_date = max(str(keep.get("today_date", "")), str(dup.get("today_date", "")))
+                    new_first = min(float(keep["first_seen_ts"]), float(dup["first_seen_ts"]))
+                    new_last = max(float(keep["last_seen_ts"]), float(dup["last_seen_ts"]))
+                    new_last_visit = max(float(keep["last_visit_ts"]), float(dup["last_visit_ts"]))
+                    new_qual = float(keep.get("best_quality", 0.0))
+                    new_snap = str(keep.get("snapshot_path") or "")
+                    if float(dup.get("best_quality", 0.0)) > new_qual and dup.get("snapshot_path"):
+                        new_qual = float(dup["best_quality"])
+                        new_snap = str(dup["snapshot_path"])
+
+                    cur.execute("""
+                        UPDATE auto_visitors
+                        SET visit_count = ?, today_date = ?, today_visits = ?,
+                            first_seen_ts = ?, last_seen_ts = ?, last_visit_ts = ?,
+                            best_quality = ?, snapshot_path = ?
+                        WHERE id = ?
+                    """, (new_total, new_today_date, new_today, new_first, new_last, new_last_visit, new_qual, new_snap, keep_id))
+
+                    for mtype, store in (("sface", sf_by_vid), ("arcface", arc_by_vid)):
+                        existing_vecs = store.setdefault(keep_id, [])
+                        for dv in store.get(dup_id, []):
+                            if len(existing_vecs) >= 10:
+                                break
+                            max_s = max((float(np.dot(ev, dv)) for ev in existing_vecs), default=-1.0)
+                            if max_s <= 0.90:
+                                cur.execute(
+                                    "INSERT INTO auto_visitor_vectors (visitor_id, model_type, vector_blob, quality) VALUES (?, ?, ?, ?)",
+                                    (keep_id, mtype, dv.astype(np.float32).tobytes(), new_qual)
+                                )
+                                existing_vecs.append(dv)
+
+                    cur.execute(
+                        "UPDATE auto_visitors SET is_active = 0, promoted_to_name = ? WHERE id = ?",
+                        (f"MERGED_INTO_{keep_code}", dup_id)
+                    )
+                    keep.update({
+                        "visit_count": new_total, "today_date": new_today_date, "today_visits": new_today,
+                        "first_seen_ts": new_first, "last_seen_ts": new_last, "last_visit_ts": new_last_visit,
+                        "best_quality": new_qual, "snapshot_path": new_snap
+                    })
+                    merged_codes.append(dup_code)
+
+                conn.commit()
+                conn.close()
+                self._reload_cache_locked()
+                logger.info(f"🔗 Manually merged VIS profiles {merged_codes} -> {keep_code}")
+                return {
+                    "success": True,
+                    "keep_code": keep_code,
+                    "merged_codes": merged_codes,
+                    "total_visits": int(keep["visit_count"])
+                }
+            except Exception as e:
+                conn.close()
+                logger.warning(f"Manual merge VIS error: {e}")
+                return {"success": False, "keep_code": keep_code, "merged_codes": [], "error": str(e)}
 
     def reset_all(self) -> int:
         """Clear all anonymous auto-generated VIS-xxx profiles and their vectors."""

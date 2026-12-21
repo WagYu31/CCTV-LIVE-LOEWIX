@@ -836,6 +836,12 @@ class AutoVisitorPromoteBatchRequest(BaseModel):
     visitor_codes: List[str] = []
     promoted_to_name: str = ""
     copy_snapshots_to_face: bool = False
+    manual_verified: bool = False
+
+
+class AutoVisitorManualMergeRequest(BaseModel):
+    visitor_codes: List[str] = []
+    target_code: Optional[str] = None
 
 
 @app.get("/api/v1/visitors/auto")
@@ -930,6 +936,18 @@ def api_merge_duplicate_auto_visitors():
     }
 
 
+@app.post("/api/v1/visitors/auto/merge-manual")
+def api_merge_manual_auto_visitors(req: AutoVisitorManualMergeRequest):
+    """Human-verified manual merge of 2+ anonymous VIS-xxx profiles into one surviving VIS-xxx ID."""
+    res = auto_visitor_registry.merge_visitors_manual(req.visitor_codes, req.target_code)
+    mp = auto_visitor_registry.get_merged_and_promoted_map()
+    return {
+        **res,
+        "merged_into": mp.get("merged_into", {}),
+        "promoted_to": mp.get("promoted_to", {})
+    }
+
+
 @app.post("/api/v1/visitors/auto/promote-batch")
 def api_promote_batch_auto_visitors(req: AutoVisitorPromoteBatchRequest):
     """
@@ -993,7 +1011,12 @@ def api_promote_batch_auto_visitors(req: AutoVisitorPromoteBatchRequest):
                         sf_norm = sf_arr / nrm
                         if self_vecs:
                             max_self_dot = max(float(np.dot(sf_norm, v)) for v in self_vecs)
-                            if max_self_dot > 0.90 or max_self_dot < 0.56:
+                            # Always reject near-identical duplicates (>0.90). For automatic/unverified imports
+                            # require >=0.56; for explicit human-verified merges (e.g. taking off glasses),
+                            # trust the operator's identity confirmation after strict face & non-occlusion checks.
+                            if max_self_dot > 0.90:
+                                continue
+                            if (not req.manual_verified) and max_self_dot < 0.56:
                                 continue
                         safe_c = "".join(ch for ch in code if ch.isalnum() or ch in ("-", "_"))
                         out_path = person_dir / f"auto_vis_{safe_c}_{ts_tag}.jpg"

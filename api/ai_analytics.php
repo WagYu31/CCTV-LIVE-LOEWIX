@@ -649,7 +649,7 @@ function syncMergedVisitorsFromFastApi(&$db, $runDedup = false) {
     ];
 }
 
-function resolveAndMergeMatchingVisitors($name, $category, $roleTitle, $preferredPhoto, $imgB64, $explicitCodes = [], $excludeCodes = []) {
+function resolveAndMergeMatchingVisitors($name, $category, $roleTitle, $preferredPhoto, $imgB64, $explicitCodes = [], $excludeCodes = [], $trainAi = false) {
     $excludeMap = [];
     foreach ((array)$excludeCodes as $ec) {
         $c = strtoupper(trim((string)$ec));
@@ -662,20 +662,20 @@ function resolveAndMergeMatchingVisitors($name, $category, $roleTitle, $preferre
         if ($c !== '' && !isset($excludeMap[$c])) $codesMap[$c] = true;
     }
 
-    // ONLY merge VIS-xxx codes explicitly chosen by the user (e.g. checked chips in Quick-Tag or the
-    // card being renamed). Never silently pull in extra VIS-xxx behind the user's back or dump noisy
-    // VIS thumbnails into FAISS (which caused twins/glasses wearers to cross-contaminate galleries).
+    // ONLY merge VIS-xxx codes explicitly chosen by the user (e.g. checked chips in Quick-Tag,
+    // Manual Merge selection, or the card being renamed). Never silently pull in extra VIS-xxx.
     $allCodes = array_keys($codesMap);
     if (empty($allCodes)) {
         return ['merged_codes' => [], 'copied_angles' => 0, 'total_visits' => 0, 'target_id' => ''];
     }
 
-    // Retire in FastAPI (history-only; do NOT copy vis_VIS-*.jpg thumbnails into Triple FAISS)
+    // Retire in FastAPI; only import sharp non-occluded VIS portraits when explicitly requested by user ($trainAi=true)
     $pRes = callFastApiJson('/api/v1/visitors/auto/promote-batch', [
         'visitor_codes' => $allCodes,
         'promoted_to_name' => $name,
-        'copy_snapshots_to_face' => false
-    ], 15);
+        'copy_snapshots_to_face' => (bool)$trainAi,
+        'manual_verified' => (bool)$trainAi
+    ], 25);
     $copiedAngles = intval($pRes['copied_angles'] ?? 0);
 
     // Re-read fresh DB before merging so we never overwrite concurrent patrol logs
@@ -2108,7 +2108,162 @@ if ($action === 'log_visitor_event') {
     exit;
 }
 
+function buildRegisteredFacesSummary($db) {
+    $byLow = [];
+    foreach (($db['ai_faces'] ?? []) as $af) {
+        $nm = trim((string)($af['name'] ?? ''));
+        if (!isRealPersonName($nm)) continue;
+        $low = strtolower($nm);
+        $photo = trim((string)($af['photo'] ?? ''));
+        if (isPhotoMissingOnDisk($photo)) $photo = '';
+        $byLow[$low] = [
+            'name' => $nm,
+            'category' => strtolower(trim((string)($af['category'] ?? 'employee'))) ?: 'employee',
+            'role_title' => trim((string)($af['role_title'] ?? 'Staff')),
+            'photo' => $photo
+        ];
+    }
+    foreach (($db['visitor_profiles'] ?? []) as $vp) {
+        $nm = trim((string)($vp['name'] ?? ''));
+        $idUp = strtoupper(trim((string)($vp['id'] ?? '')));
+        if (!isRealPersonName($nm) || str_starts_with($idUp, 'VIS-')) continue;
+        $low = strtolower($nm);
+        if (!isset($byLow[$low])) {
+            $photo = trim((string)($vp['photo'] ?? ''));
+            if (isPhotoMissingOnDisk($photo)) $photo = '';
+            $cat = strtolower(trim((string)($vp['category'] ?? 'guest')));
+            if ($cat === '' || $cat === 'stranger') $cat = 'guest';
+            $byLow[$low] = [
+                'name' => $nm,
+                'category' => $cat,
+                'role_title' => trim((string)($vp['role_title'] ?? 'Tamu Resmi')),
+                'photo' => $photo
+            ];
+        }
+    }
+    $list = array_values($byLow);
+    usort($list, fn($a, $b) => strcasecmp($a['name'], $b['name']));
+    return ['list' => $list, 'by_low' => $byLow];
+}
+
 // 8. GET VISITOR INTELLIGENCE & FREQUENCY ANALYTICS
+if ($action === 'manual_merge_visitors') {
+    $sourceIds = parseVisitorCodeList($_POST['source_ids'] ?? $_GET['source_ids'] ?? '');
+    $targetType = strtolower(trim((string)($_POST['target_type'] ?? 'registered')));
+    $targetName = trim((string)($_POST['target_name'] ?? ''));
+    $targetCategory = strtolower(trim((string)($_POST['target_category'] ?? '')));
+    $trainAiRaw = strtolower(trim((string)($_POST['train_ai'] ?? '1')));
+    $trainAi = in_array($trainAiRaw, ['1', 'true', 'yes', 'on'], true);
+
+    $cleanIds = [];
+    foreach ($sourceIds as $sid) {
+        $c = strtoupper(trim((string)$sid));
+        if ($c !== '') $cleanIds[$c] = true;
+    }
+    $cleanList = array_values(array_keys($cleanIds));
+
+    if (empty($cleanList)) {
+        echo json_encode(['success' => false, 'message' => 'Pilih minimal 1 kartu VIS terlebih dahulu.']);
+        exit;
+    }
+
+    if ($targetType === 'vis') {
+        $visOnly = array_values(array_filter($cleanList, fn($c) => str_starts_with($c, 'VIS-')));
+        if (count($visOnly) < 2) {
+            echo json_encode(['success' => false, 'message' => 'Pilih minimal 2 kartu VIS untuk digabungkan menjadi 1 ID VIS.']);
+            exit;
+        }
+        // Keep the earliest/lowest VIS-xxx number as primary
+        usort($visOnly, function($a, $b) {
+            $na = (int)preg_replace('/\D+/', '', $a);
+            $nb = (int)preg_replace('/\D+/', '', $b);
+            return $na <=> $nb;
+        });
+        $keepCode = $visOnly[0];
+        $dupCodes = array_slice($visOnly, 1);
+
+        callFastApiJson('/api/v1/visitors/auto/merge-manual', [
+            'visitor_codes' => $visOnly,
+            'target_code' => $keepCode
+        ], 15);
+
+        $freshDb = get_db_data();
+        $mr = mergeVisitorProfilesInDb($freshDb, $dupCodes, $keepCode, 'stranger', 'Pengunjung Auto-ID', '');
+        if (!empty($mr['changed'])) {
+            save_db_data($freshDb);
+        }
+        $mergedList = !empty($mr['merged_codes']) ? $mr['merged_codes'] : $dupCodes;
+        echo json_encode([
+            'success' => true,
+            'target_type' => 'vis',
+            'target_id' => $keepCode,
+            'merged_codes' => $mergedList,
+            'copied_angles' => 0,
+            'total_visits' => intval($mr['total_visits'] ?? 0),
+            'message' => 'Berhasil menggabungkan ' . implode(', ', $mergedList) . " ke {$keepCode}!"
+        ]);
+        exit;
+    }
+
+    // Merge into a named / registered person (e.g. Chika, PRISKA, or new custom name)
+    if (!isRealPersonName($targetName)) {
+        echo json_encode(['success' => false, 'message' => 'Pilih nama personil terdaftar atau ketik nama tujuan yang valid.']);
+        exit;
+    }
+
+    $regInfo = buildRegisteredFacesSummary($db);
+    $foundReg = $regInfo['by_low'][strtolower($targetName)] ?? null;
+    if ($foundReg) {
+        $targetName = $foundReg['name']; // preserve exact canonical casing (e.g. "Chika")
+        if ($targetCategory === '' || $targetCategory === 'stranger') {
+            $targetCategory = $foundReg['category'];
+        }
+        $roleTitle = $foundReg['role_title'] ?: 'Staff';
+        $prefPhoto = $foundReg['photo'] ?: '';
+    } else {
+        if ($targetCategory === '' || $targetCategory === 'stranger') {
+            $targetCategory = 'guest';
+        }
+        $roleTitle = ($targetCategory === 'vip') ? 'VIP / Member' : (($targetCategory === 'blacklist') ? 'Waspada' : (($targetCategory === 'employee') ? 'Staff' : 'Tamu Resmi'));
+        $prefPhoto = '';
+        // Register new named person in ai_faces from the selected VIS cards' best snapshot
+        $regDb = get_db_data();
+        $regRes = ensureRegisteredFaceForName($regDb, $targetName, $targetCategory, $roleTitle, 'Digabungkan manual dari ' . implode(', ', $cleanList), $cleanList, []);
+        if (!empty($regRes['created'])) {
+            save_db_data($regDb);
+            foreach (($regDb['ai_faces'] ?? []) as $afNew) {
+                if (strcasecmp(trim((string)($afNew['name'] ?? '')), $targetName) === 0 && !isPhotoMissingOnDisk($afNew['photo'] ?? '')) {
+                    $prefPhoto = (string)$afNew['photo'];
+                    break;
+                }
+            }
+        }
+    }
+
+    $mRes = resolveAndMergeMatchingVisitors($targetName, $targetCategory, $roleTitle, $prefPhoto, '', $cleanList, [], $trainAi);
+    $mergedCodes = !empty($mRes['merged_codes']) ? $mRes['merged_codes'] : $cleanList;
+    $copiedAngles = intval($mRes['copied_angles'] ?? 0);
+
+    $msg = 'Berhasil menggabungkan ' . count($mergedCodes) . ' kartu (' . implode(', ', $mergedCodes) . ") ke {$targetName}!";
+    if ($trainAi && $copiedAngles > 0) {
+        $msg .= " +{$copiedAngles} sudut wajah tajam berhasil dilatih ke AI (membantu kenali tanpa kacamata / sudut baru).";
+    } elseif ($trainAi) {
+        $msg .= ' Foto yang buram otomatis dilewati demi menjaga akurasi AI.';
+    }
+
+    echo json_encode([
+        'success' => true,
+        'target_type' => 'registered',
+        'target_name' => $targetName,
+        'target_id' => $mRes['target_id'] ?? '',
+        'merged_codes' => $mergedCodes,
+        'copied_angles' => $copiedAngles,
+        'total_visits' => intval($mRes['total_visits'] ?? 0),
+        'message' => $msg
+    ]);
+    exit;
+}
+
 if ($action === 'merge_duplicate_visitors') {
     $sync = syncMergedVisitorsFromFastApi($db, true);
     if (!empty($sync['ai_unreachable'])) {
@@ -2213,10 +2368,20 @@ if ($action === 'get_visitor_analytics') {
     }
 
     // Prepare visitor profiles (room-scoped counts when a room filter is active)
+    $regFacesSummary = buildRegisteredFacesSummary($db);
+    $regByLow = $regFacesSummary['by_low'];
     $profiles = [];
     foreach ($db['visitor_profiles'] as $vp) {
         $p = $vp;
         unset($p['descriptor']);
+        $nmLow = strtolower(trim((string)($p['name'] ?? '')));
+        if (isPhotoMissingOnDisk($p['photo'] ?? '')) {
+            if (!empty($regByLow[$nmLow]['photo'])) {
+                $p['photo'] = $regByLow[$nmLow]['photo'];
+            } elseif (!isPhotoMissingOnDisk($p['last_snapshot'] ?? '')) {
+                $p['photo'] = $p['last_snapshot'];
+            }
+        }
         $lCid = (int)($p['last_camera_id'] ?? 0);
         $p['last_camera_room'] = ($lCid > 0 && !empty($camRoomById[$lCid]))
             ? $camRoomById[$lCid]
@@ -2264,6 +2429,7 @@ if ($action === 'get_visitor_analytics') {
         'today' => $today,
         'active_room' => $roomFilter,
         'rooms' => $camRoomLookup['rooms'],
+        'registered_faces' => array_map(fn($r) => ['name' => $r['name'], 'category' => $r['category'], 'role_title' => $r['role_title']], $regFacesSummary['list']),
         'summary' => [
             'total_visits_today' => $totalVisitsToday,
             'unique_people_today' => count($todayPeopleMap),
@@ -2382,6 +2548,8 @@ if ($action === 'search_visitors') {
     }
 
     // Filter matching visitor profiles
+    $regFacesSearch = buildRegisteredFacesSummary($db);
+    $regByLowSearch = $regFacesSearch['by_low'];
     $hasScopedLocationFilter = ($roomFilter !== '' || $camFilter > 0);
     $matchingProfiles = [];
     foreach ($db['visitor_profiles'] as $vp) {
@@ -2400,6 +2568,13 @@ if ($action === 'search_visitors') {
         if ($matchesScope && $catMatch) {
             $p = $vp;
             unset($p['descriptor']);
+            if (isPhotoMissingOnDisk($p['photo'] ?? '')) {
+                if (!empty($regByLowSearch[$vName]['photo'])) {
+                    $p['photo'] = $regByLowSearch[$vName]['photo'];
+                } elseif (!isPhotoMissingOnDisk($p['last_snapshot'] ?? '')) {
+                    $p['photo'] = $p['last_snapshot'];
+                }
+            }
             $lCid = (int)($p['last_camera_id'] ?? 0);
             $p['last_camera_room'] = ($lCid > 0 && !empty($camRoomById[$lCid]))
                 ? $camRoomById[$lCid]
@@ -2514,6 +2689,20 @@ if ($action === 'get_visitor_detail') {
     // Sort daily breakdown by date desc
     krsort($dailyBreakdown);
     unset($profile['descriptor']);
+    if (isPhotoMissingOnDisk($profile['photo'] ?? '')) {
+        $regDet = buildRegisteredFacesSummary($db);
+        $pLow = strtolower(trim((string)($profile['name'] ?? '')));
+        if (!empty($regDet['by_low'][$pLow]['photo'])) {
+            $profile['photo'] = $regDet['by_low'][$pLow]['photo'];
+        } else {
+            foreach ($logs as $lg) {
+                if (!isPhotoMissingOnDisk($lg['snapshot'] ?? '')) {
+                    $profile['photo'] = $lg['snapshot'];
+                    break;
+                }
+            }
+        }
+    }
 
     echo json_encode([
         'success' => true,
@@ -2604,8 +2793,10 @@ if ($action === 'update_visitor_profile') {
         $newVisitorId = $visitorId;
         if ($isPromotingVis) {
             $roleTitleP = ($newCategory === 'vip') ? 'VIP / Member' : (($newCategory === 'blacklist') ? 'Waspada' : (($newCategory === 'employee') ? 'Staff' : 'Tamu Resmi'));
-            $mRes = resolveAndMergeMatchingVisitors($newName, $newCategory, $roleTitleP, $snapPhotoForPromote, $promoteB64, [$vidUp], []);
+            $trainAiSingle = in_array(strtolower(trim((string)($_POST['train_ai'] ?? '0'))), ['1', 'true', 'yes', 'on'], true);
+            $mRes = resolveAndMergeMatchingVisitors($newName, $newCategory, $roleTitleP, $snapPhotoForPromote, $promoteB64, [$vidUp], [], $trainAiSingle);
             $mergedVisitors = $mRes['merged_codes'] ?? [];
+            $copiedSingle = intval($mRes['copied_angles'] ?? 0);
             if (!empty($mRes['target_id'])) {
                 $newVisitorId = $mRes['target_id'];
             }
@@ -2617,6 +2808,9 @@ if ($action === 'update_visitor_profile') {
             $msg .= ' Duplikat ' . implode(', ', $mergedVisitors) . ' otomatis digabung.';
         } elseif ($isPromotingVis && count($mergedVisitors) === 1) {
             $msg .= ' Riwayat ' . $mergedVisitors[0] . ' berhasil dihubungkan.';
+        }
+        if ($isPromotingVis && !empty($copiedSingle)) {
+            $msg .= " +{$copiedSingle} sudut wajah dilatih ke AI.";
         }
         echo json_encode([
             'success' => true,
