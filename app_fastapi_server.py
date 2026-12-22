@@ -2156,6 +2156,7 @@ def sync_registered_faces_from_web_db(force_rebuild: bool = True):
             )
             added_for_person = 0
             added_arc_vecs = []
+            added_sf_vecs = []
             for np_img, is_primary in candidate_imgs:
                 try:
                     face_info = pipeline.detect_face_in_crop(np_img, strict=False)
@@ -2168,17 +2169,31 @@ def sync_registered_faces_from_web_db(force_rebuild: bool = True):
                     arc_emb = pipeline.extract_arcface_embedding(arc_img, detect_if_needed=False)
                     fn_emb = pipeline.extract_facenet_embedding(fn_img, detect_if_needed=False)
                     sf_emb = pipeline.extract_sface_embedding(sf_img)
-                    if arc_emb is not None:
-                        v_np = np.asarray(arc_emb, dtype=np.float32)
-                        v_norm = v_np / (np.linalg.norm(v_np) + 1e-8)
-                        if any(float(np.dot(v_norm, prev)) > 0.97 for prev in added_arc_vecs):
+                    if arc_emb is not None or sf_emb is not None:
+                        arc_novel = False
+                        if arc_emb is not None:
+                            v_np = np.asarray(arc_emb, dtype=np.float32)
+                            v_norm = v_np / (np.linalg.norm(v_np) + 1e-8)
+                            if is_primary or not any(float(np.dot(v_norm, prev)) > 0.97 for prev in added_arc_vecs):
+                                vector_db.add_face(identity["id"], arc_emb)
+                                added_arc_vecs.append(v_norm)
+                                arc_novel = True
+
+                        sf_novel = False
+                        if sf_emb is not None:
+                            s_np = np.asarray(sf_emb, dtype=np.float32)
+                            s_norm = s_np / (np.linalg.norm(s_np) + 1e-8)
+                            # Deduplicate SFace independently so mild CCTV ArcFace blur-collapse never drops distinct SFace angles
+                            if is_primary or not any(float(np.dot(s_norm, prev)) > 0.97 for prev in added_sf_vecs):
+                                sface_vector_db.add_face(identity["id"], sf_emb)
+                                added_sf_vecs.append(s_norm)
+                                sf_novel = True
+
+                        if not arc_novel and not sf_novel:
                             continue
-                        vector_db.add_face(identity["id"], arc_emb)
+
                         if fn_emb is not None:
                             facenet_vector_db.add_face(identity["id"], fn_emb)
-                        if sf_emb is not None:
-                            sface_vector_db.add_face(identity["id"], sf_emb)
-                        added_arc_vecs.append(v_norm)
                         added_for_person += 1
 
                         # Always add horizontal mirror-flip + mild CCTV-scale (26px) augmentation on primary sample
