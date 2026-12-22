@@ -2118,8 +2118,18 @@ function buildRegisteredFacesSummary($db) {
         $nm = trim((string)($af['name'] ?? ''));
         if (!isRealPersonName($nm)) continue;
         $low = strtolower($nm);
+        // Prefer clean manual enrollment photo (face_*.jpg) over auto_*.jpg when available
         $photo = trim((string)($af['photo'] ?? ''));
         if (isPhotoMissingOnDisk($photo)) $photo = '';
+        if ($photo === '' || str_contains(basename($photo), 'auto_')) {
+            foreach ((array)($af['extra_photos'] ?? []) as $ep) {
+                $epStr = trim((string)$ep);
+                if ($epStr !== '' && !isPhotoMissingOnDisk($epStr) && !str_contains(basename($epStr), 'auto_')) {
+                    $photo = $epStr;
+                    break;
+                }
+            }
+        }
         $byLow[$low] = [
             'name' => $nm,
             'category' => strtolower(trim((string)($af['category'] ?? 'employee'))) ?: 'employee',
@@ -2389,12 +2399,12 @@ if ($action === 'get_visitor_analytics') {
         $p = $vp;
         unset($p['descriptor']);
         $nmLow = strtolower(trim((string)($p['name'] ?? '')));
-        if (isPhotoMissingOnDisk($p['photo'] ?? '')) {
-            if (!empty($regByLow[$nmLow]['photo'])) {
-                $p['photo'] = $regByLow[$nmLow]['photo'];
-            } elseif (!isPhotoMissingOnDisk($p['last_snapshot'] ?? '')) {
-                $p['photo'] = $p['last_snapshot'];
-            }
+        $curPhoto = trim((string)($p['photo'] ?? ''));
+        $isOldVisAvatar = ($curPhoto !== '' && str_contains($curPhoto, 'vis_VIS-'));
+        if (!empty($regByLow[$nmLow]['photo']) && (isPhotoMissingOnDisk($curPhoto) || $isOldVisAvatar)) {
+            $p['photo'] = $regByLow[$nmLow]['photo'];
+        } elseif (isPhotoMissingOnDisk($curPhoto) && !isPhotoMissingOnDisk($p['last_snapshot'] ?? '')) {
+            $p['photo'] = $p['last_snapshot'];
         }
         $lCid = (int)($p['last_camera_id'] ?? 0);
         $p['last_camera_room'] = ($lCid > 0 && !empty($camRoomById[$lCid]))
@@ -2582,12 +2592,12 @@ if ($action === 'search_visitors') {
         if ($matchesScope && $catMatch) {
             $p = $vp;
             unset($p['descriptor']);
-            if (isPhotoMissingOnDisk($p['photo'] ?? '')) {
-                if (!empty($regByLowSearch[$vName]['photo'])) {
-                    $p['photo'] = $regByLowSearch[$vName]['photo'];
-                } elseif (!isPhotoMissingOnDisk($p['last_snapshot'] ?? '')) {
-                    $p['photo'] = $p['last_snapshot'];
-                }
+            $curPhotoS = trim((string)($p['photo'] ?? ''));
+            $isOldVisAvatarS = ($curPhotoS !== '' && str_contains($curPhotoS, 'vis_VIS-'));
+            if (!empty($regByLowSearch[$vName]['photo']) && (isPhotoMissingOnDisk($curPhotoS) || $isOldVisAvatarS)) {
+                $p['photo'] = $regByLowSearch[$vName]['photo'];
+            } elseif (isPhotoMissingOnDisk($curPhotoS) && !isPhotoMissingOnDisk($p['last_snapshot'] ?? '')) {
+                $p['photo'] = $p['last_snapshot'];
             }
             $lCid = (int)($p['last_camera_id'] ?? 0);
             $p['last_camera_room'] = ($lCid > 0 && !empty($camRoomById[$lCid]))
@@ -2703,17 +2713,17 @@ if ($action === 'get_visitor_detail') {
     // Sort daily breakdown by date desc
     krsort($dailyBreakdown);
     unset($profile['descriptor']);
-    if (isPhotoMissingOnDisk($profile['photo'] ?? '')) {
-        $regDet = buildRegisteredFacesSummary($db);
-        $pLow = strtolower(trim((string)($profile['name'] ?? '')));
-        if (!empty($regDet['by_low'][$pLow]['photo'])) {
-            $profile['photo'] = $regDet['by_low'][$pLow]['photo'];
-        } else {
-            foreach ($logs as $lg) {
-                if (!isPhotoMissingOnDisk($lg['snapshot'] ?? '')) {
-                    $profile['photo'] = $lg['snapshot'];
-                    break;
-                }
+    $curPhotoD = trim((string)($profile['photo'] ?? ''));
+    $isOldVisAvatarD = ($curPhotoD !== '' && str_contains($curPhotoD, 'vis_VIS-'));
+    $regDet = buildRegisteredFacesSummary($db);
+    $pLow = strtolower(trim((string)($profile['name'] ?? '')));
+    if (!empty($regDet['by_low'][$pLow]['photo']) && (isPhotoMissingOnDisk($curPhotoD) || $isOldVisAvatarD)) {
+        $profile['photo'] = $regDet['by_low'][$pLow]['photo'];
+    } elseif (isPhotoMissingOnDisk($curPhotoD)) {
+        foreach ($logs as $lg) {
+            if (!isPhotoMissingOnDisk($lg['snapshot'] ?? '')) {
+                $profile['photo'] = $lg['snapshot'];
+                break;
             }
         }
     }
