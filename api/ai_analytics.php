@@ -2112,22 +2112,39 @@ if ($action === 'log_visitor_event') {
     exit;
 }
 
+function shouldPreferRegisteredFaceAvatar($curPhoto, $regPhoto) {
+    $reg = trim((string)$regPhoto);
+    if ($reg === '' || str_starts_with($reg, 'data:image') || isPhotoMissingOnDisk($reg)) {
+        return false;
+    }
+    $cur = trim((string)$curPhoto);
+    if (isPhotoMissingOnDisk($cur)) return true;
+    return str_contains($cur, 'assets/uploads/snapshots/') || str_contains($cur, 'vis_VIS-');
+}
+
 function buildRegisteredFacesSummary($db) {
     $byLow = [];
     foreach (($db['ai_faces'] ?? []) as $af) {
         $nm = trim((string)($af['name'] ?? ''));
         if (!isRealPersonName($nm)) continue;
         $low = strtolower($nm);
-        // Prefer clean manual enrollment photo (face_*.jpg) over auto_*.jpg when available
+        // Use the configured primary enrollment photo on disk; fall back to extra_photos only if missing or base64
         $photo = trim((string)($af['photo'] ?? ''));
-        if (isPhotoMissingOnDisk($photo)) $photo = '';
-        if ($photo === '' || str_contains(basename($photo), 'auto_')) {
+        $isBase64 = str_starts_with($photo, 'data:image');
+        if (!$isBase64 && isPhotoMissingOnDisk($photo)) $photo = '';
+        if ($photo === '' || $isBase64) {
+            $firstCleanFile = '';
             foreach ((array)($af['extra_photos'] ?? []) as $ep) {
                 $epStr = trim((string)$ep);
-                if ($epStr !== '' && !isPhotoMissingOnDisk($epStr) && !str_contains(basename($epStr), 'auto_')) {
+                if ($epStr === '' || str_starts_with($epStr, 'data:image') || isPhotoMissingOnDisk($epStr)) continue;
+                if ($firstCleanFile === '') $firstCleanFile = $epStr;
+                if (!str_contains(basename($epStr), 'auto_')) {
                     $photo = $epStr;
                     break;
                 }
+            }
+            if (($photo === '' || $isBase64) && $firstCleanFile !== '') {
+                $photo = $firstCleanFile;
             }
         }
         $byLow[$low] = [
@@ -2400,9 +2417,9 @@ if ($action === 'get_visitor_analytics') {
         unset($p['descriptor']);
         $nmLow = strtolower(trim((string)($p['name'] ?? '')));
         $curPhoto = trim((string)($p['photo'] ?? ''));
-        $isOldVisAvatar = ($curPhoto !== '' && str_contains($curPhoto, 'vis_VIS-'));
-        if (!empty($regByLow[$nmLow]['photo']) && (isPhotoMissingOnDisk($curPhoto) || $isOldVisAvatar)) {
-            $p['photo'] = $regByLow[$nmLow]['photo'];
+        $regPhoto = $regByLow[$nmLow]['photo'] ?? '';
+        if (shouldPreferRegisteredFaceAvatar($curPhoto, $regPhoto)) {
+            $p['photo'] = $regPhoto;
         } elseif (isPhotoMissingOnDisk($curPhoto) && !isPhotoMissingOnDisk($p['last_snapshot'] ?? '')) {
             $p['photo'] = $p['last_snapshot'];
         }
@@ -2593,9 +2610,9 @@ if ($action === 'search_visitors') {
             $p = $vp;
             unset($p['descriptor']);
             $curPhotoS = trim((string)($p['photo'] ?? ''));
-            $isOldVisAvatarS = ($curPhotoS !== '' && str_contains($curPhotoS, 'vis_VIS-'));
-            if (!empty($regByLowSearch[$vName]['photo']) && (isPhotoMissingOnDisk($curPhotoS) || $isOldVisAvatarS)) {
-                $p['photo'] = $regByLowSearch[$vName]['photo'];
+            $regPhotoS = $regByLowSearch[$vName]['photo'] ?? '';
+            if (shouldPreferRegisteredFaceAvatar($curPhotoS, $regPhotoS)) {
+                $p['photo'] = $regPhotoS;
             } elseif (isPhotoMissingOnDisk($curPhotoS) && !isPhotoMissingOnDisk($p['last_snapshot'] ?? '')) {
                 $p['photo'] = $p['last_snapshot'];
             }
@@ -2714,11 +2731,11 @@ if ($action === 'get_visitor_detail') {
     krsort($dailyBreakdown);
     unset($profile['descriptor']);
     $curPhotoD = trim((string)($profile['photo'] ?? ''));
-    $isOldVisAvatarD = ($curPhotoD !== '' && str_contains($curPhotoD, 'vis_VIS-'));
     $regDet = buildRegisteredFacesSummary($db);
     $pLow = strtolower(trim((string)($profile['name'] ?? '')));
-    if (!empty($regDet['by_low'][$pLow]['photo']) && (isPhotoMissingOnDisk($curPhotoD) || $isOldVisAvatarD)) {
-        $profile['photo'] = $regDet['by_low'][$pLow]['photo'];
+    $regPhotoD = $regDet['by_low'][$pLow]['photo'] ?? '';
+    if (shouldPreferRegisteredFaceAvatar($curPhotoD, $regPhotoD)) {
+        $profile['photo'] = $regPhotoD;
     } elseif (isPhotoMissingOnDisk($curPhotoD)) {
         foreach ($logs as $lg) {
             if (!isPhotoMissingOnDisk($lg['snapshot'] ?? '')) {
