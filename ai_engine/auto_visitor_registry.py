@@ -112,14 +112,74 @@ def _compute_sharpness(img: Optional[np.ndarray]) -> float:
         return 0.0
 
 
-def _save_visitor_thumbnail(visitor_code: str, crop_img: Optional[np.ndarray], fallback_img: Optional[np.ndarray]) -> str:
-    """Save a crisp portrait thumbnail for an auto-generated visitor."""
+def _is_plausible_human_face(aligned_bgr: Optional[np.ndarray]) -> bool:
+    """
+    Reject non-face background hallucinations (e.g. yellow shoe racks, doorways, shelves, flat blurs)
+    before minting a new VIS-xxx ID. Skips color/skin checks on grayscale/IR night-vision frames.
+    """
+    if aligned_bgr is None or getattr(aligned_bgr, "ndim", 0) != 3 or aligned_bgr.shape[0] < 48 or aligned_bgr.shape[1] < 48:
+        return False
+    h, w = aligned_bgr.shape[:2]
+    center = aligned_bgr[int(h * 0.20):int(h * 0.80), int(w * 0.20):int(w * 0.80)]
+    if center.size == 0:
+        return False
+    gray = cv2.cvtColor(center, cv2.COLOR_BGR2GRAY)
+    if float(gray.std()) < 14.0:
+        return False
+    c_f = center.astype(np.float32)
+    chroma = float(np.abs(c_f[:, :, 2] - c_f[:, :, 0]).mean() + np.abs(c_f[:, :, 2] - c_f[:, :, 1]).mean())
+    if chroma >= 10.0:
+        ycrcb = cv2.cvtColor(center, cv2.COLOR_BGR2YCrCb)
+        skin_mask = (
+            (ycrcb[:, :, 1] >= 126) & (ycrcb[:, :, 1] <= 182)
+            & (ycrcb[:, :, 2] >= 72) & (ycrcb[:, :, 2] <= 136)
+        )
+        if float(skin_mask.mean()) < 0.20:
+            return False
+        hsv = cv2.cvtColor(center, cv2.COLOR_BGR2HSV)
+        # Reject vivid non-skin hues (bright yellow/green/cyan/blue racks, crates, signs)
+        vivid_non_skin = (hsv[:, :, 0] >= 30) & (hsv[:, :, 0] <= 155) & (hsv[:, :, 1] >= 95)
+        if float(vivid_non_skin.mean()) > 0.35:
+            return False
+    return True
+
+
+def _save_visitor_thumbnail(
+    visitor_code: str,
+    crop_img: Optional[np.ndarray],
+    fallback_img: Optional[np.ndarray],
+    face_box_norm: Optional[Dict[str, Any]] = None
+) -> str:
+    """Save a crisp face-centered portrait thumbnail for an auto-generated visitor."""
     src = crop_img if (crop_img is not None and crop_img.size > 0) else fallback_img
     if src is None or src.size == 0:
         return ""
     try:
         os.makedirs(SNAPSHOTS_DIR, exist_ok=True)
         h, w = src.shape[:2]
+        # When crop_img is a wide body/hallway box and we know the face location, tighten around head+shoulders
+        if (
+            crop_img is not None
+            and src is crop_img
+            and isinstance(face_box_norm, dict)
+            and h >= 60 and w >= 60
+        ):
+            fx_n = float(face_box_norm.get("x", 0.0))
+            fy_n = float(face_box_norm.get("y", 0.0))
+            fw_n = float(face_box_norm.get("w", 0.0))
+            fh_n = float(face_box_norm.get("h", 0.0))
+            if 0.05 <= fw_n <= 0.78 and 0.05 <= fh_n <= 0.78:
+                fx = fx_n * w
+                fy = fy_n * h
+                fw = fw_n * w
+                fh = fh_n * h
+                x1 = max(0, int(round(fx - fw * 0.65)))
+                y1 = max(0, int(round(fy - fh * 0.55)))
+                x2 = min(w, int(round(fx + fw * 1.65)))
+                y2 = min(h, int(round(fy + fh * 1.90)))
+                if (x2 - x1) >= 48 and (y2 - y1) >= 48:
+                    src = crop_img[y1:y2, x1:x2]
+                    h, w = src.shape[:2]
         max_side = 240
         scale = min(1.0, max_side / float(max(1, max(h, w))))
         if scale < 0.99:
@@ -147,6 +207,7 @@ class AutoVisitorRegistry:
         self._sf_vecs: List[np.ndarray] = []                   # parallel list of 128-D L2-norm vecs
         self._arc_ids: List[int] = []                          # parallel list of visitor_id
         self._arc_vecs: List[np.ndarray] = []                  # parallel list of 512-D L2-norm vecs
+        self._pending_candidates: List[Dict[str, Any]] = []    # multi-frame staging pool before minting new VIS-xxx
         self._initialized = False
 
     def init_and_load(self):
@@ -186,6 +247,7 @@ class AutoVisitorRegistry:
             conn.commit()
             conn.close()
 
+            self._pending_candidates = []
             self._reload_cache_locked()
             self._initialized = True
             logger.info(
@@ -321,12 +383,15 @@ class AutoVisitorRegistry:
         pipeline_obj,
         reg_sf_sim: float = 0.0,
         reg_arc_sim: float = 0.0,
+        reg_fn_sim: float = 0.0,
         cooldown_sec: float = 5.0,
         daily_mode: bool = False,
         current_visitor_code: Optional[str] = None,
         continuous_visitor_codes: Optional[set] = None,
         crop_img: Optional[np.ndarray] = None,
-        now_ts: Optional[float] = None
+        now_ts: Optional[float] = None,
+        check_registered_db_fn=None,
+        require_multi_frame: bool = True
     ) -> Optional[Dict[str, Any]]:
         """
         Match an unknown (non-registered) face against the anonymous VIS-xxx gallery,
@@ -373,6 +438,24 @@ class AutoVisitorRegistry:
         box_w = int(box[2]) if len(box) >= 4 else 40
         box_h = int(box[3]) if len(box) >= 4 else 40
         box_min = min(box_w, box_h)
+        raw_box_min = float(face_info.get("raw_box_min", box_min))
+        edge_clipped = bool(face_info.get("edge_clipped", False))
+
+        reg_full_checked = (reg_arc_sim > 0.0 and reg_fn_sim > 0.0)
+
+        def _ensure_full_reg_check():
+            nonlocal reg_sf_sim, reg_arc_sim, reg_fn_sim, reg_full_checked
+            if reg_full_checked or check_registered_db_fn is None:
+                return
+            reg_full_checked = True
+            try:
+                res_reg = check_registered_db_fn(face_info)
+                if isinstance(res_reg, (tuple, list)) and len(res_reg) >= 3:
+                    reg_sf_sim = max(reg_sf_sim, float(res_reg[0] or 0.0))
+                    reg_arc_sim = max(reg_arc_sim, float(res_reg[1] or 0.0))
+                    reg_fn_sim = max(reg_fn_sim, float(res_reg[2] or 0.0))
+            except Exception as reg_chk_err:
+                logger.debug(f"Full registered DB cross-check notice: {reg_chk_err}")
 
         # True signed frontal symmetry (blocks 65-85 deg extreme side profiles whose nose pokes past both eyes)
         if "frontal_sym" in face_info and "nose_inside_eyes" in face_info and "eye_width_ratio" in face_info:
@@ -461,6 +544,23 @@ class AutoVisitorRegistry:
             # CASE A: MATCHED EXISTING ANONYMOUS VISITOR (VIS-xxx)
             # ------------------------------------------------------------------
             if matched_vid is not None and matched_vid in self._visitors:
+                # Registered-Staff Shield BEFORE assigning any existing VIS-xxx ID:
+                # prevents a downward/sideways registered employee (e.g. YAdi) from hijacking an unrelated VIS-xxx!
+                if reg_sf_sim >= 0.28 or best_sf < 0.56:
+                    _ensure_full_reg_check()
+                is_staff_match_suspect = (
+                    reg_sf_sim >= 0.36
+                    or (reg_sf_sim >= 0.30 and reg_arc_sim >= 0.42)
+                    or (reg_sf_sim >= 0.30 and reg_fn_sim >= 0.64)
+                )
+                overwhelming_vis_win = (
+                    best_sf >= 0.56
+                    and best_sf >= (reg_sf_sim + 0.16)
+                    and (not has_arc_gallery or cand_arc >= 0.42)
+                )
+                if is_staff_match_suspect and not overwhelming_vis_win:
+                    return None
+
                 vis = self._visitors[matched_vid]
                 vis_code = str(vis["visitor_code"])
                 prev_last_seen = float(vis["last_seen_ts"] or 0.0)
@@ -496,12 +596,17 @@ class AutoVisitorRegistry:
                 new_snap = vis.get("snapshot_path") or ""
                 if (
                     quality > float(vis.get("best_quality", 0.0)) + 0.06
-                    and conf >= 0.78
+                    and conf >= 0.80
                     and nose_inside_eyes
-                    and frontal_sym >= 0.38
+                    and frontal_sym >= 0.40
                     and eye_width_ratio >= 0.30
+                    and raw_box_min >= 24.0
+                    and not edge_clipped
+                    and _is_plausible_human_face(sf_img)
                 ):
-                    saved_snap = _save_visitor_thumbnail(vis_code, crop_img, face_info.get("face_img"))
+                    saved_snap = _save_visitor_thumbnail(
+                        vis_code, crop_img, face_info.get("face_img"), face_box_norm=face_info.get("face_box_norm")
+                    )
                     if saved_snap:
                         new_snap = saved_snap
                         vis["snapshot_path"] = saved_snap
@@ -585,150 +690,297 @@ class AutoVisitorRegistry:
                 }
 
             # ------------------------------------------------------------------
-            # CASE B: AMBIGUOUS OR BLOCKED BY REGISTERED-STAFF SHIELD / QUALITY GATE
+            # CASE B: STRICT REAL-FACE GATE + FULL REGISTERED DB + FULL VIS DB CHECK
+            # Never mint a VIS-xxx ID impulsively: verify it's a real sharp human face,
+            # cross-check ALL 3 registered staff models (SFace+ArcFace+FaceNet), AND
+            # cross-check ALL existing VIS-xxx profiles (vectors + centroids) first!
             # ------------------------------------------------------------------
             if ambiguous:
                 return None
 
-            # Dual-Model Registered-Staff Shield: never mint VIS-xxx for a blurry/sideways/distant registered
-            # employee, while allowing genuinely distinct strangers (e.g. SFace 0.32 but ArcFace 0.18) to enroll!
+            # Layer 1: Strict Real-Face & Anti-Background Quality Gate
+            # Blocks empty racks/shelves (VIS-140), tiny upscaled blurry blobs (VIS-141),
+            # clipped edges, extreme side profiles, and monitor-occluded faces.
+            if (
+                conf < 0.82
+                or not nose_inside_eyes
+                or frontal_sym < 0.40
+                or eye_width_ratio < 0.30
+                or sharpness < 24.0
+                or box_min < 24
+                or raw_box_min < 24.0
+                or edge_clipped
+                or _is_lower_face_occluded(sf_img)
+                or not _is_plausible_human_face(sf_img)
+            ):
+                return None
+
+            # Layer 2: Mandatory Full 3-Model Registered-Staff Database Cross-Check
+            _ensure_full_reg_check()
             is_likely_staff_enroll = (
-                ((reg_sf_sim >= 0.32 and reg_arc_sim >= 0.28) or reg_sf_sim >= 0.44 or reg_arc_sim >= 0.38)
-                if reg_arc_sim > 0.0
-                else (reg_sf_sim >= 0.36)
+                reg_sf_sim >= 0.32
+                or (reg_sf_sim >= 0.25 and reg_arc_sim >= 0.38)
+                or (reg_sf_sim >= 0.25 and reg_fn_sim >= 0.60)
+                or (reg_sf_sim >= 0.22 and reg_arc_sim >= 0.46 and reg_fn_sim >= 0.62)
             )
             if is_likely_staff_enroll:
                 return None
 
-            # Strict True-Frontal Enrollment Quality Gate:
-            # Side profiles (65-85 deg) and blurry distant faces wait as 'Pengunjung' until the person
-            # turns reasonably frontal (nose strictly between both eyes, both eyes clearly separated),
-            # preventing 1 visitor from splitting into multiple VIS-xxx IDs across angles/cameras!
-            if (
-                conf < 0.78
-                or not nose_inside_eyes
-                or frontal_sym < 0.38
-                or eye_width_ratio < 0.30
-                or sharpness < 20.0
-                or box_min < 24
-                or _is_lower_face_occluded(sf_img)
-            ):
-                return None
-
-            # Final ArcFace anti-duplicate cross-check before minting a brand-new ID
+            # Layer 3: Exhaustive Existing-VIS Database Cross-Check (SFace + ArcFace + Centroids)
             if arc_norm is None and pipeline_obj is not None and face_info.get("face_img") is not None:
                 raw_arc = pipeline_obj.extract_arcface_embedding(face_info["face_img"], detect_if_needed=False)
                 face_info["_arc_emb"] = raw_arc
                 arc_norm = _l2_normalize(raw_arc)
 
-            if arc_norm is not None and self._arc_vecs:
-                arc_ranked = self._search_vectors_locked(arc_norm, self._arc_ids, self._arc_vecs)
-                if arc_ranked:
-                    arc_vid, arc_top = arc_ranked[0]
-                    arc_second = arc_ranked[1][1] if len(arc_ranked) > 1 else 0.0
-                    arc_margin = arc_top - arc_second
-                    sf_for_arc_vid = dict(sf_ranked).get(arc_vid, 0.0)
-                    if arc_top >= 0.42 and (len(arc_ranked) == 1 or arc_margin >= 0.06) and (sf_for_arc_vid >= 0.40 or (arc_top >= 0.54 and sf_for_arc_vid >= 0.34)) and arc_vid in self._visitors:
-                        # Caught by ArcFace across extreme angle/lighting/lens -> match existing visitor!
-                        vis = self._visitors[arc_vid]
-                        vis_code = str(vis["visitor_code"])
-                        prev_last_seen = float(vis["last_seen_ts"] or 0.0)
-                        absence_gap = max(0.0, ts - prev_last_seen)
-                        if str(vis.get("today_date", "")) != today_str:
-                            vis["today_date"] = today_str
-                            vis["today_visits"] = 0
-                        cont_codes_up = {str(c).strip().upper() for c in (continuous_visitor_codes or set()) if c}
-                        is_continuous = bool(
-                            (current_visitor_code and str(current_visitor_code).strip().upper() == vis_code.upper())
-                            or (vis_code.upper() in cont_codes_up)
+            sf_by_vid_chk: Dict[int, List[np.ndarray]] = {}
+            for v_id_c, vec_c in zip(self._sf_ids, self._sf_vecs):
+                sf_by_vid_chk.setdefault(v_id_c, []).append(vec_c)
+            cent_best_vid: Optional[int] = None
+            cent_best_sim: float = 0.0
+            if sf_norm is not None:
+                for v_id_c, vlist_c in sf_by_vid_chk.items():
+                    cvec = _centroid_vec(vlist_c)
+                    if cvec is not None:
+                        csim = float(np.dot(cvec, sf_norm))
+                        if csim > cent_best_sim:
+                            cent_best_sim = csim
+                            cent_best_vid = v_id_c
+
+            arc_ranked = self._search_vectors_locked(arc_norm, self._arc_ids, self._arc_vecs) if (arc_norm is not None and self._arc_vecs) else []
+            arc_map_chk = dict(arc_ranked)
+            sf_map_chk = dict(sf_ranked)
+            arc_vid = arc_ranked[0][0] if arc_ranked else None
+            arc_top = arc_ranked[0][1] if arc_ranked else 0.0
+            arc_second = arc_ranked[1][1] if len(arc_ranked) > 1 else 0.0
+            arc_margin = arc_top - arc_second
+            sf_for_arc_vid = sf_map_chk.get(arc_vid, 0.0) if arc_vid is not None else 0.0
+            arc_for_cent = arc_map_chk.get(cent_best_vid, 0.0) if cent_best_vid is not None else 0.0
+
+            rescue_vid: Optional[int] = None
+            rescue_sim: float = 0.0
+            if (
+                arc_vid is not None
+                and arc_top >= 0.42
+                and (len(arc_ranked) == 1 or arc_margin >= 0.06)
+                and (sf_for_arc_vid >= 0.38 or (arc_top >= 0.52 and sf_for_arc_vid >= 0.32))
+                and arc_vid in self._visitors
+            ):
+                rescue_vid = arc_vid
+                rescue_sim = float(arc_top)
+            elif (
+                cent_best_vid is not None
+                and cent_best_sim >= 0.46
+                and (not arc_map_chk or arc_for_cent >= 0.34)
+                and cent_best_vid in self._visitors
+            ):
+                rescue_vid = cent_best_vid
+                rescue_sim = float(cent_best_sim)
+
+            if rescue_vid is not None:
+                # Found existing visitor in DB via ArcFace/Centroid -> reuse existing VIS-xxx ID!
+                vis = self._visitors[rescue_vid]
+                vis_code = str(vis["visitor_code"])
+                prev_last_seen = float(vis["last_seen_ts"] or 0.0)
+                absence_gap = max(0.0, ts - prev_last_seen)
+                if str(vis.get("today_date", "")) != today_str:
+                    vis["today_date"] = today_str
+                    vis["today_visits"] = 0
+                cont_codes_up = {str(c).strip().upper() for c in (continuous_visitor_codes or set()) if c}
+                is_continuous = bool(
+                    (current_visitor_code and str(current_visitor_code).strip().upper() == vis_code.upper())
+                    or (vis_code.upper() in cont_codes_up)
+                )
+                is_new_visit = False if is_continuous else (
+                    (int(vis["today_visits"]) == 0) if (daily_mode or cooldown_sec >= 86400)
+                    else (absence_gap >= max(1.0, float(cooldown_sec)))
+                )
+                if is_new_visit:
+                    vis["visit_count"] = int(vis["visit_count"]) + 1
+                    vis["today_visits"] = int(vis["today_visits"]) + 1
+                    vis["last_visit_ts"] = ts
+                vis["last_seen_ts"] = ts
+                conn = get_db_connection()
+                cur = conn.cursor()
+                cur.execute("""
+                    UPDATE auto_visitors
+                    SET visit_count = ?, today_date = ?, today_visits = ?, last_seen_ts = ?, last_visit_ts = ?
+                    WHERE id = ?
+                """, (int(vis["visit_count"]), vis["today_date"], int(vis["today_visits"]), ts, float(vis["last_visit_ts"]), rescue_vid))
+                if rescue_sim >= 0.44 and sf_norm is not None and self._count_vectors_for_visitor_locked(rescue_vid, "sface") < 10:
+                    cur.execute(
+                        "INSERT INTO auto_visitor_vectors (visitor_id, model_type, vector_blob, quality) VALUES (?, ?, ?, ?)",
+                        (rescue_vid, "sface", sf_norm.astype(np.float32).tobytes(), quality)
+                    )
+                    self._sf_ids.append(rescue_vid)
+                    self._sf_vecs.append(sf_norm)
+                    if arc_norm is not None and self._count_vectors_for_visitor_locked(rescue_vid, "arcface") < 10:
+                        cur.execute(
+                            "INSERT INTO auto_visitor_vectors (visitor_id, model_type, vector_blob, quality) VALUES (?, ?, ?, ?)",
+                            (rescue_vid, "arcface", arc_norm.astype(np.float32).tobytes(), quality)
                         )
-                        is_new_visit = False if is_continuous else (
-                            (int(vis["today_visits"]) == 0) if (daily_mode or cooldown_sec >= 86400)
-                            else (absence_gap >= max(1.0, float(cooldown_sec)))
-                        )
-                        if is_new_visit:
-                            vis["visit_count"] = int(vis["visit_count"]) + 1
-                            vis["today_visits"] = int(vis["today_visits"]) + 1
-                            vis["last_visit_ts"] = ts
-                        vis["last_seen_ts"] = ts
-                        conn = get_db_connection()
-                        cur = conn.cursor()
-                        cur.execute("""
-                            UPDATE auto_visitors
-                            SET visit_count = ?, today_date = ?, today_visits = ?, last_seen_ts = ?, last_visit_ts = ?
-                            WHERE id = ?
-                        """, (int(vis["visit_count"]), vis["today_date"], int(vis["today_visits"]), ts, float(vis["last_visit_ts"]), arc_vid))
-                        # Also adapt this new camera-lens embedding so future SFace lookups match instantly
-                        if arc_top >= 0.44 and sf_norm is not None and self._count_vectors_for_visitor_locked(arc_vid, "sface") < 10:
-                            cur.execute(
-                                "INSERT INTO auto_visitor_vectors (visitor_id, model_type, vector_blob, quality) VALUES (?, ?, ?, ?)",
-                                (arc_vid, "sface", sf_norm.astype(np.float32).tobytes(), quality)
-                            )
-                            self._sf_ids.append(arc_vid)
-                            self._sf_vecs.append(sf_norm)
-                            if self._count_vectors_for_visitor_locked(arc_vid, "arcface") < 10:
-                                cur.execute(
-                                    "INSERT INTO auto_visitor_vectors (visitor_id, model_type, vector_blob, quality) VALUES (?, ?, ?, ?)",
-                                    (arc_vid, "arcface", arc_norm.astype(np.float32).tobytes(), quality)
-                                )
-                                self._arc_ids.append(arc_vid)
-                                self._arc_vecs.append(arc_norm)
-                        conn.commit()
-                        conn.close()
-                        return {
-                            "visitor_code": vis_code,
-                            "visit_count": int(vis["visit_count"]),
-                            "today_visits": int(vis["today_visits"]),
-                            "is_new_visitor": False,
-                            "is_new_visit": is_new_visit,
-                            "match_similarity": round(float(arc_top), 4),
-                            "snapshot_path": vis.get("snapshot_path") or "",
-                            "first_seen": datetime.fromtimestamp(float(vis["first_seen_ts"])).strftime("%Y-%m-%d %H:%M:%S"),
-                            "last_seen": datetime.fromtimestamp(float(vis["last_seen_ts"])).strftime("%Y-%m-%d %H:%M:%S"),
-                        }
-                    if arc_top >= 0.34 and sf_for_arc_vid >= 0.24:
-                        return None
+                        self._arc_ids.append(rescue_vid)
+                        self._arc_vecs.append(arc_norm)
+                conn.commit()
+                conn.close()
+                return {
+                    "visitor_code": vis_code,
+                    "visit_count": int(vis["visit_count"]),
+                    "today_visits": int(vis["today_visits"]),
+                    "is_new_visitor": False,
+                    "is_new_visit": is_new_visit,
+                    "match_similarity": round(float(rescue_sim), 4),
+                    "snapshot_path": vis.get("snapshot_path") or "",
+                    "first_seen": datetime.fromtimestamp(float(vis["first_seen_ts"])).strftime("%Y-%m-%d %H:%M:%S"),
+                    "last_seen": datetime.fromtimestamp(float(vis["last_seen_ts"])).strftime("%Y-%m-%d %H:%M:%S"),
+                }
+
+            # Hold if borderline similar to ANY existing VIS-xxx profile instead of minting a duplicate
+            if best_sf >= 0.32 or cent_best_sim >= 0.32 or (arc_top >= 0.36 and sf_for_arc_vid >= 0.24):
+                return None
 
             # ------------------------------------------------------------------
-            # CASE C: ENROLL BRAND-NEW ANONYMOUS VISITOR (VIS-001, VIS-002, ...)
+            # LAYER 4: MULTI-FRAME PENDING-CANDIDATE CONFIRMATION GATE
+            # Do NOT mint a brand-new VIS-xxx ID on 1 single capture! Stage the face
+            # and confirm it across >= 2 independent captures (>= 1.2s apart) that
+            # both fail to match Registered Staff & existing VIS-xxx profiles.
+            # ------------------------------------------------------------------
+            extra_sf_vecs: List[np.ndarray] = []
+            extra_arc_vecs: List[np.ndarray] = []
+            best_crop_for_save = crop_img
+            best_face_for_save = face_info.get("face_img")
+            best_sf_img_for_save = sf_img
+            best_fbn_for_save = face_info.get("face_box_norm")
+            best_quality_for_save = quality
+            best_sf_for_save = sf_norm
+            best_arc_for_save = arc_norm
+
+            if require_multi_frame and sf_norm is not None:
+                # Prune stale pending candidates (> 120s old)
+                self._pending_candidates = [
+                    pc for pc in self._pending_candidates
+                    if (ts - float(pc.get("last_ts", 0.0))) <= 120.0
+                ]
+                best_pc_idx = -1
+                best_pc_sim = 0.0
+                for idx_pc, pc in enumerate(self._pending_candidates):
+                    pc_sf = pc.get("sf_vec")
+                    if pc_sf is None:
+                        continue
+                    sim_pc = float(np.dot(pc_sf, sf_norm))
+                    if sim_pc > best_pc_sim:
+                        best_pc_sim = sim_pc
+                        best_pc_idx = idx_pc
+
+                matched_pc = None
+                if best_pc_idx >= 0 and best_pc_sim >= 0.46:
+                    cand_pc = self._pending_candidates[best_pc_idx]
+                    pc_arc = cand_pc.get("arc_vec")
+                    arc_ok_pc = (pc_arc is None or arc_norm is None or float(np.dot(pc_arc, arc_norm)) >= 0.28)
+                    if arc_ok_pc:
+                        matched_pc = cand_pc
+
+                if matched_pc is None:
+                    # 1st clean sighting -> stage in pending pool and wait for confirmation frame!
+                    self._pending_candidates.append({
+                        "first_ts": ts,
+                        "last_ts": ts,
+                        "quality": quality,
+                        "sf_vec": sf_norm,
+                        "arc_vec": arc_norm,
+                        "crop_img": crop_img.copy() if (crop_img is not None and getattr(crop_img, "size", 0) > 0) else None,
+                        "face_img": face_info["face_img"].copy() if (face_info.get("face_img") is not None and getattr(face_info["face_img"], "size", 0) > 0) else None,
+                        "sf_img": sf_img.copy() if (sf_img is not None and getattr(sf_img, "size", 0) > 0) else None,
+                        "face_box_norm": dict(face_info["face_box_norm"]) if isinstance(face_info.get("face_box_norm"), dict) else None,
+                    })
+                    if len(self._pending_candidates) > 60:
+                        self._pending_candidates = self._pending_candidates[-60:]
+                    return None
+
+                # Matched a staged pending candidate! Keep the sharpest capture, and wait until >= 1.2s elapsed
+                if quality > float(matched_pc.get("quality", 0.0)):
+                    matched_pc["quality"] = quality
+                    matched_pc["sf_vec_best"] = sf_norm
+                    matched_pc["arc_vec_best"] = arc_norm
+                    matched_pc["crop_img"] = crop_img.copy() if (crop_img is not None and getattr(crop_img, "size", 0) > 0) else matched_pc.get("crop_img")
+                    matched_pc["face_img"] = face_info["face_img"].copy() if (face_info.get("face_img") is not None and getattr(face_info["face_img"], "size", 0) > 0) else matched_pc.get("face_img")
+                    matched_pc["sf_img"] = sf_img.copy() if (sf_img is not None and getattr(sf_img, "size", 0) > 0) else matched_pc.get("sf_img")
+                    matched_pc["face_box_norm"] = dict(face_info["face_box_norm"]) if isinstance(face_info.get("face_box_norm"), dict) else matched_pc.get("face_box_norm")
+                matched_pc["last_ts"] = ts
+
+                if (ts - float(matched_pc["first_ts"])) < 1.2:
+                    return None
+
+                # Confirmed across >= 2 independent captures (>= 1.2s apart) -> pop from pending & mint!
+                self._pending_candidates.pop(best_pc_idx)
+                best_quality_for_save = float(matched_pc.get("quality", quality))
+                if matched_pc.get("crop_img") is not None:
+                    best_crop_for_save = matched_pc["crop_img"]
+                if matched_pc.get("face_img") is not None:
+                    best_face_for_save = matched_pc["face_img"]
+                if matched_pc.get("sf_img") is not None:
+                    best_sf_img_for_save = matched_pc["sf_img"]
+                if matched_pc.get("face_box_norm") is not None:
+                    best_fbn_for_save = matched_pc["face_box_norm"]
+                best_sf_for_save = matched_pc.get("sf_vec_best") if matched_pc.get("sf_vec_best") is not None else matched_pc.get("sf_vec", sf_norm)
+                best_arc_for_save = matched_pc.get("arc_vec_best") if matched_pc.get("arc_vec_best") is not None else matched_pc.get("arc_vec", arc_norm)
+                # Keep the second frame's vector too if distinct (<= 0.90) for instant multi-angle resilience
+                other_sf = sf_norm if (best_sf_for_save is not sf_norm) else matched_pc.get("sf_vec")
+                if other_sf is not None and best_sf_for_save is not None and float(np.dot(best_sf_for_save, other_sf)) <= 0.90:
+                    extra_sf_vecs.append(other_sf)
+                other_arc = arc_norm if (best_arc_for_save is not arc_norm) else matched_pc.get("arc_vec")
+                if other_arc is not None and best_arc_for_save is not None and float(np.dot(best_arc_for_save, other_arc)) <= 0.92:
+                    extra_arc_vecs.append(other_arc)
+
+            # ------------------------------------------------------------------
+            # CASE C: ENROLL CONFIRMED BRAND-NEW ANONYMOUS VISITOR (VIS-001, ...)
             # ------------------------------------------------------------------
             conn = get_db_connection()
             cur = conn.cursor()
             vis_code = self._next_visitor_code_locked(conn)
-            snap_path = _save_visitor_thumbnail(vis_code, crop_img, face_info.get("face_img"))
+            snap_path = _save_visitor_thumbnail(
+                vis_code, best_crop_for_save, best_face_for_save, face_box_norm=best_fbn_for_save
+            )
 
             cur.execute("""
                 INSERT INTO auto_visitors
                 (visitor_code, visit_count, today_date, today_visits, first_seen_ts, last_seen_ts, last_visit_ts, best_quality, snapshot_path, is_active)
                 VALUES (?, 1, ?, 1, ?, ?, ?, ?, ?, 1)
-            """, (vis_code, today_str, ts, ts, ts, quality, snap_path))
+            """, (vis_code, today_str, ts, ts, ts, best_quality_for_save, snap_path))
             new_vid = int(cur.lastrowid)
 
-            # Store original + mirror-flip embeddings (handles left/right turns on return visits!)
+            # Store original + mirror-flip + 2nd-frame embeddings (handles left/right turns immediately!)
             vec_rows = []
-            if sf_norm is not None:
-                vec_rows.append((new_vid, "sface", sf_norm.astype(np.float32).tobytes(), quality))
+            if best_sf_for_save is not None:
+                vec_rows.append((new_vid, "sface", best_sf_for_save.astype(np.float32).tobytes(), best_quality_for_save))
                 self._sf_ids.append(new_vid)
-                self._sf_vecs.append(sf_norm)
-                if pipeline_obj is not None:
-                    sf_flip = _l2_normalize(pipeline_obj.extract_sface_embedding(cv2.flip(sf_img, 1)))
+                self._sf_vecs.append(best_sf_for_save)
+                if pipeline_obj is not None and best_sf_img_for_save is not None:
+                    sf_flip = _l2_normalize(pipeline_obj.extract_sface_embedding(cv2.flip(best_sf_img_for_save, 1)))
                     if sf_flip is not None:
-                        vec_rows.append((new_vid, "sface", sf_flip.astype(np.float32).tobytes(), quality))
+                        vec_rows.append((new_vid, "sface", sf_flip.astype(np.float32).tobytes(), best_quality_for_save))
                         self._sf_ids.append(new_vid)
                         self._sf_vecs.append(sf_flip)
+            for esf in extra_sf_vecs:
+                vec_rows.append((new_vid, "sface", esf.astype(np.float32).tobytes(), quality))
+                self._sf_ids.append(new_vid)
+                self._sf_vecs.append(esf)
 
-            if arc_norm is not None:
-                vec_rows.append((new_vid, "arcface", arc_norm.astype(np.float32).tobytes(), quality))
+            if best_arc_for_save is not None:
+                vec_rows.append((new_vid, "arcface", best_arc_for_save.astype(np.float32).tobytes(), best_quality_for_save))
                 self._arc_ids.append(new_vid)
-                self._arc_vecs.append(arc_norm)
-                if pipeline_obj is not None and face_info.get("face_img") is not None:
+                self._arc_vecs.append(best_arc_for_save)
+                if pipeline_obj is not None and best_face_for_save is not None:
                     arc_flip = _l2_normalize(
-                        pipeline_obj.extract_arcface_embedding(cv2.flip(face_info["face_img"], 1), detect_if_needed=False)
+                        pipeline_obj.extract_arcface_embedding(cv2.flip(best_face_for_save, 1), detect_if_needed=False)
                     )
                     if arc_flip is not None:
-                        vec_rows.append((new_vid, "arcface", arc_flip.astype(np.float32).tobytes(), quality))
+                        vec_rows.append((new_vid, "arcface", arc_flip.astype(np.float32).tobytes(), best_quality_for_save))
                         self._arc_ids.append(new_vid)
                         self._arc_vecs.append(arc_flip)
+            for earc in extra_arc_vecs:
+                vec_rows.append((new_vid, "arcface", earc.astype(np.float32).tobytes(), quality))
+                self._arc_ids.append(new_vid)
+                self._arc_vecs.append(earc)
 
             if vec_rows:
                 cur.executemany(
@@ -748,13 +1000,13 @@ class AutoVisitorRegistry:
                 "first_seen_ts": ts,
                 "last_seen_ts": ts,
                 "last_visit_ts": ts,
-                "best_quality": quality,
+                "best_quality": best_quality_for_save,
                 "snapshot_path": snap_path,
                 "promoted_to_name": "",
                 "is_active": 1
             }
             self._code_to_id[vis_code.upper()] = new_vid
-            logger.info(f"🆕 Auto-generated visitor {vis_code} (conf={conf:.2f}, frontal={frontal_sym:.2f}, eye_r={eye_width_ratio:.2f}, sharp={sharpness:.1f})")
+            logger.info(f"🆕 Auto-generated confirmed visitor {vis_code} (conf={conf:.2f}, raw_box={raw_box_min:.0f}px, frontal={frontal_sym:.2f}, eye_r={eye_width_ratio:.2f}, sharp={sharpness:.1f})")
 
             return {
                 "visitor_code": vis_code,
@@ -762,7 +1014,7 @@ class AutoVisitorRegistry:
                 "today_visits": 1,
                 "is_new_visitor": True,
                 "is_new_visit": True,
-                "match_similarity": 1.0,
+                "match_similarity": 0.85,
                 "snapshot_path": snap_path,
                 "first_seen": datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S"),
                 "last_seen": datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S"),
@@ -1295,6 +1547,7 @@ class AutoVisitorRegistry:
             cur.execute("DELETE FROM sqlite_sequence WHERE name IN ('auto_visitors', 'auto_visitor_vectors')")
             conn.commit()
             conn.close()
+            self._pending_candidates = []
             self._reload_cache_locked()
             # Clean up auto-visitor snapshot thumbnails
             try:

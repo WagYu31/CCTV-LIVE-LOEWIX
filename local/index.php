@@ -5792,10 +5792,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const lblUpper = String(item.label || '').toUpperCase();
         const isVIP = cat === 'vip' || lblUpper.includes('VIP');
         const isBlacklist = cat === 'blacklist' || lblUpper.includes('BLACKLIST');
-        const isStranger = lblUpper.includes('STRANGER') || lblUpper.includes('PENGUNJUNG') || lblUpper.includes('ORANG');
+        const isAutoVis = /^VIS-\d+/i.test(lblUpper) || lblUpper.includes('[AUTO-ID]') || cat === 'stranger';
+        const isStranger = isAutoVis || lblUpper.includes('STRANGER') || lblUpper.includes('PENGUNJUNG') || lblUpper.includes('ORANG');
         const badgeCls = isBlacklist ? 'badge-blacklist' : (isVIP ? 'badge-vip' : (isStranger ? 'badge-stranger' : 'badge-employee'));
-        const accentColor = isBlacklist ? '#E53935' : (isVIP ? '#E09600' : (isStranger ? '#6E7787' : '#2F7CF6'));
-        const badgeLabel = isBlacklist ? 'WASPADA' : (isVIP ? 'VIP' : (isStranger ? 'PENGUNJUNG' : 'TERVERIFIKASI'));
+        const accentColor = isBlacklist ? '#E53935' : (isVIP ? '#E09600' : (isAutoVis ? '#F59E0B' : (isStranger ? '#6E7787' : '#2F7CF6')));
+        const badgeLabel = isBlacklist ? 'WASPADA' : (isVIP ? 'VIP' : (isAutoVis ? 'AUTO-ID' : (isStranger ? 'PENGUNJUNG' : 'TERVERIFIKASI')));
         const simVal = item.confidence ? (Math.round(item.confidence) + '% Confidence') : 'Biometric Match';
         let snapSrc = '';
         if (item.snapshot && String(item.snapshot).trim() !== '') {
@@ -11365,8 +11366,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                   const statusTxt = av.is_new_visitor
                     ? `Tamu Baru • ID dibuat otomatis (1x)`
                     : `Datang Kembali • Kunjungan ke-${ent.autoVisitCount}`;
-                  const liveSnap = cropB64 || av.snapshot_path || '';
-                  appendRealtimeAILog(`[AUTO-ID] ${visCode} — ${statusTxt}`, 'guest', 96.0, liveSnap);
+                  const avSim = Number(av.match_similarity || 0);
+                  const visConf = av.is_new_visitor ? 85 : Math.min(98, Math.max(68, Math.round(50 + avSim * 55)));
+                  const liveSnap = av.snapshot_path || cropB64 || '';
+                  appendRealtimeAILog(`[AUTO-ID] ${visCode} — ${statusTxt}`, 'stranger', visConf, liveSnap);
                   sendVisitorLog({
                     label: visCode,
                     category: 'stranger',
@@ -11377,7 +11380,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                     camera_id: currentAICamera ? currentAICamera.id : 5001,
                     camera_title: currentAICamera ? currentAICamera.title : 'Kamera CCTV',
                     direction: 'melintas',
-                    confidence: 96.0,
+                    confidence: visConf,
                     snapshot: liveSnap,
                     descriptor: null,
                     bypassDebounce: true

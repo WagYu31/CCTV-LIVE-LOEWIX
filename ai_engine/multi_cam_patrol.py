@@ -558,26 +558,29 @@ class MultiCamPatrolWorker:
                 claimed_vis.add(vcode)
                 vcount = int(av.get("visit_count", 1))
                 vtoday = int(av.get("today_visits", 1))
+                av_sim = float(av.get("match_similarity") or 0.0)
+                vis_conf = 85.0 if av.get("is_new_visitor") else round(min(98.0, max(68.0, 50.0 + av_sim * 55.0)), 1)
                 seen_vis_this_frame[vcode] = now
                 if p_idx is not None:
                     persons_out[p_idx]["auto_visitor_id"] = vcode
                     persons_out[p_idx]["visit_count"] = vcount
                     persons_out[p_idx]["category"] = "stranger"
+                    persons_out[p_idx]["confidence"] = vis_conf
                 else:
                     persons_out.append({
                         "box_norm": box_norm,
                         "score": 0.85,
                         "identity": "",
                         "category": "stranger",
-                        "confidence": 96.0,
+                        "confidence": vis_conf,
                         "auto_visitor_id": vcode,
                         "visit_count": vcount
                     })
-                recognized_summary.append({"name": vcode, "category": "stranger", "confidence": 96.0, "is_auto_visitor": True, "visit_count": vcount})
+                recognized_summary.append({"name": vcode, "category": "stranger", "confidence": vis_conf, "is_auto_visitor": True, "visit_count": vcount})
                 if av.get("is_new_visitor") or av.get("is_new_visit"):
                     self._record_patrol_detection(
                         cam_id=cam_id, cam_title=title, label=vcode, category="stranger",
-                        confidence=96.0, is_auto_visitor=True, visit_count=vcount, today_visits=vtoday,
+                        confidence=vis_conf, is_auto_visitor=True, visit_count=vcount, today_visits=vtoday,
                         is_new_visit=True, snapshot_path=av.get("snapshot_path", ""),
                         crop_img=None, now=now, cam_room=room
                     )

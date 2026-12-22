@@ -9,6 +9,7 @@ Includes seamless vectorized NumPy fallback if FAISS is not yet installed.
 
 import os
 import logging
+import threading
 from pathlib import Path
 from typing import List, Tuple, Optional, Dict, Any
 import numpy as np
@@ -29,9 +30,10 @@ DEFAULT_INDEX_PATH = os.environ.get(
 class VectorDatabase:
     """FAISS Vector Database with high-speed Cosine similarity matching."""
 
-    def __init__(self, dim: int = EMBEDDING_DIM, index_path: str = DEFAULT_INDEX_PATH):
+    def __init__(self, dim: int = EMBEDDING_DIM, index_path: str = DEFAULT_INDEX_PATH, load_existing: bool = True):
         self.dim = dim
         self.index_path = index_path
+        self._lock = threading.RLock()
         self.use_faiss = False
         self.faiss_module = None
         self.index = None
@@ -39,7 +41,8 @@ class VectorDatabase:
         self.vectors_mem: List[np.ndarray] = []  # In-memory buffer for numpy fallback / persistence
 
         self._init_backend()
-        self.load()
+        if load_existing:
+            self.load()
 
     def _init_backend(self):
         """Try loading FAISS library, otherwise fall back to vectorized NumPy."""
@@ -71,13 +74,14 @@ class VectorDatabase:
 
         v_norm = self._normalize(v)
 
-        if self.use_faiss and self.index is not None:
-            self.index.add(np.expand_dims(v_norm, axis=0))
-        
-        self.id_map.append(int(identity_id))
-        self.vectors_mem.append(v_norm)
+        with self._lock:
+            if self.use_faiss and self.index is not None:
+                self.index.add(np.expand_dims(v_norm, axis=0))
 
-        idx_pos = len(self.id_map) - 1
+            self.id_map.append(int(identity_id))
+            self.vectors_mem.append(v_norm)
+
+            idx_pos = len(self.id_map) - 1
         logger.debug(f"Added face to vector index: ID {identity_id} at position {idx_pos}")
         return idx_pos
 
@@ -87,43 +91,44 @@ class VectorDatabase:
         Returns list of matches sorted by similarity score descending:
         [{ "identity_id": int, "similarity": float, "distance": float }]
         """
-        if len(self.id_map) == 0:
-            return []
-
         v = np.array(query_embedding, dtype=np.float32)
         v_norm = self._normalize(v)
 
         results = []
 
-        if self.use_faiss and self.index is not None and self.index.ntotal > 0:
-            # Query FAISS index
-            k = min(top_k, self.index.ntotal)
-            sims, idxs = self.index.search(np.expand_dims(v_norm, axis=0), k)
-            
-            for sim, idx in zip(sims[0], idxs[0]):
-                if idx >= 0 and idx < len(self.id_map):
-                    similarity = float(sim)
+        with self._lock:
+            if len(self.id_map) == 0:
+                return []
+
+            if self.use_faiss and self.index is not None and self.index.ntotal > 0:
+                # Query FAISS index
+                k = min(top_k, self.index.ntotal)
+                sims, idxs = self.index.search(np.expand_dims(v_norm, axis=0), k)
+
+                for sim, idx in zip(sims[0], idxs[0]):
+                    if idx >= 0 and idx < len(self.id_map):
+                        similarity = float(sim)
+                        distance = float(max(0.0, 1.0 - similarity))
+                        results.append({
+                            "identity_id": int(self.id_map[idx]),
+                            "similarity": round(similarity, 4),
+                            "distance": round(distance, 4)
+                        })
+            else:
+                # Vectorized NumPy fallback
+                mat = np.array(self.vectors_mem, dtype=np.float32)  # Shape: (N, 512)
+                sims = np.dot(mat, v_norm)  # Dot product = Cosine similarity
+
+                # Sort top_k descending
+                top_indices = np.argsort(sims)[::-1][:top_k]
+                for idx in top_indices:
+                    similarity = float(sims[idx])
                     distance = float(max(0.0, 1.0 - similarity))
                     results.append({
                         "identity_id": int(self.id_map[idx]),
                         "similarity": round(similarity, 4),
                         "distance": round(distance, 4)
                     })
-        else:
-            # Vectorized NumPy fallback
-            mat = np.array(self.vectors_mem, dtype=np.float32)  # Shape: (N, 512)
-            sims = np.dot(mat, v_norm)  # Dot product = Cosine similarity
-            
-            # Sort top_k descending
-            top_indices = np.argsort(sims)[::-1][:top_k]
-            for idx in top_indices:
-                similarity = float(sims[idx])
-                distance = float(max(0.0, 1.0 - similarity))
-                results.append({
-                    "identity_id": int(self.id_map[idx]),
-                    "similarity": round(similarity, 4),
-                    "distance": round(distance, 4)
-                })
 
         return results
 
@@ -173,17 +178,31 @@ class VectorDatabase:
             logger.warning(f"⚠️ Could not load vector index: {e}")
             return False
 
+    def replace_from(self, other: "VectorDatabase"):
+        """Atomically swap internal index & mappings from a freshly built temporary VectorDatabase."""
+        with self._lock:
+            self.id_map = list(other.id_map)
+            self.vectors_mem = list(other.vectors_mem)
+            if self.use_faiss and other.use_faiss and other.index is not None:
+                self.index = other.index
+            elif self.use_faiss and self.index is not None:
+                self.index.reset()
+                if len(self.vectors_mem) > 0:
+                    self.index.add(np.array(self.vectors_mem, dtype=np.float32))
+
     def clear(self):
         """Reset index and in-memory cache."""
-        self.id_map = []
-        self.vectors_mem = []
-        if self.use_faiss and self.index is not None:
-            self.index.reset()
+        with self._lock:
+            self.id_map = []
+            self.vectors_mem = []
+            if self.use_faiss and self.index is not None:
+                self.index.reset()
         logger.info("🗑️ Cleared vector database index.")
 
     def size(self) -> int:
         """Return number of registered vectors in index."""
-        return len(self.id_map)
+        with self._lock:
+            return len(self.id_map)
 
 
 # Multi-Tenant Vector Database Registry

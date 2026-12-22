@@ -51,7 +51,7 @@ from ai_engine.database import (
     get_identity_by_vector_id, get_recent_logs, log_cctv_detection
 )
 from ai_engine.vector_db_faiss import (
-    vector_db, get_vector_db, facenet_vector_db, get_facenet_vector_db,
+    VectorDatabase, vector_db, get_vector_db, facenet_vector_db, get_facenet_vector_db,
     sface_vector_db, get_sface_vector_db, EMBEDDING_DIM, FACENET_DIM, SFACE_DIM
 )
 from ai_engine.pipeline_small_face import pipeline, DEFAULT_MATCH_THRESHOLD
@@ -540,6 +540,7 @@ def _match_dual_consensus(face_info: Dict[str, Any], target_vdb, target_fndb, ta
 
     if use_fn:
         fn_emb = pipeline.extract_facenet_embedding(face_info["facenet_img"], detect_if_needed=False)
+        face_info["_fn_emb"] = fn_emb
         fn_ranked = _rank_identities(target_fndb, fn_emb)
         if fn_ranked:
             fn_best_id, fn_stats = fn_ranked[0]
@@ -646,6 +647,54 @@ def _match_dual_consensus(face_info: Dict[str, Any], target_vdb, target_fndb, ta
                 confidence = round(74.0 + (ratio * 25.0), 1)
 
     return matched_name, category, confidence, similarity, distance, margin, fn_similarity, arc_similarity, sf_similarity
+
+
+def _check_registered_db_full(face_info: Dict[str, Any], target_vdb, target_fndb, target_sfdb):
+    """
+    Full 3-model (SFace + ArcFace + FaceNet) similarity check against the registered staff DB.
+    Called before assigning/minting any anonymous VIS-xxx ID so a registered employee looking
+    down/angled (where Stage-1 SFace alone was < 0.34) is ALWAYS cross-checked against ALL
+    registered embeddings in the database first!
+    """
+    reg_sf = 0.0
+    reg_arc = 0.0
+    reg_fn = 0.0
+    if face_info is None:
+        return reg_sf, reg_arc, reg_fn
+
+    if target_sfdb is not None and target_sfdb.size() > 0 and pipeline.sface_recognizer is not None:
+        sf_emb = face_info.get("_sf_emb")
+        if sf_emb is None:
+            sf_img = face_info.get("sface_img") if face_info.get("sface_img") is not None else face_info.get("face_img")
+            if sf_img is not None:
+                sf_emb = pipeline.extract_sface_embedding(sf_img)
+                face_info["_sf_emb"] = sf_emb
+        if sf_emb is not None:
+            sf_r = _rank_identities(target_sfdb, sf_emb)
+            if sf_r:
+                reg_sf = float(sf_r[0][1]["similarity"])
+
+    if target_vdb is not None and target_vdb.size() > 0:
+        arc_emb = face_info.get("_arc_emb")
+        if arc_emb is None and face_info.get("face_img") is not None:
+            arc_emb = pipeline.extract_arcface_embedding(face_info["face_img"], detect_if_needed=False)
+            face_info["_arc_emb"] = arc_emb
+        if arc_emb is not None:
+            arc_r = _rank_identities(target_vdb, arc_emb)
+            if arc_r:
+                reg_arc = float(arc_r[0][1]["similarity"])
+
+    if target_fndb is not None and target_fndb.size() > 0:
+        fn_emb = face_info.get("_fn_emb")
+        if fn_emb is None and face_info.get("facenet_img") is not None:
+            fn_emb = pipeline.extract_facenet_embedding(face_info["facenet_img"], detect_if_needed=False)
+            face_info["_fn_emb"] = fn_emb
+        if fn_emb is not None:
+            fn_r = _rank_identities(target_fndb, fn_emb)
+            if fn_r:
+                reg_fn = float(fn_r[0][1]["similarity"])
+
+    return round(reg_sf, 4), round(reg_arc, 4), round(reg_fn, 4)
 
 
 @app.post("/api/v1/faces/recognize-crop")
@@ -783,10 +832,12 @@ def recognize_batch(req: BatchRecognizeRequest):
                     pipeline_obj=pipeline,
                     reg_sf_sim=float(sf_sim or 0.0),
                     reg_arc_sim=float(arc_sim or 0.0),
+                    reg_fn_sim=float(fn_sim or 0.0),
                     cooldown_sec=float(cooldown_sec),
                     daily_mode=daily_mode,
                     current_visitor_code=item.current_visitor_id,
-                    crop_img=face_img
+                    crop_img=face_img,
+                    check_registered_db_fn=lambda fi: _check_registered_db_full(fi, target_vdb, target_fndb, target_sfdb)
                 )
             except Exception as av_err:
                 logger.warning(f"Auto-visitor match notice: {av_err}")
@@ -1184,11 +1235,13 @@ def _analyze_full_frame(
                     pipeline_obj=pipeline,
                     reg_sf_sim=float(sf_sim or 0.0),
                     reg_arc_sim=float(arc_sim or 0.0),
+                    reg_fn_sim=float(fn_sim or 0.0),
                     cooldown_sec=float(auto_visitor_cooldown_sec),
                     daily_mode=bool(auto_visitor_daily),
                     current_visitor_code=None,
                     continuous_visitor_codes=cont_set,
-                    crop_img=roi_crop
+                    crop_img=roi_crop,
+                    check_registered_db_fn=lambda fi: _check_registered_db_full(fi, target_vdb, target_fndb, target_sfdb)
                 )
             except Exception as av_err:
                 logger.debug(f"Full-frame auto-visitor notice: {av_err}")
@@ -1252,6 +1305,8 @@ def _analyze_full_frame(
             face_info = pipeline.detect_face_in_crop(roi_proc, strict=True)
             if face_info is None:
                 continue
+            if scale > 1.05 and "raw_box_min" in face_info:
+                face_info["raw_box_min"] = round(float(face_info["raw_box_min"]) / max(scale, 1e-5), 1)
             roi_w = float(hx2 - hx1)
             roi_h = float(hy2 - hy1)
             fbn = face_info.get("face_box_norm")
@@ -2089,17 +2144,21 @@ def sync_registered_faces_from_web_db(force_rebuild: bool = True):
         )
         return len(ai_faces)
 
-    # Always clear before rebuilding so we never append duplicate vectors onto stale ones
-    vector_db.clear()
-    facenet_vector_db.clear()
-    sface_vector_db.clear()
-
     if not ai_faces:
+        vector_db.clear()
+        facenet_vector_db.clear()
+        sface_vector_db.clear()
         vector_db.save()
         facenet_vector_db.save()
         sface_vector_db.save()
         _save_web_faces_manifest(ai_faces)
         return 0
+
+    # Atomic offline rebuild: keep live FAISS serving 100% of registered staff during rebuild
+    # so registered employees NEVER spawn duplicate VIS-xxx IDs while indexes are updating!
+    tmp_vdb = VectorDatabase(dim=EMBEDDING_DIM, index_path=vector_db.index_path, load_existing=False)
+    tmp_fndb = VectorDatabase(dim=FACENET_DIM, index_path=facenet_vector_db.index_path, load_existing=False)
+    tmp_sfdb = VectorDatabase(dim=SFACE_DIM, index_path=sface_vector_db.index_path, load_existing=False)
 
     synced_count = 0
 
@@ -2175,7 +2234,7 @@ def sync_registered_faces_from_web_db(force_rebuild: bool = True):
                             v_np = np.asarray(arc_emb, dtype=np.float32)
                             v_norm = v_np / (np.linalg.norm(v_np) + 1e-8)
                             if is_primary or not any(float(np.dot(v_norm, prev)) > 0.97 for prev in added_arc_vecs):
-                                vector_db.add_face(identity["id"], arc_emb)
+                                tmp_vdb.add_face(identity["id"], arc_emb)
                                 added_arc_vecs.append(v_norm)
                                 arc_novel = True
 
@@ -2185,7 +2244,7 @@ def sync_registered_faces_from_web_db(force_rebuild: bool = True):
                             s_norm = s_np / (np.linalg.norm(s_np) + 1e-8)
                             # Deduplicate SFace independently so mild CCTV ArcFace blur-collapse never drops distinct SFace angles
                             if is_primary or not any(float(np.dot(s_norm, prev)) > 0.97 for prev in added_sf_vecs):
-                                sface_vector_db.add_face(identity["id"], sf_emb)
+                                tmp_sfdb.add_face(identity["id"], sf_emb)
                                 added_sf_vecs.append(s_norm)
                                 sf_novel = True
 
@@ -2193,7 +2252,7 @@ def sync_registered_faces_from_web_db(force_rebuild: bool = True):
                             continue
 
                         if fn_emb is not None:
-                            facenet_vector_db.add_face(identity["id"], fn_emb)
+                            tmp_fndb.add_face(identity["id"], fn_emb)
                         added_for_person += 1
 
                         # Always add horizontal mirror-flip + mild CCTV-scale (26px) augmentation on primary sample
@@ -2206,12 +2265,12 @@ def sync_registered_faces_from_web_db(force_rebuild: bool = True):
                                 vf = np.asarray(arc_flip, dtype=np.float32)
                                 vf_norm = vf / (np.linalg.norm(vf) + 1e-8)
                                 if not any(float(np.dot(vf_norm, prev)) > 0.985 for prev in added_arc_vecs):
-                                    vector_db.add_face(identity["id"], arc_flip)
+                                    tmp_vdb.add_face(identity["id"], arc_flip)
                                     added_arc_vecs.append(vf_norm)
                             if fn_flip is not None:
-                                facenet_vector_db.add_face(identity["id"], fn_flip)
+                                tmp_fndb.add_face(identity["id"], fn_flip)
                             if sf_flip is not None:
-                                sface_vector_db.add_face(identity["id"], sf_flip)
+                                tmp_sfdb.add_face(identity["id"], sf_flip)
                         if is_primary:
                             # Mild CCTV-distance scale (26px) ONLY for SFace + FaceNet (ArcFace collapses on blur)
                             sf_lr = cv2.resize(cv2.resize(sf_img, (26, 26), interpolation=cv2.INTER_AREA), (112, 112), interpolation=cv2.INTER_CUBIC)
@@ -2219,15 +2278,19 @@ def sync_registered_faces_from_web_db(force_rebuild: bool = True):
                             sf_lr_emb = pipeline.extract_sface_embedding(sf_lr)
                             fn_lr_emb = pipeline.extract_facenet_embedding(fn_lr, detect_if_needed=False)
                             if sf_lr_emb is not None:
-                                sface_vector_db.add_face(identity["id"], sf_lr_emb)
+                                tmp_sfdb.add_face(identity["id"], sf_lr_emb)
                             if fn_lr_emb is not None:
-                                facenet_vector_db.add_face(identity["id"], fn_lr_emb)
+                                tmp_fndb.add_face(identity["id"], fn_lr_emb)
                 except Exception as e:
                     logger.warning(f"Failed auto-syncing sample for '{name}': {e}")
             if added_for_person > 0:
                 synced_count += 1
                 logger.info(f"✅ Synced '{name}' ({category}) with {added_for_person} angle(s) into Triple FAISS.")
 
+    # Atomic swap into live FAISS indexes (<1ms) + persist to disk
+    vector_db.replace_from(tmp_vdb)
+    facenet_vector_db.replace_from(tmp_fndb)
+    sface_vector_db.replace_from(tmp_sfdb)
     vector_db.save()
     facenet_vector_db.save()
     sface_vector_db.save()

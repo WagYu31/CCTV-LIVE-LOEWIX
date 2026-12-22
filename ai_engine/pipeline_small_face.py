@@ -493,6 +493,7 @@ class SmallFaceRecognitionPipeline:
             return None
 
         # Upscale small crops with Lanczos4 so YuNet 5-point landmarks stay crisp on distant CCTV heads
+        up_scale = 1.0
         if min(h, w) < 200:
             up_scale = min(2.5, 220.0 / float(min(h, w)))
             crop = cv2.resize(crop, (int(round(w * up_scale)), int(round(h * up_scale))), interpolation=cv2.INTER_LANCZOS4)
@@ -588,8 +589,15 @@ class SmallFaceRecognitionPipeline:
                             aligned_fn = raw_box_crop
 
                         if aligned_arc is not None and aligned_arc.size > 0 and aligned_fn is not None and aligned_fn.size > 0:
+                            raw_bw = round(float(fw) / max(up_scale, 1e-5), 1)
+                            raw_bh = round(float(fh) / max(up_scale, 1e-5), 1)
+                            edge_clipped = bool(fx < -2 or fy < -2 or (fx + fw) > (w + 2) or (fy + fh) > (h + 2))
                             return {
                                 "box": (fx, fy, fw, fh),
+                                "raw_box_w": raw_bw,
+                                "raw_box_h": raw_bh,
+                                "raw_box_min": round(min(raw_bw, raw_bh), 1),
+                                "edge_clipped": edge_clipped,
                                 "face_box_norm": {
                                     "x": round(max(0.0, min(1.0, float(fx) / max(1.0, float(w)))), 4),
                                     "y": round(max(0.0, min(1.0, float(fy) / max(1.0, float(h)))), 4),
