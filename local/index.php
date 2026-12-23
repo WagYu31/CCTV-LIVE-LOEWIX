@@ -9689,9 +9689,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                 }
               } else if (['tv', 'laptop', 'keyboard', 'mouse'].includes(obs.class)) {
                 // Dedicated Computer Monitor / Laptop / Keyboard Guard:
-                // Stops dark desktop monitors & keyboards from being boxed as "TAMU Pengunjung 50.0%" even near seated staff!
+                // Stops dark desktop monitors & keyboards from being boxed as "TAMU Pengunjung 50.0%" even near seated staff
+                // (never gate on !hasBio because beige wooden desks behind monitors trigger YCbCr skin pixels!).
                 const screenHeavyOverlap = (overlapOnPerson >= 0.25) || (overlapOnObs >= 0.50 && overlapOnPerson >= 0.16);
-                if (screenHeavyOverlap && !hasBio && motionDelta < 1.30 && cp.score < 0.62) {
+                if (screenHeavyOverlap && motionDelta < 1.30 && cp.score < 0.62) {
                   if (_doDebug) console.log(`🚫 [Filter Screen] Blocked static ${obs.class} hallucination: p=${cp.score.toFixed(2)} obs=${obs.score.toFixed(2)} ovP=${(overlapOnPerson*100).toFixed(0)}% motion=${motionDelta.toFixed(2)}`);
                   isBlocked = true;
                   break;
@@ -9756,8 +9757,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                 const propOverlap = inter / Math.max(1, pw1 * ph1);
                 const personOverlap = inter / Math.max(1, boxW * boxH);
                 const isScreenProp = ['tv', 'laptop', 'keyboard', 'mouse'].includes(pr.cls);
-                // Hard monitor/screen suppression even near seated staff when box has no human skin/face & weak score
-                if (isScreenProp && !hasBio && propOverlap >= 0.45 && personOverlap >= 0.24 && motionDelta < 1.35 && cp.score < 0.62) {
+                // Hard monitor/screen suppression even near seated staff when weak score & static
+                if (isScreenProp && propOverlap >= 0.45 && personOverlap >= 0.24 && motionDelta < 1.35 && cp.score < 0.62) {
                   if (_doDebug) console.log(`🚫 [Filter YOLO Screen] Blocked ${pr.cls} (${(pr.score||0).toFixed(2)}) propOv=${(propOverlap*100).toFixed(0)}% boxOv=${(personOverlap*100).toFixed(0)}%`);
                   isBlocked = true;
                   break;
@@ -9779,8 +9780,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           }
           // G3. Unconfirmed Low-Score Static Desk/Monitor Hallucination Guard:
           // When server YOLOv8n scanned this camera recently and found NO real person at this box, block weak static
-          // COCO-SSD ghosts (< 0.54, no skin/face, static H.264 shimmer < 1.15) that previously rendered as "Pengunjung 50.0%".
-          if (!confirmedByYoloPerson && hasFreshYoloFrame && !hasBio && motionDelta < 1.15 && cp.score < 0.54) {
+          // COCO-SSD ghosts (< 0.65, static H.264 shimmer < 1.35) regardless of wood-desk YCbCr skin false positives!
+          if (!confirmedByYoloPerson && hasFreshYoloFrame && motionDelta < 1.35 && cp.score < 0.65) {
             if (_doDebug) console.log(`🚫 [Filter Unconfirmed Static] Blocked weak static non-YOLO box: score=${cp.score.toFixed(2)} motion=${motionDelta.toFixed(2)}`);
             continue;
           }
@@ -9988,6 +9989,16 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             bestEntity.targetY = target.targetY;
             bestEntity.targetW = target.targetW;
             bestEntity.targetH = target.targetH;
+            // Track living motion vs completely frozen inanimate furniture/monitors for self-quarantine
+            if (bestEntity._birthCx === undefined) {
+              bestEntity._birthCx = bestEntity.x + bestEntity.w * 0.5;
+              bestEntity._birthCy = bestEntity.y + bestEntity.h * 0.5;
+            }
+            const curMoveFromBirth = Math.hypot((target.targetX + target.targetW * 0.5) - bestEntity._birthCx, (target.targetY + target.targetH * 0.5) - bestEntity._birthCy);
+            if (target.motionDelta >= 1.45 || curMoveFromBirth >= 14) {
+              bestEntity._everMoved = true;
+            }
+            bestEntity.lastMotionDelta = target.motionDelta;
             // Preserve biometric faceConfidence separately so COCO-SSD person score never fakes face match %
             bestEntity.confidence = target.confidence;
             bestEntity.rawScore = target.rawScore;
@@ -10086,6 +10097,26 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             }
           }
         }
+
+        // UNIVERSAL STATIC-INANIMATE AUTO-QUARANTINE (works even while AI server is rebooting!):
+        // If a weak unidentified box (< 0.56) sits 100% motionless with zero detected face for >= 3.5s,
+        // quarantine its monitor/furniture spot so COCO-SSD cannot keep drawing "Pengunjung 50.0%" on PC monitors!
+        const camKeyQ = currentAICamera ? String(currentAICamera.id) : 'default';
+        activeHumanEntities = activeHumanEntities.filter(ent => {
+          if (ent.isIdentified || ent.customTagged || ent.autoVisitorId || ent._faceBoxAt || ent._everMoved) return true;
+          const ageMs = now - (ent.createdAt || now);
+          const sc = Number(ent.rawScore || 0);
+          const md = Number(ent.lastMotionDelta || 0);
+          if (ageMs >= 3500 && sc < 0.56 && md < 1.15) {
+            const nx = (ent.x + ent.w * 0.5) / Math.max(1, canvas.width);
+            const ny = (ent.y + ent.h * 0.5) / Math.max(1, canvas.height);
+            _yoloRejectedSpots.push({ camId: camKeyQ, nx, ny, time: now });
+            if (_yoloRejectedSpots.length > 24) _yoloRejectedSpots.shift();
+            if (_doDebug) console.log(`🚫 [Static Quarantine] Purged frozen monitor/furniture ghost: score=${sc.toFixed(2)} md=${md.toFixed(2)}`);
+            return false;
+          }
+          return true;
+        });
 
         // SHORT-WINDOW TRACK RETENTION: Prune vanished people quickly (1.2s–2.0s) so ghost boxes NEVER linger or hijack strangers!
         activeHumanEntities = activeHumanEntities.filter((ent, idx) => {
@@ -11724,6 +11755,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                 if (!matchedEnt.isIdentified) matchedEnt.confidence = yConfStr;
               }
             } else {
+              // Never spawn a brand-new YOLO box from weak furniture/monitor noise (< 0.36)
+              if ((yp.score || 0) < 0.36) continue;
               // Low-score YOLO "person" sitting on a prop (e.g. CH 1 water gallon 50%) -> skip, do not spawn a ghost box
               let onProp = false;
               if ((yp.score || 0) < 0.60 && freshYoloProps.length > 0) {

@@ -1173,9 +1173,10 @@ def _analyze_full_frame(
         target_sfdb = sface_vector_db
 
     results_out = []
-    # Hybrid YOLOv8n full-frame person + inanimate-prop localization (rejects water gallons/bottles/vases/plants!)
+    # Hybrid YOLOv8n full-frame person + inanimate-prop localization (rejects water gallons/bottles/vases/plants/monitors!)
+    # conf=0.36 suppresses static black desktop monitor hallucinations (~0.289 on CH 2) while keeping seated & walking staff (>= 0.39).
     yolo_persons, yolo_props = (
-        pipeline.detect_persons_normalized(frame, conf=0.28, return_props=True)
+        pipeline.detect_persons_normalized(frame, conf=0.36, return_props=True)
         if (fw_img >= 32 and fh_img >= 32)
         else ([], [])
     )
