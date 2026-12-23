@@ -2779,8 +2779,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               <button id="btn-toggle-facebox" class="ai-btn-pill active" onclick="toggleFaceBoxOnlyMode()" title="Tampilkan kotak fokus di wajah saja (ON) atau seluruh badan (OFF). Pencocokan AI &amp; Garis Hitung tetap akurat." aria-pressed="true">
                 <i class="fas fa-expand" id="facebox-only-icon"></i> <span id="facebox-only-label">Fokus Wajah: ON</span>
               </button>
-              <button id="btn-toggle-sharpen" class="ai-btn-pill active" onclick="toggleVideoSharpen()" title="Pertajam tampilan live CCTV (GPU Unsharp Filter, tanpa membebani CPU)" aria-pressed="true">
-                <i class="fas fa-eye" id="video-sharpen-icon"></i> <span id="video-sharpen-label">Pertajam: ON</span>
+              <button id="btn-toggle-sharpen" class="ai-btn-pill" onclick="toggleVideoSharpen()" title="Tingkatkan kontras &amp; warna tampilan video (OFF = tampilan asli kamera paling jernih)" aria-pressed="false">
+                <i class="fas fa-eye" id="video-sharpen-icon"></i> <span id="video-sharpen-label">Pertajam: OFF</span>
               </button>
               <button id="btn-toggle-clothing-color" class="ai-btn-pill" onclick="toggleClothingColorDetection()" title="Aktifkan / Matikan Deteksi Warna Baju" aria-pressed="false">
                 <i class="fas fa-tshirt" id="clothing-color-icon"></i> <span id="clothing-color-label">Warna Baju: OFF</span>
@@ -2930,13 +2930,6 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               <span id="ai-hud-model-mode">COCO-SSD HUMAN &bull; 30 FPS</span>
             </div>
 
-            <svg width="0" height="0" style="position:absolute;pointer-events:none;" aria-hidden="true">
-              <defs>
-                <filter id="loewix-ai-sharpen">
-                  <feConvolveMatrix order="3" preserveAlpha="true" kernelMatrix="0 -0.22 0 -0.22 1.88 -0.22 0 -0.22 0"/>
-                </filter>
-              </defs>
-            </svg>
             <video id="ai-video-player" playsinline muted autoplay crossorigin="anonymous"></video>
             <canvas id="ai-canvas-overlay"></canvas>
 
@@ -6277,11 +6270,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
     window.toggleFaceBoxOnlyMode = toggleFaceBoxOnlyMode;
 
-    const VIDEO_SHARPEN_STORAGE_KEY = 'loewix_video_sharpen';
-    let isVideoSharpenEnabled = true;
+    const VIDEO_SHARPEN_STORAGE_KEY = 'loewix_video_sharpen_v2';
+    let isVideoSharpenEnabled = false;
     try {
       const savedSh = localStorage.getItem(VIDEO_SHARPEN_STORAGE_KEY);
-      if (savedSh === '0') isVideoSharpenEnabled = false;
+      if (savedSh === '1') isVideoSharpenEnabled = true;
     } catch (e) {}
 
     function updateVideoSharpenUI() {
@@ -6293,7 +6286,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         btn.setAttribute('aria-pressed', isVideoSharpenEnabled ? 'true' : 'false');
       }
       if (lbl) lbl.textContent = isVideoSharpenEnabled ? 'Pertajam: ON' : 'Pertajam: OFF';
-      if (vid) vid.style.filter = isVideoSharpenEnabled ? 'url(#loewix-ai-sharpen) contrast(1.03)' : '';
+      // Never apply SVG feConvolveMatrix url(#...) to <video>: Chromium demotes video out of
+      // native Retina hardware overlay into a lower-res linearRGB buffer, causing blur + halo ringing.
+      if (vid) vid.style.filter = isVideoSharpenEnabled ? 'contrast(1.06) brightness(1.02) saturate(1.04)' : '';
     }
 
     function toggleVideoSharpen() {
