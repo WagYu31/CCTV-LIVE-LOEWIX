@@ -36,7 +36,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 <html lang="id" class="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <title>LOEWIX VMS — Enterprise Video & Biometric Console</title>
   
@@ -127,6 +127,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
     html {
       font-size: 16px;
+      scroll-padding-top: 72px;
       scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
       scrollbar-width: thin;
     }
@@ -138,9 +139,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       font-size: 0.875rem;
       line-height: 1.5;
       min-height: 100vh;
+      min-height: 100dvh;
       display: flex;
       flex-direction: column;
-      overflow-x: hidden;
+      overflow-x: clip;
+      overflow-wrap: break-word;
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
     }
@@ -2474,26 +2477,606 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       color: var(--text-muted);
     }
 
+    /* Mobile-only collapsible AI controls toggle (hidden on desktop) */
+    .ai-mobile-tools-toggle,
+    .ai-fs-btn-text,
+    .nav-tab-short {
+      display: none;
+    }
+
+    /* Container-query responsive table for Dossier Daily Breakdown */
+    .dossier-table-wrap {
+      overflow-x: auto;
+      max-inline-size: 100%;
+      container-type: inline-size;
+      -webkit-overflow-scrolling: touch;
+    }
+    .dossier-daily-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.78rem;
+      text-align: left;
+      --col-1: "Tanggal";
+      --col-2: "Frekuensi";
+      --col-3: "Pertama";
+      --col-4: "Terakhir";
+      --col-5: "Kamera";
+    }
+    @container (max-width: 520px) {
+      .dossier-daily-table,
+      .dossier-daily-table tbody,
+      .dossier-daily-table tr,
+      .dossier-daily-table th,
+      .dossier-daily-table td {
+        display: block;
+        width: 100%;
+      }
+      .dossier-daily-table thead {
+        display: none;
+      }
+      .dossier-daily-table tr {
+        padding: 0.6rem 0.75rem;
+        border-bottom: 1px solid var(--border-color);
+        background: var(--bg-inset);
+      }
+      .dossier-daily-table tr:last-child {
+        border-bottom: none;
+      }
+      .dossier-daily-table tbody th,
+      .dossier-daily-table tbody td {
+        padding: 0.22rem 0 !important;
+        text-align: left !important;
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.65rem;
+        flex-wrap: wrap;
+      }
+      .dossier-daily-table tbody th {
+        padding-bottom: 0.35rem !important;
+        margin-bottom: 0.2rem;
+        border-bottom: 1px dashed rgba(255, 255, 255, 0.08);
+      }
+      .dossier-daily-table tbody th::before {
+        content: var(--col-1);
+        font-size: 0.68rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--text-muted);
+      }
+      .dossier-daily-table tbody td:nth-child(2)::before {
+        content: var(--col-2);
+        font-size: 0.7rem;
+        color: var(--text-muted);
+      }
+      .dossier-daily-table tbody td:nth-child(3)::before {
+        content: var(--col-3);
+        font-size: 0.7rem;
+        color: var(--text-muted);
+      }
+      .dossier-daily-table tbody td:nth-child(4)::before {
+        content: var(--col-4);
+        font-size: 0.7rem;
+        color: var(--text-muted);
+      }
+      .dossier-daily-table tbody td:nth-child(5)::before {
+        content: var(--col-5);
+        font-size: 0.7rem;
+        color: var(--text-muted);
+      }
+    }
+
+    /* Safe-area support & dynamic viewport heights */
+    .app-header {
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-left: max(1.5rem, env(safe-area-inset-left, 0px));
+      padding-right: max(1.5rem, env(safe-area-inset-right, 0px));
+    }
+    .app-footer {
+      padding-bottom: max(0.85rem, env(safe-area-inset-bottom, 0px));
+      padding-left: max(1.5rem, env(safe-area-inset-left, 0px));
+      padding-right: max(1.5rem, env(safe-area-inset-right, 0px));
+    }
+    .modal-backdrop {
+      height: 100dvh;
+      padding: max(0.75rem, env(safe-area-inset-top, 0px)) max(0.75rem, env(safe-area-inset-right, 0px)) max(0.75rem, env(safe-area-inset-bottom, 0px)) max(0.75rem, env(safe-area-inset-left, 0px));
+    }
+    .modal-dialog {
+      max-height: 92dvh;
+    }
+    .login-wrapper {
+      min-height: calc(100dvh - 110px);
+    }
+
     @media (max-width: 900px) {
+      html {
+        scroll-padding-top: 108px;
+      }
       .app-header {
         flex-wrap: wrap;
-        padding: 0.5rem 1rem;
-        gap: 0.5rem;
+        padding: max(0.45rem, env(safe-area-inset-top, 0px)) max(0.9rem, env(safe-area-inset-right, 0px)) 0 max(0.9rem, env(safe-area-inset-left, 0px));
+        gap: 0.35rem 0.65rem;
       }
       .nav-tabs-group {
         order: 3;
         width: 100%;
         overflow-x: auto;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+        border-top: 1px solid var(--border-color);
+        margin-right: 0;
+        padding-top: 0.1rem;
+      }
+      .nav-tabs-group::-webkit-scrollbar {
+        display: none;
       }
       .nav-tab-btn {
-        min-block-size: 42px;
-        padding: 0.5rem 0.75rem;
+        min-block-size: 44px;
+        padding: 0.5rem 0.85rem;
+        font-size: 0.8rem;
+        flex: 1 0 auto;
+        justify-content: center;
       }
       .header-clock {
         display: none;
       }
       .camera-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .manual-merge-bar {
+        top: 104px;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .brand-divider,
+      .brand-sub,
+      .brand-tag {
+        display: none;
+      }
+      .brand-group {
+        gap: 0.5rem;
+        padding: 0.35rem 0;
+      }
+      .brand-logo {
+        width: 28px;
+        height: 28px;
+      }
+      .brand-title {
+        font-size: 0.88rem;
+      }
+      .nav-actions {
+        gap: 0.4rem;
+        padding: 0.35rem 0;
+      }
+      .user-pill {
+        padding: 0.22rem 0.45rem 0.22rem 0.28rem;
+        font-size: 0.74rem;
+      }
+      .nav-tab-btn {
+        font-size: 0.74rem;
+        padding: 0.5rem 0.4rem;
+        gap: 0.32rem;
+        flex: 1 1 0;
+        min-width: 0;
+      }
+      .nav-tab-full {
+        display: none;
+      }
+      .nav-tab-short {
+        display: inline;
+      }
+
+      /* Page shell & command bar */
+      .app-container {
+        padding: 0.8rem 0.65rem 1.5rem;
+      }
+      .page-command-bar {
+        gap: 0.65rem;
+        padding-bottom: 0.75rem;
+        margin-bottom: 0.85rem;
+      }
+      .page-command-title h1,
+      .page-command-title h2 {
+        font-size: clamp(1rem, 3.8vw, 1.15rem);
+        flex-wrap: wrap;
+        gap: 0.4rem;
+      }
+      .page-command-title p {
+        font-size: 0.76rem;
+        text-wrap: pretty;
+      }
+      .page-command-actions {
+        width: 100%;
+        justify-content: space-between;
+      }
+      .page-command-actions .btn-primary {
+        flex: 1;
+      }
+      .node-status-chip {
+        font-size: 0.68rem;
+        padding: 0.28rem 0.55rem;
+      }
+
+      /* 2-column compact KPI telemetry strip */
+      .telemetry-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin-bottom: 0.85rem;
+      }
+      .telemetry-cell {
+        padding: 0.65rem 0.75rem;
+        border-right: 1px solid var(--border-color);
+        border-bottom: 1px solid var(--border-color);
+      }
+      .telemetry-cell:nth-child(2n) {
+        border-right: none;
+      }
+      .telemetry-cell:last-child:nth-child(odd) {
+        grid-column: 1 / -1;
+        border-right: none;
+      }
+      .telemetry-cell:last-child,
+      .telemetry-cell:nth-last-child(2):nth-child(odd) {
+        border-bottom: none;
+      }
+      .telemetry-value {
+        font-size: 1.2rem;
+      }
+      .telemetry-value.mono {
+        font-size: 0.94rem;
+      }
+      .telemetry-sub {
+        font-size: 0.68rem;
+      }
+
+      /* Camera cards & Room filter bar */
+      .room-filter-bar {
+        padding: 0.45rem 0.55rem;
+      }
+      .room-filter-pills {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+        width: 100%;
+        padding-bottom: 2px;
+      }
+      .room-filter-pills::-webkit-scrollbar {
+        display: none;
+      }
+      .camera-info {
+        padding: 0.75rem;
+      }
+      .camera-actions {
+        flex-wrap: wrap;
+      }
+      .camera-actions .btn {
+        min-block-size: 38px;
+      }
+
+      /* AI Face Recognition workspace: video first, collapsible controls */
+      .ai-workspace {
+        gap: 0.75rem;
+        margin-bottom: 0.9rem;
+      }
+      .ai-video-card,
+      .ai-activity-card,
+      .enterprise-section-card,
+      .ai-faces-box,
+      .investigation-toolbar,
+      .traffic-chart-card {
+        padding: 0.7rem;
+      }
+      .ai-video-header {
+        gap: 0.45rem;
+        margin-bottom: 0.5rem;
+        padding-bottom: 0.5rem;
+      }
+      .ai-vh-left {
+        width: 100%;
+        gap: 0.35rem;
+      }
+      .ai-cam-dropdown-wrapper {
+        min-width: 0;
+        flex: 1 1 140px;
+        min-block-size: 38px;
+      }
+      .ai-mobile-tools-toggle {
+        display: inline-flex;
+        min-block-size: 38px;
+        padding: 0.28rem 0.62rem;
+        margin-left: auto;
+      }
+      #ai-feed-resolution {
+        width: 100%;
+        font-size: 0.68rem;
+        text-align: left;
+      }
+      .ai-vh-right {
+        display: none;
+        width: 100%;
+        padding-top: 0.45rem;
+        border-top: 1px dashed var(--border-color);
+      }
+      .ai-vh-right.mobile-open {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.38rem;
+      }
+      .ai-vh-right.mobile-open .ai-btn-pill {
+        width: 100%;
+        min-block-size: 38px;
+        font-size: 0.72rem;
+        padding: 0.32rem 0.48rem;
+        justify-content: flex-start;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .ai-vh-right.mobile-open .ai-fs-btn-text {
+        display: inline;
+      }
+      .ai-vh-right.mobile-open input[type="range"] {
+        grid-column: 1 / -1;
+        width: 100% !important;
+      }
+
+      /* Channel & Resolution strip */
+      .ai-nvr-strip-wrapper {
+        flex-direction: column;
+        align-items: stretch !important;
+        padding: 0.45rem 0.5rem;
+        gap: 0.45rem !important;
+      }
+      .ai-nvr-channel-row {
+        width: 100%;
+        flex-wrap: nowrap !important;
+        overflow-x: auto;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+        padding-bottom: 2px;
+      }
+      .ai-nvr-channel-row::-webkit-scrollbar {
+        display: none;
+      }
+      .ai-nvr-channel-row > * {
+        flex-shrink: 0;
+      }
+      .ai-channel-strip {
+        overflow-x: visible;
+        flex: 0 0 auto;
+      }
+      #ai-quality-control {
+        width: 100%;
+        justify-content: space-between;
+        border-top: 1px solid var(--border-color);
+        padding-top: 0.4rem;
+      }
+      #ai-quality-control .ai-quality-pill {
+        flex: 1;
+        min-block-size: 34px;
+        font-size: 0.72rem;
+      }
+
+      /* Tripwire & Rangefinder compact bars */
+      .ai-tripwire-bar,
+      .ai-rangefinder-bar {
+        padding: 0.45rem 0.55rem;
+        gap: 0.4rem;
+      }
+      .tripwire-bar-stats,
+      .rf-bar-stats {
+        width: 100%;
+        gap: 0.3rem;
+      }
+      .tripwire-stat-pill,
+      .rf-stat-pill {
+        flex: 1 1 auto;
+        justify-content: center;
+        padding: 0.22rem 0.4rem;
+        font-size: 0.66rem;
+      }
+      .tripwire-bar-actions,
+      .rf-controls {
+        width: 100%;
+        justify-content: flex-end;
+      }
+
+      /* Non-overlapping video HUD overlays */
+      .ai-screen-hud-tl {
+        top: 6px;
+        left: 6px;
+        max-width: calc(100% - 115px);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 0.6rem;
+        padding: 0.16rem 0.42rem;
+      }
+      .ai-screen-hud-tr {
+        top: 6px;
+        right: 6px;
+        font-size: 0.58rem;
+        padding: 0.16rem 0.38rem;
+      }
+      .ai-screen-audio-bar {
+        bottom: 6px;
+        right: 6px;
+        padding: 0.22rem 0.45rem;
+        gap: 0.32rem;
+      }
+      .ai-screen-audio-btn {
+        font-size: 0.68rem;
+      }
+      .ai-live-detected-strip {
+        padding: 0.45rem 0.55rem;
+        font-size: 0.72rem;
+      }
+      .ai-video-footer {
+        font-size: 0.68rem;
+        gap: 0.3rem;
+      }
+      .ai-footer-engine {
+        font-size: 0.64rem;
+      }
+
+      /* Real-Time Log panel & Channel/Face grids */
+      .ai-activity-card {
+        max-height: 360px;
+      }
+      .ai-panel-header {
+        flex-wrap: wrap;
+      }
+      #ai-cctv-channels-grid {
+        grid-template-columns: minmax(0, 1fr) !important;
+      }
+      .ai-faces-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.55rem;
+      }
+      #ai-search-face-input {
+        max-width: 100% !important;
+      }
+
+      /* Analytics Tab Mobile Optimization */
+      .analytics-autovisitor-bar {
+        padding: 0.7rem !important;
+      }
+      .analytics-autovisitor-bar > div:last-child {
+        width: 100%;
+      }
+      .analytics-autovisitor-bar label {
+        width: 100%;
+        justify-content: space-between;
+      }
+      #analytics-autovisitor-cooldown,
+      #manual-merge-target-select,
+      #manual-merge-custom-name {
+        min-width: 0 !important;
+        width: 100% !important;
+        flex: 1;
+      }
+      .visitor-cards-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.65rem;
+      }
+      .visitor-card {
+        padding: 0.8rem;
+      }
+      .manual-merge-bar {
+        padding: 0.65rem 0.75rem;
+      }
+      .manual-merge-bar > div {
+        width: 100%;
+      }
+
+      /* 24-Hour Peak Traffic Chart: keep all 24 bars legible with alternating hour labels */
+      .traffic-chart-bars {
+        gap: 2px;
+        height: 135px;
+      }
+      .traffic-bar-value {
+        font-size: 0.54rem;
+      }
+      .traffic-bar-label {
+        font-size: 0.56rem;
+      }
+      .traffic-bar-col:nth-child(even) .traffic-bar-label:not(.active) {
+        opacity: 0;
+      }
+
+      /* Analytics Timeline Evidence rows */
+      .analytics-timeline-row {
+        flex-wrap: wrap;
+        gap: 0.55rem !important;
+        padding: 0.6rem 0.4rem !important;
+      }
+      .analytics-timeline-row .btn {
+        margin-left: auto;
+      }
+
+      /* Modals & Forms (prevent iOS Safari auto-zoom with 16px inputs) */
+      .modal-header {
+        padding: 0.75rem 0.9rem;
+      }
+      .modal-title {
+        font-size: 0.88rem;
+      }
+      .modal-body {
+        padding: 0.85rem 0.9rem;
+        gap: 0.8rem;
+      }
+      .modal-footer {
+        padding: 0.7rem 0.9rem;
+        flex-wrap: wrap;
+      }
+      .form-row {
         grid-template-columns: 1fr;
+        gap: 0.65rem;
+      }
+      .form-control,
+      .ai-cam-select {
+        font-size: 16px;
+      }
+      .video-container {
+        min-height: 210px;
+      }
+      .dossier-stats-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      }
+      .dossier-stats-grid > div:first-child {
+        grid-column: 1 / -1;
+      }
+      .dossier-photo-wrap {
+        width: 60px;
+        height: 60px;
+      }
+      .login-card {
+        padding: 1.35rem 1.15rem;
+      }
+      .app-footer {
+        padding: 0.7rem 0.85rem max(0.7rem, env(safe-area-inset-bottom, 0px));
+        font-size: 0.7rem;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.3rem;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .user-pill span {
+        display: none;
+      }
+      .user-pill {
+        padding: 0.22rem;
+      }
+    }
+
+    @media (max-width: 440px) {
+      .ai-screen-hud-tr {
+        display: none;
+      }
+      .ai-screen-hud-tl {
+        max-width: calc(100% - 12px);
+      }
+      .ai-faces-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
+    @media (pointer: coarse) {
+      .modal-close {
+        min-block-size: 40px;
+        min-inline-size: 40px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .btn {
+        min-block-size: 40px;
+      }
+      .btn-sm {
+        min-block-size: 36px;
       }
     }
   </style>
@@ -2522,14 +3105,14 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
     <?php if ($isLoggedIn): ?>
     <nav class="nav-tabs-group" aria-label="Navigasi Utama">
-      <button type="button" class="nav-tab-btn active" id="tab-btn-cctv" onclick="switchMainTab('cctv')">
-        <i class="fas fa-video"></i> Channel CCTV
+      <button type="button" class="nav-tab-btn active" id="tab-btn-cctv" aria-current="page" onclick="switchMainTab('cctv')">
+        <i class="fas fa-video" aria-hidden="true"></i> <span class="nav-tab-full">Channel CCTV</span><span class="nav-tab-short">CCTV</span>
       </button>
       <button type="button" class="nav-tab-btn" id="tab-btn-ai" onclick="switchMainTab('ai')">
-        <i class="fas fa-expand"></i> AI Face Recognition
+        <i class="fas fa-expand" aria-hidden="true"></i> <span class="nav-tab-full">AI Face Recognition</span><span class="nav-tab-short">AI Face</span>
       </button>
       <button type="button" class="nav-tab-btn" id="tab-btn-analytics" onclick="switchMainTab('analytics')">
-        <i class="fas fa-chart-bar"></i> Data &amp; Analitik Kunjungan
+        <i class="fas fa-chart-bar" aria-hidden="true"></i> <span class="nav-tab-full">Data &amp; Analitik Kunjungan</span><span class="nav-tab-short">Analitik</span>
       </button>
     </nav>
     <?php endif; ?>
@@ -2749,12 +3332,15 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                 </select>
                 <i class="fas fa-chevron-down ai-dropdown-arrow"></i>
               </div>
+              <button type="button" id="btn-ai-mobile-tools" class="ai-btn-pill ai-mobile-tools-toggle" onclick="toggleAIMobileTools()" aria-expanded="false" aria-controls="ai-vh-right-tools">
+                <i class="fas fa-sliders-h" aria-hidden="true"></i> <span>Kontrol AI</span> <i class="fas fa-chevron-down" id="ai-mobile-tools-chevron" aria-hidden="true" style="font-size: 0.62rem; transition: transform 0.2s ease;"></i>
+              </button>
               <span id="ai-feed-resolution" class="ai-tag-chip">
                 <i class="fas fa-signal text-success mr-1"></i> RTSP Live
               </span>
             </div>
 
-            <div class="ai-vh-right">
+            <div class="ai-vh-right" id="ai-vh-right-tools">
               <button id="btn-toggle-counting-line" class="ai-btn-pill" onclick="openCountingLineModal()" title="Garis Penghitung Orang (Tripwire Counter)">
                 <i class="fas fa-ruler-combined"></i> Garis Hitung
               </button>
@@ -2796,14 +3382,14 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                 <i class="fas fa-crosshairs"></i> Scan Frame
               </button>
               <button class="ai-btn-pill" onclick="toggleAIFullscreen()" title="Tampilan Layar Penuh" aria-label="Layar Penuh">
-                <i class="fas fa-expand"></i>
+                <i class="fas fa-expand" aria-hidden="true"></i> <span class="ai-fs-btn-text">Layar Penuh</span>
               </button>
             </div>
           </div>
 
           <!-- NVR Channel Selector Strip -->
           <div class="ai-nvr-strip-wrapper" style="justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;">
-            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+            <div class="ai-nvr-channel-row" style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
               <span class="ai-strip-label">
                 <i class="fas fa-th-large"></i> CHANNEL
               </span>
@@ -3109,7 +3695,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         </div>
 
         <!-- Retail Auto-ID Repeat-Visitor Control Bar -->
-        <div class="enterprise-section-card" style="margin-bottom: 0; padding: 0.7rem 0.95rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; border-left: 3px solid #14B8A6;">
+        <div class="enterprise-section-card analytics-autovisitor-bar" style="margin-bottom: 0; padding: 0.7rem 0.95rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; border-left: 3px solid #14B8A6;">
           <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
             <span style="width: 30px; height: 30px; border-radius: 6px; background: rgba(20, 184, 166, 0.14); color: #14B8A6; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;">
               <i class="fas fa-fingerprint"></i>
@@ -3345,7 +3931,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           </div>
         </div>
 
-        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.65rem;">
+        <div class="dossier-stats-grid" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.65rem;">
           <div style="background: var(--bg-inset); padding: 0.75rem; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
             <div class="telemetry-label">Total Kunjungan</div>
             <div id="dossier-total-visits" class="font-mono tabular" style="font-size: 1.15rem; font-weight: 600; color: var(--text-main); margin-top: 0.2rem;">0x</div>
@@ -4001,9 +4587,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     let modalStreamGen = 0;
     let currentModalCamId = null;
     let deferredPrompt = null;
+    const isMobileViewportDefault = () => (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width: 768px)').matches);
     let activeStreamQuality = (['sd', 'hd', 'fhd'].includes(localStorage.getItem('loewix_stream_quality')))
       ? localStorage.getItem('loewix_stream_quality')
-      : 'fhd';
+      : (isMobileViewportDefault() ? 'hd' : 'fhd');
 
     function isLocalBrowserHost() {
       const h = (window.location.hostname || '').toLowerCase();
@@ -4799,7 +5386,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         if ((cam.status || 'online') !== 'online') return;
         const video = document.getElementById(`tile-video-${cam.id}`);
         if (!video) return;
-        const streamUrl = resolveStreamUrl(cam.hls_url, cam, 'fhd');
+        const tileQuality = isMobileViewportDefault() ? 'sd' : 'fhd';
+        const streamUrl = resolveStreamUrl(cam.hls_url, cam, tileQuality);
         const whepUrl = getLocalWhepUrl(streamUrl);
         video.muted = true;
 
@@ -5117,14 +5705,22 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const analyticsBtn = document.getElementById('tab-btn-analytics');
       const aiPlayer = document.getElementById('ai-video-player');
 
+      const setActiveTabBtn = (activeBtn) => {
+        [cctvBtn, aiBtn, analyticsBtn].forEach((b) => {
+          if (!b) return;
+          const isCur = (b === activeBtn);
+          b.classList.toggle('active', isCur);
+          if (isCur) b.setAttribute('aria-current', 'page');
+          else b.removeAttribute('aria-current');
+        });
+      };
+
       if (tab === 'ai') {
         stopCameraGridPreviews();
         if (cctvPane) cctvPane.style.display = 'none';
         if (analyticsPane) analyticsPane.style.display = 'none';
         if (aiPane) aiPane.style.display = 'block';
-        if (cctvBtn) cctvBtn.classList.remove('active');
-        if (analyticsBtn) analyticsBtn.classList.remove('active');
-        if (aiBtn) aiBtn.classList.add('active');
+        setActiveTabBtn(aiBtn);
         initAIFaceSuite();
         if (typeof startPatrolPolling === 'function') startPatrolPolling();
         if (typeof updateAICameraLists === 'function') {
@@ -5137,9 +5733,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         if (cctvPane) cctvPane.style.display = 'none';
         if (aiPane) aiPane.style.display = 'none';
         if (analyticsPane) analyticsPane.style.display = 'block';
-        if (cctvBtn) cctvBtn.classList.remove('active');
-        if (aiBtn) aiBtn.classList.remove('active');
-        if (analyticsBtn) analyticsBtn.classList.add('active');
+        setActiveTabBtn(analyticsBtn);
         if (aiPlayer && !aiPlayer.paused) {
           aiPlayer.pause();
         }
@@ -5152,15 +5746,26 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         if (aiPane) aiPane.style.display = 'none';
         if (analyticsPane) analyticsPane.style.display = 'none';
         if (cctvPane) cctvPane.style.display = 'block';
-        if (aiBtn) aiBtn.classList.remove('active');
-        if (analyticsBtn) analyticsBtn.classList.remove('active');
-        if (cctvBtn) cctvBtn.classList.add('active');
+        setActiveTabBtn(cctvBtn);
         if (aiPlayer && !aiPlayer.paused) {
           aiPlayer.pause();
         }
         startCameraGridPreviews();
       }
     }
+
+    function toggleAIMobileTools(forceOpen) {
+      const tools = document.getElementById('ai-vh-right-tools');
+      const btn = document.getElementById('btn-ai-mobile-tools');
+      const chev = document.getElementById('ai-mobile-tools-chevron');
+      if (!tools || !btn) return;
+      const nextOpen = (typeof forceOpen === 'boolean') ? forceOpen : !tools.classList.contains('mobile-open');
+      tools.classList.toggle('mobile-open', nextOpen);
+      btn.classList.toggle('active-tech', nextOpen);
+      btn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+      if (chev) chev.style.transform = nextOpen ? 'rotate(180deg)' : '';
+    }
+    window.toggleAIMobileTools = toggleAIMobileTools;
 
 
     // Direct AI scanner trigger from CCTV Management card
@@ -14805,7 +15410,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         }
 
         return `
-          <div style="display: flex; align-items: center; gap: 0.75rem; padding: 0.6rem 0.65rem; border-bottom: 1px solid var(--border-color); transition: background-color 0.15s ease;" onmouseenter="this.style.backgroundColor='rgba(255,255,255,0.025)'" onmouseleave="this.style.backgroundColor='transparent'">
+          <div class="analytics-timeline-row" style="display: flex; align-items: center; gap: 0.75rem; padding: 0.6rem 0.65rem; border-bottom: 1px solid var(--border-color); transition: background-color 0.15s ease;" onmouseenter="this.style.backgroundColor='rgba(255,255,255,0.025)'" onmouseleave="this.style.backgroundColor='transparent'">
             ${snapHtml}
             <div style="flex: 1; min-width: 0;">
               <div style="display: flex; align-items: center; gap: 0.45rem; margin-bottom: 0.2rem; flex-wrap: wrap;">
@@ -15055,15 +15660,15 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           if (dailyEl) dailyEl.innerHTML = '<div style="padding: 1rem; text-align: center; color: #64748b;">Belum ada catatan kunjungan harian terperinci.</div>';
         } else {
           let tableHtml = `
-            <div style="overflow-x: auto;">
-              <table style="width: 100%; border-collapse: collapse; font-size: 0.78rem; text-align: left;">
+            <div class="dossier-table-wrap" tabindex="0" role="region" aria-label="Rincian kunjungan per tanggal">
+              <table class="dossier-daily-table">
                 <thead>
                   <tr style="background: rgba(30, 41, 59, 0.9); border-bottom: 1px solid var(--border-color); color: #94a3b8;">
-                    <th style="padding: 8px 12px;"><i class="fas fa-calendar-day mr-1"></i> Tanggal</th>
-                    <th style="padding: 8px 12px; text-align: center;"><i class="fas fa-redo mr-1"></i> Frekuensi</th>
-                    <th style="padding: 8px 12px;"><i class="fas fa-hourglass-start mr-1"></i> Kunjungan Pertama</th>
-                    <th style="padding: 8px 12px;"><i class="fas fa-hourglass-end mr-1"></i> Kunjungan Terakhir</th>
-                    <th style="padding: 8px 12px;"><i class="fas fa-video mr-1"></i> Kamera Terpantau</th>
+                    <th scope="col" style="padding: 8px 12px;"><i class="fas fa-calendar-day mr-1" aria-hidden="true"></i> Tanggal</th>
+                    <th scope="col" style="padding: 8px 12px; text-align: center;"><i class="fas fa-redo mr-1" aria-hidden="true"></i> Frekuensi</th>
+                    <th scope="col" style="padding: 8px 12px;"><i class="fas fa-hourglass-start mr-1" aria-hidden="true"></i> Kunjungan Pertama</th>
+                    <th scope="col" style="padding: 8px 12px;"><i class="fas fa-hourglass-end mr-1" aria-hidden="true"></i> Kunjungan Terakhir</th>
+                    <th scope="col" style="padding: 8px 12px;"><i class="fas fa-video mr-1" aria-hidden="true"></i> Kamera Terpantau</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -15075,11 +15680,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               : '';
             tableHtml += `
               <tr style="border-bottom: 1px solid rgba(255, 255, 255, 0.05);">
-                <td style="padding: 8px 12px; font-weight: 700; color: #fff;">${escapeHtml(b.date)}</td>
+                <th scope="row" style="padding: 8px 12px; font-weight: 700; color: #fff;">${escapeHtml(b.date)}</th>
                 <td style="padding: 8px 12px; text-align: center;"><span style="background: rgba(56, 189, 248, 0.15); color: #38bdf8; padding: 2px 8px; border-radius: 9999px; font-weight: 700;">${b.count}x</span></td>
                 <td style="padding: 8px 12px; color: #cbd5e1;">${escapeHtml(b.first_time || '-')}</td>
                 <td style="padding: 8px 12px; color: #cbd5e1;">${escapeHtml(b.last_time || '-')}</td>
-                <td style="padding: 8px 12px; color: #94a3b8;">${escapeHtml(cams)}${rmsHtml}</td>
+                <td style="padding: 8px 12px; color: #94a3b8;"><span style="text-align: right;">${escapeHtml(cams)}${rmsHtml}</span></td>
               </tr>
             `;
           });
