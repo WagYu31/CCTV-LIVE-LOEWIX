@@ -952,19 +952,33 @@ if ($action === 'get_ai_data') {
         }
     }
 
+    $todayDate = date('Y-m-d');
+    $todayLogsCount = 0;
+    $blacklistAlertsToday = 0;
+    foreach ($logs as $l) {
+        $lDate = $l['date'] ?? substr($l['timestamp'] ?? '', 0, 10);
+        if ($lDate === $todayDate) {
+            $todayLogsCount++;
+            if (strtolower((string)($l['category'] ?? '')) === 'blacklist') {
+                $blacklistAlertsToday++;
+            }
+        }
+    }
+
     echo json_encode([
         'success' => true,
         'faces' => $faces,
         'encodings' => $encodings,
         'plates' => $plates,
-        'logs' => $logs,
+        'logs' => array_slice($logs, 0, 150),
         'cameras' => $cameras,
         'settings' => $db['ai_settings'] ?? [],
         'stats' => [
             'total_faces' => count($faces),
             'total_plates' => count($plates),
-            'total_detections_today' => count($logs),
-            'blacklist_alerts' => count(array_filter($logs, fn($l) => ($l['category'] ?? '') === 'blacklist'))
+            'total_detections_today' => $todayLogsCount,
+            'total_logs_stored' => count($logs),
+            'blacklist_alerts' => $blacklistAlertsToday
         ]
     ]);
     exit;
@@ -1586,6 +1600,7 @@ if ($action === 'log_detection') {
     $existingIds = array_column($db['ai_logs'], 'id');
     $newId = count($existingIds) > 0 ? max($existingIds) + 1 : 1;
 
+    $logTs = !empty($_POST['timestamp']) ? trim($_POST['timestamp']) : date('Y-m-d H:i:s');
     $newLog = [
         'id' => $newId,
         'user_id' => $userId,
@@ -1603,14 +1618,16 @@ if ($action === 'log_detection') {
         'emotion' => $emotion,
         'engine' => $engine,
         'details' => $details,
-        'timestamp' => !empty($_POST['timestamp']) ? trim($_POST['timestamp']) : date('Y-m-d H:i:s')
+        'timestamp' => $logTs,
+        'date' => substr($logTs, 0, 10),
+        'time' => substr($logTs, 11, 8)
     ];
 
     array_unshift($db['ai_logs'], $newLog);
 
-    // Keep max 200 logs
-    if (count($db['ai_logs']) > 200) {
-        $db['ai_logs'] = array_slice($db['ai_logs'], 0, 200);
+    // Keep last 5000 logs so yesterday & multi-day history stay intact
+    if (count($db['ai_logs']) > 5000) {
+        $db['ai_logs'] = array_slice($db['ai_logs'], 0, 5000);
     }
 
     save_db_data($db);
@@ -2097,9 +2114,9 @@ if ($action === 'log_visitor_event') {
     ];
 
     array_unshift($db['ai_logs'], $newLog);
-    // Keep last 1000 logs for rich historical investigation
-    if (count($db['ai_logs']) > 1000) {
-        $db['ai_logs'] = array_slice($db['ai_logs'], 0, 1000);
+    // Keep last 5000 logs (~7-10 days across 6 cameras) for yesterday & multi-day investigation
+    if (count($db['ai_logs']) > 5000) {
+        $db['ai_logs'] = array_slice($db['ai_logs'], 0, 5000);
     }
 
     save_db_data($db);

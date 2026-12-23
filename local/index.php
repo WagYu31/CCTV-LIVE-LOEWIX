@@ -3007,14 +3007,25 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
         <!-- Right: Live Event Log Stream -->
         <div class="ai-activity-card">
-          <div class="ai-panel-header">
+          <div class="ai-panel-header" style="flex-wrap: wrap; gap: 0.45rem;">
             <div class="ai-panel-title">
               <span class="status-indicator online"></span>
               <span>Log Deteksi Real-Time</span>
             </div>
-            <button class="btn btn-outline btn-sm" onclick="clearAILogs()">
-              Bersihkan
-            </button>
+            <div style="display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;">
+              <select id="ai-log-date-filter" onchange="onAILogDateFilterChange(this.value)" title="Filter tanggal log deteksi" style="background: var(--bg-inset); color: var(--text-main); border: 1px solid var(--border-strong); border-radius: var(--radius-xs); font-size: 0.72rem; padding: 0.22rem 0.42rem; cursor: pointer; outline: none;">
+                <option value="live" selected>Terbaru (Live)</option>
+                <option value="today">Hari Ini</option>
+                <option value="yesterday">Kemarin</option>
+                <option value="last_7_days">7 Hari</option>
+              </select>
+              <button type="button" class="btn btn-outline btn-sm" onclick="openAnalyticsFromLog()" title="Buka riwayat lengkap & grafik di Data & Analitik Kunjungan" style="padding: 0.22rem 0.48rem; font-size: 0.72rem;">
+                Analitik <i class="fas fa-arrow-up-right-from-square" style="font-size: 0.62rem; margin-left: 2px;"></i>
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="clearAILogs()" title="Bersihkan tampilan feed sementara (data analitik tetap aman)" style="padding: 0.22rem 0.48rem; font-size: 0.72rem;">
+                Bersihkan
+              </button>
+            </div>
           </div>
 
           <div class="ai-activity-list" id="ai-activity-log-container">
@@ -5507,7 +5518,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           if (badgeEl) badgeEl.textContent = cachedAIFaces.length;
 
           const detEl = document.getElementById('ai-stat-detections');
-          if (detEl) detEl.textContent = (data.stats && data.stats.total_detections_today) ? data.stats.total_detections_today : (cachedAILogs.length || 0);
+          if (detEl) detEl.textContent = (data.stats && data.stats.total_detections_today !== undefined) ? data.stats.total_detections_today : (cachedAILogs.length || 0);
 
           const blEl = document.getElementById('ai-stat-blacklist');
           if (blEl) blEl.textContent = (data.stats && data.stats.blacklist_alerts) ? data.stats.blacklist_alerts : 0;
@@ -5518,8 +5529,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           // Render Enrolled Faces Directory
           renderAIFacesGrid(cachedAIFaces);
 
-          // Render Activity Log Stream
-          renderAIActivityLogs(cachedAILogs);
+          // Render Activity Log Stream (respect active date filter so browsing 'Kemarin' isn't overwritten)
+          if (activeAILogDateFilter === 'live' || activeAILogDateFilter === 'today') {
+            renderAIActivityLogs(cachedAILogs);
+          }
 
           // Update all Camera Selectors & Visual Channel Grids
           updateAICameraLists();
@@ -5773,31 +5786,157 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       renderAIFacesGrid(filtered);
     }
 
-    function renderAIActivityLogs(logs) {
+    let activeAILogDateFilter = 'live';
+
+    function getLocalIsoDate(dateObj = new Date()) {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dateObj.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function getLocalIsoNow(dateObj = new Date()) {
+      const hh = String(dateObj.getHours()).padStart(2, '0');
+      const mm = String(dateObj.getMinutes()).padStart(2, '0');
+      const ss = String(dateObj.getSeconds()).padStart(2, '0');
+      return `${getLocalIsoDate(dateObj)} ${hh}:${mm}:${ss}`;
+    }
+
+    function formatAILogDateTime(rawTs, rawDate, rawTime) {
+      const pad2 = n => String(n).padStart(2, '0');
+      const ts = String(rawTs || '').trim();
+      const dRaw = String(rawDate || '').trim();
+      const tRaw = String(rawTime || '').trim();
+
+      // Case 1: Full ISO datetime "YYYY-MM-DD HH:MM:SS"
+      const isoMatch = ts.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2})[:.](\d{2})(?:[:.](\d{2}))?/);
+      if (isoMatch) {
+        const [, y, m, d, hh, mm, ss] = isoMatch;
+        return `${d}/${m}/${y} · ${hh}:${mm}:${ss || '00'}`;
+      }
+
+      // Case 2: Separate date ("YYYY-MM-DD") + time ("HH:MM:SS" or "HH.MM.SS")
+      const dateIso = dRaw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      const timeMatch = (tRaw || ts).match(/(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?/);
+      if (dateIso && timeMatch) {
+        const [, y, m, d] = dateIso;
+        return `${d}/${m}/${y} · ${pad2(timeMatch[1])}:${timeMatch[2]}:${timeMatch[3] || '00'}`;
+      }
+
+      // Case 3: Time-only string -> prepend today's local date
+      if (timeMatch) {
+        const now = new Date();
+        return `${pad2(now.getDate())}/${pad2(now.getMonth() + 1)}/${now.getFullYear()} · ${pad2(timeMatch[1])}:${timeMatch[2]}:${timeMatch[3] || '00'}`;
+      }
+
+      if (dateIso) {
+        return `${dateIso[3]}/${dateIso[2]}/${dateIso[1]}`;
+      }
+      return ts || 'Baru Saja';
+    }
+
+    async function onAILogDateFilterChange(mode) {
+      activeAILogDateFilter = mode || 'live';
+      const cont = document.getElementById('ai-activity-log-container');
+
+      if (activeAILogDateFilter === 'live') {
+        renderAIActivityLogs(cachedAILogs);
+        return;
+      }
+
+      if (cont) {
+        cont.innerHTML = `
+          <div style="text-align: center; padding: 2.2rem 1rem; color: var(--text-muted); font-size: 0.8rem;">
+            <i class="fas fa-spinner fa-spin mb-2" style="font-size: 1.2rem;"></i>
+            <div>Memuat riwayat log ${activeAILogDateFilter === 'yesterday' ? 'kemarin' : (activeAILogDateFilter === 'today' ? 'hari ini' : '7 hari terakhir')}...</div>
+          </div>
+        `;
+      }
+
+      try {
+        const fd = new FormData();
+        fd.append('keyword', '');
+        fd.append('category', 'all');
+        fd.append('date_filter', activeAILogDateFilter);
+        fd.append('room', '');
+        fd.append('camera_id', '0');
+
+        const res = await fetch('api.php?action=search_visitors&_t=' + Date.now(), {
+          method: 'POST',
+          body: fd
+        });
+        const data = await res.json();
+        const serverLogs = (data && data.success && Array.isArray(data.logs)) ? data.logs : [];
+        renderAIActivityLogs(serverLogs, { isFilteredHistory: true });
+      } catch (err) {
+        console.error('onAILogDateFilterChange error:', err);
+        renderAIActivityLogs(cachedAILogs);
+      }
+    }
+
+    function openAnalyticsFromLog() {
+      const logFilter = document.getElementById('ai-log-date-filter')?.value || 'live';
+      const mapped = (logFilter === 'live') ? 'today' : logFilter;
+      if (typeof switchMainTab === 'function') {
+        switchMainTab('analytics');
+      }
+      setTimeout(() => {
+        const dateSel = document.getElementById('investigation-date-select');
+        if (dateSel) {
+          dateSel.value = mapped;
+        }
+        if (typeof executeVisitorSearch === 'function') {
+          executeVisitorSearch();
+        }
+      }, 280);
+    }
+
+    function renderAIActivityLogs(logs, opts = {}) {
       const cont = document.getElementById('ai-activity-log-container');
       if (!cont) return;
 
-      if (!logs || logs.length === 0) {
+      let displayLogs = Array.isArray(logs) ? logs : [];
+      if (!opts.isFilteredHistory && activeAILogDateFilter === 'today') {
+        const todayIso = getLocalIsoDate();
+        displayLogs = displayLogs.filter(item => {
+          const itemDate = String(item.date || '').slice(0, 10) || String(item.timestamp || '').slice(0, 10);
+          return !itemDate || itemDate === todayIso;
+        });
+      }
+
+      if (!displayLogs || displayLogs.length === 0) {
+        const emptyMsg = activeAILogDateFilter === 'yesterday'
+          ? 'Belum ada log deteksi tersimpan untuk kemarin.'
+          : (activeAILogDateFilter === 'last_7_days'
+            ? 'Belum ada log deteksi dalam 7 hari terakhir.'
+            : 'Menunggu deteksi wajah di kamera...');
         cont.innerHTML = `
           <div style="text-align: center; padding: 2.5rem 1rem; color: var(--text-muted); font-size: 0.8rem;">
             <i class="fas fa-satellite-dish mb-2" style="font-size: 1.3rem;"></i>
-            <div>Menunggu deteksi wajah di kamera...</div>
+            <div>${emptyMsg}</div>
           </div>
         `;
         return;
       }
 
-      cont.innerHTML = logs.slice(0, 15).map(item => {
+      const maxRows = opts.isFilteredHistory ? 100 : 40;
+      cont.innerHTML = displayLogs.slice(0, maxRows).map(item => {
         const cat = (item.category || '').toLowerCase();
-        const lblUpper = String(item.label || '').toUpperCase();
+        const rawLabel = String(item.label || 'Wajah Terdeteksi');
+        const camTitle = String(item.camera_title || '').trim();
+        const displayLabel = (camTitle && !rawLabel.startsWith('[') && !rawLabel.toLowerCase().includes(camTitle.toLowerCase()))
+          ? `[${camTitle}] ${rawLabel}`
+          : rawLabel;
+        const lblUpper = displayLabel.toUpperCase();
         const isVIP = cat === 'vip' || lblUpper.includes('VIP');
         const isBlacklist = cat === 'blacklist' || lblUpper.includes('BLACKLIST');
-        const isAutoVis = /^VIS-\d+/i.test(lblUpper) || lblUpper.includes('[AUTO-ID]') || cat === 'stranger';
+        const isAutoVis = /^VIS-\d+/i.test(rawLabel.toUpperCase()) || lblUpper.includes('VIS-') || lblUpper.includes('[AUTO-ID]') || cat === 'stranger';
         const isStranger = isAutoVis || lblUpper.includes('STRANGER') || lblUpper.includes('PENGUNJUNG') || lblUpper.includes('ORANG');
         const badgeCls = isBlacklist ? 'badge-blacklist' : (isVIP ? 'badge-vip' : (isStranger ? 'badge-stranger' : 'badge-employee'));
         const accentColor = isBlacklist ? '#E53935' : (isVIP ? '#E09600' : (isAutoVis ? '#F59E0B' : (isStranger ? '#6E7787' : '#2F7CF6')));
         const badgeLabel = isBlacklist ? 'WASPADA' : (isVIP ? 'VIP' : (isAutoVis ? 'AUTO-ID' : (isStranger ? 'PENGUNJUNG' : 'TERVERIFIKASI')));
         const simVal = item.confidence ? (Math.round(item.confidence) + '% Confidence') : 'Biometric Match';
+        const dateTimeStr = formatAILogDateTime(item.timestamp, item.date, item.time);
         let snapSrc = '';
         if (item.snapshot && String(item.snapshot).trim() !== '') {
           const rawSnap = String(item.snapshot).trim();
@@ -5813,12 +5952,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             </div>
             <div style="flex: 1; min-width: 0;">
               <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.45rem; margin-bottom: 0.15rem;">
-                <strong style="color: var(--text-main); font-size: 0.82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(item.label || 'Wajah Terdeteksi')}</strong>
+                <strong style="color: var(--text-main); font-size: 0.82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(displayLabel)}</strong>
                 <span class="badge-cat ${badgeCls}">${badgeLabel}</span>
               </div>
-              <div class="font-mono tabular" style="display: flex; align-items: center; justify-content: space-between; font-size: 0.7rem; color: var(--text-muted);">
+              <div class="font-mono tabular" style="display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; font-size: 0.68rem; color: var(--text-muted);">
                 <span>${simVal}</span>
-                <span>${escapeHtml(item.timestamp ? item.timestamp.split(' ')[1] || item.timestamp : 'Baru Saja')}</span>
+                <span style="white-space: nowrap;">${escapeHtml(dateTimeStr)}</span>
               </div>
             </div>
           </div>
@@ -5826,18 +5965,22 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       }).join('');
     }
 
-    function appendRealtimeAILog(name, category, confidence, snapshot) {
+    function appendRealtimeAILog(name, category, confidence, snapshot, customTimestamp = null) {
+      const fullTs = customTimestamp || getLocalIsoNow();
       const logItem = {
         id: Date.now(),
         label: name,
         category: category,
         confidence: confidence || 97.4,
         snapshot: snapshot || '',
-        timestamp: new Date().toLocaleTimeString('id-ID')
+        timestamp: fullTs,
+        date: String(fullTs).slice(0, 10)
       };
       cachedAILogs.unshift(logItem);
-      if (cachedAILogs.length > 25) cachedAILogs.pop();
-      renderAIActivityLogs(cachedAILogs);
+      if (cachedAILogs.length > 200) cachedAILogs.pop();
+      if (activeAILogDateFilter === 'live' || activeAILogDateFilter === 'today') {
+        renderAIActivityLogs(cachedAILogs);
+      }
 
       // Increment stat count
       const detEl = document.getElementById('ai-stat-detections');
@@ -6290,10 +6433,13 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
     async function clearAILogs() {
       cachedAILogs = [];
+      const sel = document.getElementById('ai-log-date-filter');
+      if (sel) sel.value = 'live';
+      activeAILogDateFilter = 'live';
       renderAIActivityLogs(cachedAILogs);
-      try {
-        await fetch('api.php?action=clear_logs');
-      } catch (e) {}
+      if (typeof showToast === 'function') {
+        showToast('Tampilan log real-time dibersihkan. Riwayat permanen tetap tersimpan di Data & Analitik Kunjungan.', 'info');
+      }
     }
 
     // =========================================================================
@@ -10911,7 +11057,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               ? `[${chTag}] ${ev.label} (${ev.visit_count || 1}x)`
               : `[${chTag}] ${ev.label}`;
             const snapUrl = ev.snapshot ? (ev.snapshot.startsWith('assets/') ? ('../' + ev.snapshot) : ev.snapshot) : '';
-            appendRealtimeAILog(labelTxt, ev.category || 'guest', ev.confidence || 95.0, snapUrl);
+            const evIsoTs = (typeof ev.timestamp === 'number' && ev.timestamp > 1000000000)
+              ? getLocalIsoNow(new Date(ev.timestamp * 1000))
+              : getLocalIsoNow();
+            appendRealtimeAILog(labelTxt, ev.category || 'guest', ev.confidence || 95.0, snapUrl, evIsoTs);
             if ((ev.category || '').toLowerCase() === 'blacklist') {
               showToast(`ALERT WASPADA: ${ev.label} terdeteksi di ${chTag} (${ev.camera_title})!`, 'error');
             }
