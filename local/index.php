@@ -7431,10 +7431,12 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const maxChromaticDist = Math.min(260, Math.max(160, (canvasW || 960) * 0.28));
       const maxNeutralDist = Math.min(120, Math.max(80, (canvasW || 960) * 0.13));
       const chromaticPass = isChromatic && best.ageMs <= 18000 && best.dist <= maxChromaticDist && best.sim.upperSim >= 0.88 && best.sim.combined >= 0.82 && (candidates.length === 1 || margin >= 0.11);
-      // Neutral/white/grey/black clothes ONLY bridge a brief same-spot flicker (<3.5s, <=120px) — never jump to a neighbor!
+      // Neutral/white/grey/black clothes: bridge brief flicker (<3.5s, <=120px) OR same-seat desk continuity (<=55px, <=30s)
+      // so staff seated at their own computer desk in dark/striped clothes stay recognized even when turning sideways!
       const neutralPass = (!isChromatic) && best.ageMs <= 3500 && best.dist <= maxNeutralDist && best.sim.upperSim >= 0.92 && best.sim.combined >= 0.90 && (candidates.length === 1 || margin >= 0.12);
+      const sameSeatPass = (!isChromatic) && best.ageMs <= 30000 && best.dist <= 55 && best.sim.upperSim >= 0.92 && best.sim.combined >= 0.90 && (candidates.length === 1 || margin >= 0.12);
 
-      if (!chromaticPass && !neutralPass) return false;
+      if (!chromaticPass && !neutralPass && !sameSeatPass) return false;
 
       const r = best.rec;
       ent.name = r.name;
@@ -9511,7 +9513,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           'motorcycle', 'car', 'truck', 'bus', 'bicycle',
           'chair', 'couch', 'dining table', 'bench', 'traffic light',
           'parking meter', 'stop sign', 'backpack', 'suitcase',
-          'bottle', 'vase', 'potted plant', 'fire hydrant', 'tv', 'cup'
+          'bottle', 'vase', 'potted plant', 'fire hydrant',
+          'tv', 'laptop', 'keyboard', 'mouse', 'book', 'cup'
         ];
 
         for (const p of rawPredictions) {
@@ -9684,8 +9687,22 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
                   isBlocked = true;
                   break;
                 }
-              } else if (['bottle', 'vase', 'potted plant', 'fire hydrant', 'tv', 'cup'].includes(obs.class)) {
-                // Inanimate office prop guard (water gallons, bottles, potted plants, TVs).
+              } else if (['tv', 'laptop', 'keyboard', 'mouse'].includes(obs.class)) {
+                // Dedicated Computer Monitor / Laptop / Keyboard Guard:
+                // Stops dark desktop monitors & keyboards from being boxed as "TAMU Pengunjung 50.0%" even near seated staff!
+                const screenHeavyOverlap = (overlapOnPerson >= 0.25) || (overlapOnObs >= 0.50 && overlapOnPerson >= 0.16);
+                if (screenHeavyOverlap && !hasBio && motionDelta < 1.30 && cp.score < 0.62) {
+                  if (_doDebug) console.log(`🚫 [Filter Screen] Blocked static ${obs.class} hallucination: p=${cp.score.toFixed(2)} obs=${obs.score.toFixed(2)} ovP=${(overlapOnPerson*100).toFixed(0)}% motion=${motionDelta.toFixed(2)}`);
+                  isBlocked = true;
+                  break;
+                }
+                if (!confirmedByYoloPerson && (overlapOnPerson >= 0.14 || overlapOnObs >= 0.40) && motionDelta < 1.25 && cp.score < 0.78) {
+                  if (_doDebug) console.log(`🚫 [Filter Prop] Blocked static ${obs.class} hallucination: p=${cp.score.toFixed(2)} obs=${obs.score.toFixed(2)} motion=${motionDelta.toFixed(2)}`);
+                  isBlocked = true;
+                  break;
+                }
+              } else if (['bottle', 'vase', 'potted plant', 'fire hydrant', 'book', 'cup'].includes(obs.class)) {
+                // Inanimate office prop guard (water gallons, bottles, potted plants, books).
                 // Note: getBoxMotionDelta() returns ~0.35-0.75 on H.264 shimmer vs >1.5 for real living motion!
                 if (!confirmedByYoloPerson && (overlapOnPerson >= 0.14 || overlapOnObs >= 0.40) && motionDelta < 1.25 && cp.score < 0.78) {
                   if (_doDebug) console.log(`🚫 [Filter Prop] Blocked static ${obs.class} hallucination: p=${cp.score.toFixed(2)} obs=${obs.score.toFixed(2)} motion=${motionDelta.toFixed(2)}`);
@@ -9724,10 +9741,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             continue;
           }
 
-          // G2. Server YOLOv8n Confirmed Non-Person Prop Suppression (e.g. CH 1 blue water gallon = bottle 0.64!)
+          // G2. Server YOLOv8n Confirmed Non-Person Prop Suppression (water gallons, monitors, laptops, keyboards)
           // + Static Ghost-Spot Cooldown (stops browser COCO-SSD from respawning a prop 85ms after YOLOv8n purged it!)
           // Motion threshold 1.35 safely absorbs H.264 shimmer (0.35-0.75) while letting real walkers (>1.5) pass instantly!
-          if (!confirmedByYoloPerson && hasFreshYoloFrame && Array.isArray(_latestYoloPropBoxes.props)) {
+          if (hasFreshYoloFrame && Array.isArray(_latestYoloPropBoxes.props)) {
             for (const pr of _latestYoloPropBoxes.props) {
               if (!pr || !pr.box_norm) continue;
               const px1 = pr.box_norm.x * sourceW, py1 = pr.box_norm.y * sourceH;
@@ -9738,18 +9755,34 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               if (inter > 0) {
                 const propOverlap = inter / Math.max(1, pw1 * ph1);
                 const personOverlap = inter / Math.max(1, boxW * boxH);
-                const isLowConfTv = (pr.cls === 'tv' && (pr.score || 0) < 0.45);
-                const propMatch = isLowConfTv
-                  ? (propOverlap >= 0.40 && personOverlap >= 0.20)
-                  : (propOverlap >= 0.35 && personOverlap >= 0.10);
-                if (propMatch && motionDelta < 1.35 && cp.score < 0.85) {
-                  if (_doDebug) console.log(`🚫 [Filter YOLO Prop] Blocked ${pr.cls} (${(pr.score||0).toFixed(2)}) propOv=${(propOverlap*100).toFixed(0)}% boxOv=${(personOverlap*100).toFixed(0)}% motion=${motionDelta.toFixed(2)}`);
+                const isScreenProp = ['tv', 'laptop', 'keyboard', 'mouse'].includes(pr.cls);
+                // Hard monitor/screen suppression even near seated staff when box has no human skin/face & weak score
+                if (isScreenProp && !hasBio && propOverlap >= 0.45 && personOverlap >= 0.24 && motionDelta < 1.35 && cp.score < 0.62) {
+                  if (_doDebug) console.log(`🚫 [Filter YOLO Screen] Blocked ${pr.cls} (${(pr.score||0).toFixed(2)}) propOv=${(propOverlap*100).toFixed(0)}% boxOv=${(personOverlap*100).toFixed(0)}%`);
                   isBlocked = true;
                   break;
+                }
+                if (!confirmedByYoloPerson) {
+                  const isLowConfTv = (pr.cls === 'tv' && (pr.score || 0) < 0.45);
+                  const propMatch = isLowConfTv
+                    ? (propOverlap >= 0.40 && personOverlap >= 0.20)
+                    : (propOverlap >= 0.35 && personOverlap >= 0.10);
+                  if (propMatch && motionDelta < 1.35 && cp.score < 0.85) {
+                    if (_doDebug) console.log(`🚫 [Filter YOLO Prop] Blocked ${pr.cls} (${(pr.score||0).toFixed(2)}) propOv=${(propOverlap*100).toFixed(0)}% boxOv=${(personOverlap*100).toFixed(0)}% motion=${motionDelta.toFixed(2)}`);
+                    isBlocked = true;
+                    break;
+                  }
                 }
               }
             }
             if (isBlocked) continue;
+          }
+          // G3. Unconfirmed Low-Score Static Desk/Monitor Hallucination Guard:
+          // When server YOLOv8n scanned this camera recently and found NO real person at this box, block weak static
+          // COCO-SSD ghosts (< 0.54, no skin/face, static H.264 shimmer < 1.15) that previously rendered as "Pengunjung 50.0%".
+          if (!confirmedByYoloPerson && hasFreshYoloFrame && !hasBio && motionDelta < 1.15 && cp.score < 0.54) {
+            if (_doDebug) console.log(`🚫 [Filter Unconfirmed Static] Blocked weak static non-YOLO box: score=${cp.score.toFixed(2)} motion=${motionDelta.toFixed(2)}`);
+            continue;
           }
           if (!confirmedByYoloPerson && typeof _yoloRejectedSpots !== 'undefined' && _yoloRejectedSpots.length > 0 && motionDelta < 1.35 && cp.score < 0.92) {
             const normCx = cx / Math.max(1, sourceW);

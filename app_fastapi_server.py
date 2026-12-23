@@ -460,13 +460,52 @@ def _match_dual_consensus(face_info: Dict[str, Any], target_vdb, target_fndb, ta
             sf_margin = round(sf_sim - sf_second, 4)
             sf_similarity = round(sf_sim, 4)
 
-        # Never stamp a registered identity onto blurry / extreme side-profile edge crops (e.g. half-face cut off),
-        # while keeping sf_similarity populated above so Auto-Visitor's Registered-Staff Shield still works.
-        if (
-            ("confidence" in face_info and float(face_info.get("confidence", 1.0)) < 0.68)
-            or ("nose_inside_eyes" in face_info and face_info.get("nose_inside_eyes") is False)
-            or ("frontal_sym" in face_info and float(face_info.get("frontal_sym", 1.0)) < 0.22)
-        ):
+        # Pose & Quality Gate:
+        # - Frontal / clean 3/4 faces proceed through normal Express + Triple Consensus.
+        # - Genuine 50-72 deg side profiles (e.g. seated staff looking at a desk monitor) are NOT rejected outright
+        #   when sharp & unclipped (conf >= 0.52, raw_box_min >= 20px), but MUST pass strict dual-model unanimous
+        #   SFace + ArcFace agreement with wide separation margin so look-alike strangers can NEVER false-match.
+        yn_conf = float(face_info.get("confidence", 1.0)) if "confidence" in face_info else 1.0
+        nose_in = bool(face_info.get("nose_inside_eyes", True))
+        f_sym = float(face_info.get("frontal_sym", 1.0)) if "frontal_sym" in face_info else 1.0
+        is_edge_clipped = bool(face_info.get("edge_clipped", False))
+        raw_box_min = float(face_info.get("raw_box_min", 99.0)) if "raw_box_min" in face_info else 99.0
+        is_side_profile_lane = (yn_conf < 0.68) or (not nose_in) or (f_sym < 0.22)
+
+        if is_side_profile_lane:
+            # Always block blurry/tiny/clipped half-face crops immediately
+            if yn_conf < 0.52 or is_edge_clipped or raw_box_min < 20.0 or sf_best_id is None or sf_sim < 0.44:
+                return matched_name, category, confidence, similarity, distance, margin, fn_similarity, arc_similarity, sf_similarity
+
+            # Strict Dual-Model Side-Profile Consensus: BOTH SFace AND ArcFace must agree #1 with high score + wide margin
+            arc_emb_sp = pipeline.extract_arcface_embedding(face_info["face_img"], detect_if_needed=False)
+            face_info["_arc_emb"] = arc_emb_sp
+            arc_ranked_sp = _rank_identities(target_vdb, arc_emb_sp)
+            if arc_ranked_sp:
+                arc_sp_id, arc_sp_stats = arc_ranked_sp[0]
+                arc_sp_sim = arc_sp_stats["similarity"]
+                arc_sp_second = arc_ranked_sp[1][1]["similarity"] if len(arc_ranked_sp) > 1 else 0.0
+                arc_sp_margin = round(arc_sp_sim - arc_sp_second, 4)
+                arc_similarity = round(arc_sp_sim, 4)
+
+                sf_sep_ok = (len(sf_ranked) == 1 or sf_margin >= 0.14)
+                arc_sep_ok = (len(arc_ranked_sp) == 1 or arc_sp_margin >= 0.12)
+                strong_side_pair = (
+                    (sf_sim >= 0.46 and arc_sp_sim >= 0.54)
+                    or (sf_sim >= 0.52 and arc_sp_sim >= 0.44)
+                    or (sf_sim >= 0.58 and arc_sp_sim >= 0.38)
+                )
+                if arc_sp_id == sf_best_id and strong_side_pair and sf_sep_ok and arc_sep_ok:
+                    identity = get_identity_by_id(sf_best_id) or get_identity_by_vector_id(sf_best_id)
+                    if identity:
+                        matched_name = identity["full_name"]
+                        category = identity["category"]
+                        combined = 0.55 * sf_sim + 0.45 * arc_sp_sim
+                        similarity = round(combined, 4)
+                        distance = round(max(0.0, 1.0 - combined), 4)
+                        margin = round(min(sf_margin, arc_sp_margin), 4)
+                        ratio = min(1.0, max(0.0, (combined - 0.42) / 0.34))
+                        confidence = round(84.0 + (ratio * 13.0), 1)
             return matched_name, category, confidence, similarity, distance, margin, fn_similarity, arc_similarity, sf_similarity
 
         # Reject obvious strangers in ~17ms (eliminates glasses/hijab/look-alike false positives)
@@ -486,6 +525,16 @@ def _match_dual_consensus(face_info: Dict[str, Any], target_vdb, target_fndb, ta
                 ratio = min(1.0, max(0.0, (sf_sim - 0.50) / 0.26))
                 confidence = round(90.0 + (ratio * 9.0), 1)
                 return matched_name, category, confidence, similarity, distance, margin, fn_similarity, arc_similarity, sf_similarity
+
+    else:
+        # Fallback when SFace ONNX is unavailable: still enforce strict pose & quality gate before ArcFace!
+        yn_conf = float(face_info.get("confidence", 1.0)) if "confidence" in face_info else 1.0
+        nose_in = bool(face_info.get("nose_inside_eyes", True))
+        f_sym = float(face_info.get("frontal_sym", 1.0)) if "frontal_sym" in face_info else 1.0
+        is_edge_clipped = bool(face_info.get("edge_clipped", False))
+        raw_box_min = float(face_info.get("raw_box_min", 99.0)) if "raw_box_min" in face_info else 99.0
+        if yn_conf < 0.68 or (not nose_in) or f_sym < 0.22 or is_edge_clipped or raw_box_min < 20.0:
+            return matched_name, category, confidence, similarity, distance, margin, fn_similarity, arc_similarity, sf_similarity
 
     # Stage 2: ArcFace 512-D verification (only reached for borderline 0.34..0.54 faces!)
     arc_emb = pipeline.extract_arcface_embedding(face_info["face_img"], detect_if_needed=False)

@@ -233,6 +233,9 @@ class SmallFaceRecognitionPipeline:
             39: "bottle",
             58: "potted_plant",
             62: "tv",
+            63: "laptop",
+            64: "mouse",
+            66: "keyboard",
             75: "vase",
         }
 
@@ -325,12 +328,15 @@ class SmallFaceRecognitionPipeline:
                 if nw_n < 0.035 or nh_n < 0.06 or nw_n > 0.75 or nh_n > 0.98:
                     continue
 
-                # Cross-anchor suppression: reject weak person hallucination overlapping a strong bottle/plant/vase/TV
-                if score < 0.55 and props_out:
+                # Cross-anchor suppression: reject weak person hallucination overlapping a strong bottle/plant/vase/TV/monitor/laptop/keyboard
+                if score < 0.64 and props_out:
                     p_area = max(1e-6, nw_n * nh_n)
                     suppressed = False
                     for pr in props_out:
                         pb = pr["box_norm"]
+                        is_screen_prop = pr.get("cls") in ("tv", "laptop", "keyboard", "mouse")
+                        if not is_screen_prop and score >= 0.55:
+                            continue
                         iw = max(0.0, min(nx + nw_n, pb["x"] + pb["w"]) - max(nx, pb["x"]))
                         ih = max(0.0, min(ny + nh_n, pb["y"] + pb["h"]) - max(ny, pb["y"]))
                         inter = iw * ih
@@ -339,9 +345,15 @@ class SmallFaceRecognitionPipeline:
                         pr_area = max(1e-6, pb["w"] * pb["h"])
                         iou = inter / max(1e-6, p_area + pr_area - inter)
                         prop_in_person = inter / pr_area
-                        if iou >= 0.25 or (prop_in_person >= 0.55 and inter / p_area >= 0.16):
-                            suppressed = True
-                            break
+                        person_covered = inter / p_area
+                        if is_screen_prop:
+                            if iou >= 0.24 or (prop_in_person >= 0.55 and person_covered >= 0.28):
+                                suppressed = True
+                                break
+                        else:
+                            if iou >= 0.25 or (prop_in_person >= 0.55 and person_covered >= 0.16):
+                                suppressed = True
+                                break
                     if suppressed:
                         continue
 
