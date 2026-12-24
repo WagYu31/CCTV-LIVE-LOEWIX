@@ -1169,7 +1169,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     }
     @media (max-width: 1120px) {
       .ai-workspace {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
     }
 
@@ -1180,6 +1180,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       padding: 0.85rem;
       display: flex;
       flex-direction: column;
+      min-width: 0;
+      max-width: 100%;
     }
 
     .ai-video-header {
@@ -2827,14 +2829,24 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         align-items: stretch !important;
         padding: 0.45rem 0.5rem;
         gap: 0.45rem !important;
+        min-width: 0;
+        max-width: 100%;
       }
       .ai-nvr-channel-row {
         width: 100%;
+        min-width: 0;
+        max-width: 100%;
         flex-wrap: nowrap !important;
         overflow-x: auto;
         scrollbar-width: none;
         -webkit-overflow-scrolling: touch;
         padding-bottom: 2px;
+      }
+      .ai-multicam-wall,
+      .ai-wall-tile,
+      .ai-activity-card {
+        min-width: 0;
+        max-width: 100%;
       }
       .ai-nvr-channel-row::-webkit-scrollbar {
         display: none;
@@ -4644,8 +4656,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         const relPath = applyQualityToStreamPath(m[2], q);
         if (!isLocalBrowserHost()) {
           if (window.location.protocol === 'https:') {
-            const extraQs = m[3] ? ('&' + m[3].slice(1)) : '';
-            return `${window.location.origin}/api/hls_proxy.php?path=${relPath}${extraQs}`;
+            return `${window.location.origin}/api/hls_proxy.php/${relPath}${m[3] || ''}`;
           }
           return `http://${window.location.hostname}:8888/${relPath}${m[3] || ''}`;
         }
@@ -4666,9 +4677,38 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       return m ? `http://${m[1]}:8889/${m[2]}/whep` : null;
     }
 
+    function attachNativeAppleHls(video, streamUrl, onReady) {
+      if (!video || !streamUrl) return;
+      try { video.pause(); } catch (e) {}
+      try { video.srcObject = null; } catch (e) {}
+      video.muted = true;
+      video.playsInline = true;
+      video.setAttribute('playsinline', '');
+      video.setAttribute('webkit-playsinline', '');
+      video.setAttribute('muted', '');
+      video.src = streamUrl;
+      try { video.load(); } catch (e) {}
+      let fired = false;
+      const markReady = () => {
+        if (fired) return;
+        fired = true;
+        video.play().catch(() => {});
+        if (typeof onReady === 'function') onReady();
+      };
+      video.addEventListener('loadedmetadata', markReady, { once: true });
+      video.addEventListener('loadeddata', markReady, { once: true });
+      video.addEventListener('canplay', markReady, { once: true });
+      video.play().catch(() => {});
+    }
+
     async function connectMediaMtxWebRTC(whepUrl, video, onConnected, onFallbackOrDrop) {
       if (typeof RTCPeerConnection === 'undefined') {
         onFallbackOrDrop('unsupported');
+        return null;
+      }
+      // Once HTTPS external client (4G/5G) confirms LAN WebRTC UDP is unreachable, skip straight to HLS (<0.3s)
+      if (window.location.protocol === 'https:' && window._lanWebRtcUnreachable) {
+        onFallbackOrDrop('remote_hls');
         return null;
       }
       const pc = new RTCPeerConnection({ iceServers: [] });
@@ -4676,12 +4716,22 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       let videoTrackReceived = false;
       const remoteStream = new MediaStream();
 
-      // Fast 3.2s ICE timeout on HTTPS so remote 4G viewers switch smoothly to LL-HLS while LAN viewers connect in ~250ms
-      const timeoutMs = (window.location.protocol === 'https:') ? 3200 : 6500;
+      const clearDeadStream = () => {
+        try {
+          if (video && video.srcObject === remoteStream) {
+            video.srcObject = null;
+          }
+        } catch (e) {}
+      };
+
+      // Fast 2.8s ICE timeout on HTTPS so remote 4G/5G viewers switch smoothly to HLS while LAN viewers connect in ~250ms
+      const timeoutMs = (window.location.protocol === 'https:') ? 2800 : 6500;
       const failTimeout = setTimeout(() => {
         if (!videoTrackReceived && !settled) {
           settled = true;
+          if (window.location.protocol === 'https:') window._lanWebRtcUnreachable = true;
           try { pc.close(); } catch (e) {}
+          clearDeadStream();
           onFallbackOrDrop('timeout');
         }
       }, timeoutMs);
@@ -4721,26 +4771,30 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           console.log('Autoplay notice:', e);
         });
 
-        // Guard against black screen (ICE established but RTP frames blocked)
+        // Guard against black screen (ICE established via HTTPS proxy but LAN RTP/UDP frames unreachable on 4G/5G)
         let frameWaitDone = false;
         const onFirstFrame = () => {
           if (frameWaitDone || settled) return;
           frameWaitDone = true;
           clearTimeout(blackGuard);
+          window._lanWebRtcUnreachable = false;
           if (typeof onConnected === 'function') onConnected(pc);
         };
+        const blackGuardMs = (window.location.protocol === 'https:') ? 2800 : 4500;
         const blackGuard = setTimeout(() => {
           if (!frameWaitDone && !settled) {
             if (video.videoWidth > 0) {
               onFirstFrame();
             } else {
-              console.warn('[WebRTC] Connected but no video frames after 4.5s — falling back cleanly...');
+              console.warn('[WebRTC] Connected but no video frames — falling back to HLS cleanly...');
               settled = true;
+              if (window.location.protocol === 'https:') window._lanWebRtcUnreachable = true;
               try { pc.close(); } catch (e) {}
+              clearDeadStream();
               onFallbackOrDrop('no_frames');
             }
           }
-        }, 4500);
+        }, blackGuardMs);
         if (video.videoWidth > 0) {
           onFirstFrame();
         } else {
@@ -4755,6 +4809,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           if (!settled) {
             settled = true;
             try { pc.close(); } catch (e) {}
+            clearDeadStream();
             onFallbackOrDrop(st);
           }
         }
@@ -4790,6 +4845,7 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         if (!settled) {
           settled = true;
           try { pc.close(); } catch (e) {}
+          clearDeadStream();
           onFallbackOrDrop(err.message || 'whep_error');
         }
         return null;
@@ -5393,13 +5449,25 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
         const startTileHls = () => {
           if (myGen !== tilePreviewGen) return;
+          try { video.srcObject = null; } catch (e) {}
+          const onTileReady = () => {
+            if (myGen !== tilePreviewGen) return;
+            video.classList.add('ready');
+            const standby = document.getElementById(`tile-standby-${cam.id}`);
+            if (standby) standby.style.display = 'none';
+            const resBadge = document.getElementById(`tile-res-${cam.id}`);
+            if (resBadge) {
+              resBadge.textContent = (video.videoWidth > 0) ? `${video.videoWidth}x${video.videoHeight} • HLS` : 'LIVE • HLS';
+              resBadge.style.display = 'inline-block';
+            }
+          };
           if (streamUrl && typeof Hls !== 'undefined' && Hls.isSupported() && streamUrl.includes('.m3u8')) {
             const hls = new Hls({
               enableWorker: true,
-              lowLatencyMode: true,
-              liveSyncDurationCount: 1.4,
-              liveMaxLatencyDurationCount: 3,
-              maxBufferLength: 3,
+              lowLatencyMode: false,
+              liveSyncDurationCount: 2,
+              liveMaxLatencyDurationCount: 4,
+              maxBufferLength: 4,
               backBufferLength: 1
             });
             tilePreviewHls.set(cam.id, hls);
@@ -5407,20 +5475,18 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             hls.attachMedia(video);
             hls.on(Hls.Events.MANIFEST_PARSED, () => {
               if (myGen !== tilePreviewGen) { try { hls.destroy(); } catch (e) {} return; }
-              video.classList.add('ready');
-              const standby = document.getElementById(`tile-standby-${cam.id}`);
-              if (standby) standby.style.display = 'none';
+              video.muted = true;
               video.play().catch(() => {});
+              onTileReady();
+            });
+            hls.on(Hls.Events.ERROR, (_, data) => {
+              if (data.fatal && myGen === tilePreviewGen) {
+                if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
+                else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+              }
             });
           } else if (streamUrl && video.canPlayType('application/vnd.apple.mpegurl')) {
-            video.src = streamUrl;
-            video.onloadedmetadata = () => {
-              if (myGen !== tilePreviewGen) return;
-              video.classList.add('ready');
-              const standby = document.getElementById(`tile-standby-${cam.id}`);
-              if (standby) standby.style.display = 'none';
-              video.play().catch(() => {});
-            };
+            attachNativeAppleHls(video, streamUrl, onTileReady);
           }
         };
 
@@ -5612,15 +5678,16 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const startModalHls = () => {
         if (myModalGen !== modalStreamGen) return;
         if (Hls.isSupported()) {
+          try { video.srcObject = null; } catch (e) {}
           const hls = new Hls({
             enableWorker: true,
-            lowLatencyMode: true,
-            liveSyncDurationCount: 1.2,
-            liveMaxLatencyDurationCount: 2.5,
-            maxLiveSyncPlaybackRate: 1.5,
+            lowLatencyMode: false,
+            liveSyncDurationCount: 2,
+            liveMaxLatencyDurationCount: 4,
+            maxLiveSyncPlaybackRate: 1.35,
             liveDurationInfinity: true,
-            maxBufferLength: 2,
-            maxMaxBufferLength: 4,
+            maxBufferLength: 4,
+            maxMaxBufferLength: 8,
             backBufferLength: 0,
             highBufferWatchdogPeriod: 1,
             manifestLoadingTimeOut: 15000,
@@ -5641,10 +5708,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             }
           });
         } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-          video.src = streamUrl;
-          video.addEventListener('loadedmetadata', function () {
+          attachNativeAppleHls(video, streamUrl, function () {
+            if (myModalGen !== modalStreamGen) return;
             if (loader) loader.style.display = 'none';
-            video.play();
           });
         }
       };
@@ -7205,16 +7271,17 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
       const startAiHlsFallback = () => {
         if (myStreamGen !== aiStreamGen) return;
+        try { video.srcObject = null; } catch (e) {}
         if (typeof Hls !== 'undefined' && Hls.isSupported() && streamUrl.includes('.m3u8')) {
           aiHlsInstance = new Hls({
             enableWorker: true,
-            lowLatencyMode: true,
-            liveSyncDurationCount: 1.2,
-            liveMaxLatencyDurationCount: 2.5,
-            maxLiveSyncPlaybackRate: 1.5,
+            lowLatencyMode: false,
+            liveSyncDurationCount: 2,
+            liveMaxLatencyDurationCount: 4,
+            maxLiveSyncPlaybackRate: 1.35,
             liveDurationInfinity: true,
-            maxBufferLength: 2,
-            maxMaxBufferLength: 4,
+            maxBufferLength: 4,
+            maxMaxBufferLength: 8,
             backBufferLength: 0,
             highBufferWatchdogPeriod: 1,
             manifestLoadingTimeOut: 12000,
@@ -7295,13 +7362,23 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             } catch (e) {}
           }, 800);
         } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-          video.src = streamUrl;
-          video.addEventListener('loadedmetadata', () => {
+          attachNativeAppleHls(video, streamUrl, () => {
+            if (myStreamGen !== aiStreamGen) return;
             if (loader) loader.style.display = 'none';
-            video.play().catch(e => console.log('Autoplay prevented:', e));
+            const resTag = document.getElementById('ai-feed-resolution');
+            const dim = (video.videoWidth > 0 && video.videoHeight > 0) ? ` · ${video.videoWidth}×${video.videoHeight}` : '';
+            if (resTag) {
+              resTag.innerHTML = `<span style="color: #10b981; font-weight: 700;"><i class="fas fa-circle mr-1" style="font-size: 0.6rem; vertical-align: middle;"></i> LIVE HLS (MOBILE)${dim}</span>`;
+            }
+            const hudCamLive = document.getElementById('ai-hud-cam-name');
+            if (hudCamLive && dim && currentAICamera) {
+              const qTag = activeStreamQuality === 'sd' ? 'SD' : (activeStreamQuality === 'hd' ? 'HD' : 'FHD');
+              hudCamLive.textContent = `[CH ${chNum}] ${(currentAICamera.title || '').toUpperCase()} · ${qTag} (${video.videoWidth}×${video.videoHeight})`;
+            }
             startFaceAPIDetectionLoop();
           });
         } else {
+          try { video.srcObject = null; } catch (e) {}
           video.src = streamUrl;
           video.onloadedmetadata = () => {
             if (loader) loader.style.display = 'none';
@@ -7354,8 +7431,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
               if (myStreamGen !== aiStreamGen) return;
               aiWebRtcPc = null;
               console.warn('[AI Camera WebRTC] Event:', reason, 'attempt:', webrtcAttempts);
-              // On public HTTPS (remote 4G/external), immediately drop into LL-HLS after 1 failed ICE attempt (~3.2s)
-              if (window.location.protocol === 'https:' && (reason === 'timeout' || reason === 'whep_error' || reason === 'unsupported')) {
+              // On public HTTPS (remote 4G/5G/external), immediately drop into HLS after 1 failed ICE/no_frames attempt
+              if (window.location.protocol === 'https:' && (reason === 'timeout' || reason === 'no_frames' || reason === 'remote_hls' || reason === 'whep_error' || reason === 'unsupported')) {
                 startAiHlsFallback();
                 return;
               }
@@ -10830,9 +10907,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const badgeMode = document.getElementById(`ai-wall-mode-${cid}`);
       if (!video) return;
 
-      // Connect directly to main H.264 stream (fhd) instead of _sd so MediaMTX runs ONLY 6 FFmpeg
-      // processes instead of 12 (cuts server CPU load by 50% and keeps all 6 WebRTC tiles silky smooth!)
-      const hlsUrl = resolveStreamUrl(cam.hls_url, cam, 'fhd');
+      // Connect desktop wall directly to main H.264 stream (fhd); use lightweight SD on mobile 4G/5G
+      // so 6 simultaneous tiles decode smoothly on iPhone/Android hardware decoders without buffering.
+      const wallQuality = isMobileViewportDefault() ? 'sd' : 'fhd';
+      const hlsUrl = resolveStreamUrl(cam.hls_url, cam, wallQuality);
       const whepUrl = getLocalWhepUrl(hlsUrl);
 
       const conn = { pc: null, hls: null, video, mode: 'connecting' };
@@ -10844,12 +10922,13 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           try { conn.pc.close(); } catch (e) {}
           conn.pc = null;
         }
+        try { video.srcObject = null; } catch (e) {}
         if (badgeMode) badgeMode.textContent = 'HLS';
         if (typeof Hls !== 'undefined' && Hls.isSupported()) {
           const hls = new Hls({
-            lowLatencyMode: true,
-            liveSyncDurationCount: 1,
-            liveMaxLatencyDurationCount: 3,
+            lowLatencyMode: false,
+            liveSyncDurationCount: 2,
+            liveMaxLatencyDurationCount: 4,
             maxBufferLength: 4,
             maxMaxBufferLength: 8,
             enableWorker: true
@@ -10861,10 +10940,14 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             video.muted = true;
             video.play().catch(() => {});
           });
+          hls.on(Hls.Events.ERROR, (_, data) => {
+            if (data.fatal && _wallConnections[cid] === conn) {
+              if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
+              else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+            }
+          });
         } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-          video.src = hlsUrl;
-          video.muted = true;
-          video.play().catch(() => {});
+          attachNativeAppleHls(video, hlsUrl);
         }
       };
 
