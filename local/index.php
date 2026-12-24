@@ -4600,9 +4600,11 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     let currentModalCamId = null;
     let deferredPrompt = null;
     const isMobileViewportDefault = () => (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width: 768px)').matches);
+    // Default to hot single-hop master stream ('fhd', already running 24/7 via runOnInit at ~1.7Mbps)
+    // so both Wi-Fi and mobile avoid 2nd-FFmpeg transcode lag & runOnDemand cold-start WebRTC timeouts.
     let activeStreamQuality = (['sd', 'hd', 'fhd'].includes(localStorage.getItem('loewix_stream_quality')))
       ? localStorage.getItem('loewix_stream_quality')
-      : (isMobileViewportDefault() ? 'hd' : 'fhd');
+      : 'fhd';
 
     function isLocalBrowserHost() {
       const h = (window.location.hostname || '').toLowerCase();
@@ -4679,6 +4681,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
 
     function attachNativeAppleHls(video, streamUrl, onReady) {
       if (!video || !streamUrl) return;
+      if (video._appleHlsSyncTimer) {
+        clearInterval(video._appleHlsSyncTimer);
+        video._appleHlsSyncTimer = null;
+      }
       try { video.pause(); } catch (e) {}
       try { video.srcObject = null; } catch (e) {}
       video.muted = true;
@@ -4689,11 +4695,39 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       video.src = streamUrl;
       try { video.load(); } catch (e) {}
       let fired = false;
+      const snapToLiveEdge = (forceSnap) => {
+        try {
+          if (!video || video.paused || !video.seekable || video.seekable.length === 0) return;
+          const liveEnd = video.seekable.end(video.seekable.length - 1);
+          if (!Number.isFinite(liveEnd) || liveEnd <= 0) return;
+          const lag = liveEnd - video.currentTime;
+          if (forceSnap && lag > 1.8) {
+            video.currentTime = Math.max(0, liveEnd - 0.65);
+            video.playbackRate = 1.0;
+          } else if (lag > 3.2) {
+            video.currentTime = Math.max(0, liveEnd - 0.75);
+            video.playbackRate = 1.0;
+          } else if (lag > 2.2) {
+            video.playbackRate = 1.15;
+          } else if (video.playbackRate !== 1.0) {
+            video.playbackRate = 1.0;
+          }
+        } catch (e) {}
+      };
       const markReady = () => {
         if (fired) return;
         fired = true;
+        snapToLiveEdge(true);
         video.play().catch(() => {});
         if (typeof onReady === 'function') onReady();
+        video._appleHlsSyncTimer = setInterval(() => {
+          if (!video || !video.isConnected || video.srcObject || !video.src) {
+            clearInterval(video._appleHlsSyncTimer);
+            video._appleHlsSyncTimer = null;
+            return;
+          }
+          snapToLiveEdge(false);
+        }, 1800);
       };
       video.addEventListener('loadedmetadata', markReady, { once: true });
       video.addEventListener('loadeddata', markReady, { once: true });
@@ -4702,12 +4736,21 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     }
 
     async function connectMediaMtxWebRTC(whepUrl, video, onConnected, onFallbackOrDrop) {
+      if (video && video._appleHlsSyncTimer) {
+        clearInterval(video._appleHlsSyncTimer);
+        video._appleHlsSyncTimer = null;
+      }
       if (typeof RTCPeerConnection === 'undefined') {
         onFallbackOrDrop('unsupported');
         return null;
       }
-      // Once HTTPS external client (4G/5G) confirms LAN WebRTC UDP is unreachable, skip straight to HLS (<0.3s)
-      if (window.location.protocol === 'https:' && window._lanWebRtcUnreachable) {
+      const isOnDemandSubstream = /_(?:sd|hd)(?:$|[/?&])/i.test(String(whepUrl || ''));
+      // Skip directly to HLS ONLY if a hot master path recently proved LAN UDP unreachable (<45s ago)
+      if (
+        window.location.protocol === 'https:' &&
+        window._lanWebRtcUnreachableAt &&
+        (Date.now() - window._lanWebRtcUnreachableAt) < 45000
+      ) {
         onFallbackOrDrop('remote_hls');
         return null;
       }
@@ -4724,12 +4767,14 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         } catch (e) {}
       };
 
-      // Fast 2.8s ICE timeout on HTTPS so remote 4G/5G viewers switch smoothly to HLS while LAN viewers connect in ~250ms
-      const timeoutMs = (window.location.protocol === 'https:') ? 2800 : 6500;
+      // Fast 2.5s timeout on hot master paths (office Wi-Fi connects in ~250ms); 4.5s on on-demand _sd/_hd
+      const timeoutMs = (window.location.protocol === 'https:') ? (isOnDemandSubstream ? 4500 : 2500) : 6500;
       const failTimeout = setTimeout(() => {
         if (!videoTrackReceived && !settled) {
           settled = true;
-          if (window.location.protocol === 'https:') window._lanWebRtcUnreachable = true;
+          if (window.location.protocol === 'https:' && !isOnDemandSubstream) {
+            window._lanWebRtcUnreachableAt = Date.now();
+          }
           try { pc.close(); } catch (e) {}
           clearDeadStream();
           onFallbackOrDrop('timeout');
@@ -4777,10 +4822,10 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
           if (frameWaitDone || settled) return;
           frameWaitDone = true;
           clearTimeout(blackGuard);
-          window._lanWebRtcUnreachable = false;
+          window._lanWebRtcUnreachableAt = 0;
           if (typeof onConnected === 'function') onConnected(pc);
         };
-        const blackGuardMs = (window.location.protocol === 'https:') ? 2800 : 4500;
+        const blackGuardMs = (window.location.protocol === 'https:') ? (isOnDemandSubstream ? 4200 : 2500) : 4500;
         const blackGuard = setTimeout(() => {
           if (!frameWaitDone && !settled) {
             if (video.videoWidth > 0) {
@@ -4788,7 +4833,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
             } else {
               console.warn('[WebRTC] Connected but no video frames — falling back to HLS cleanly...');
               settled = true;
-              if (window.location.protocol === 'https:') window._lanWebRtcUnreachable = true;
+              if (window.location.protocol === 'https:' && !isOnDemandSubstream) {
+                window._lanWebRtcUnreachableAt = Date.now();
+              }
               try { pc.close(); } catch (e) {}
               clearDeadStream();
               onFallbackOrDrop('no_frames');
@@ -5442,8 +5489,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
         if ((cam.status || 'online') !== 'online') return;
         const video = document.getElementById(`tile-video-${cam.id}`);
         if (!video) return;
-        const tileQuality = isMobileViewportDefault() ? 'sd' : 'fhd';
-        const streamUrl = resolveStreamUrl(cam.hls_url, cam, tileQuality);
+        // Always use hot single-hop master stream ('fhd', already running 24/7 via runOnInit)
+        // so opening Channel CCTV never spawns 6 extra on-demand FFmpeg transcoders or poisons LAN WebRTC.
+        const streamUrl = resolveStreamUrl(cam.hls_url, cam, 'fhd');
         const whepUrl = getLocalWhepUrl(streamUrl);
         video.muted = true;
 
@@ -10159,7 +10207,8 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
     async function runHumanDetectionCycle(video, canvas) {
       if (!cocoSSDModel || isHumanDetecting) return;
       const now = Date.now();
-      if (now - lastHumanDetectTime < 85) return; // ~12 FPS inference for fast-walking lock, 60 FPS rendering
+      const cocoIntervalMs = isMobileViewportDefault() ? 180 : 85;
+      if (now - lastHumanDetectTime < cocoIntervalMs) return; // ~5.5 FPS mobile (smooth video), ~12 FPS desktop
       lastHumanDetectTime = now;
       isHumanDetecting = true;
 
@@ -10907,10 +10956,9 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       const badgeMode = document.getElementById(`ai-wall-mode-${cid}`);
       if (!video) return;
 
-      // Connect desktop wall directly to main H.264 stream (fhd); use lightweight SD on mobile 4G/5G
-      // so 6 simultaneous tiles decode smoothly on iPhone/Android hardware decoders without buffering.
-      const wallQuality = isMobileViewportDefault() ? 'sd' : 'fhd';
-      const hlsUrl = resolveStreamUrl(cam.hls_url, cam, wallQuality);
+      // Always use hot single-hop master stream ('fhd', already running 24/7 via runOnInit) so MediaMTX
+      // never spawns 6 extra FFmpeg transcoders and office Wi-Fi phones lock onto instant 0.2s WebRTC!
+      const hlsUrl = resolveStreamUrl(cam.hls_url, cam, 'fhd');
       const whepUrl = getLocalWhepUrl(hlsUrl);
 
       const conn = { pc: null, hls: null, video, mode: 'connecting' };

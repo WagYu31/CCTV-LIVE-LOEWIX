@@ -162,6 +162,59 @@ if ($ext === 'm3u8') {
                 $outLines[] = $proxyUri($trimmed);
             }
         }
+        // For media playlists (#EXTINF), trim to latest 3 segments (~3s sliding window) and advance
+        // #EXT-X-MEDIA-SEQUENCE monotonically per RFC 8216 so Apple AVPlayer (iOS Safari) starts near
+        // the live edge (~2s latency) instead of buffering 6–9 seconds behind live!
+        $hasSegments = false;
+        foreach ($outLines as $ol) {
+            if (str_starts_with($ol, '#EXTINF:')) {
+                $hasSegments = true;
+                break;
+            }
+        }
+        if ($hasSegments) {
+            $headerLines = [];
+            $segments = [];
+            $curMeta = [];
+            $inSegments = false;
+            foreach ($outLines as $ol) {
+                if (
+                    str_starts_with($ol, '#EXTINF:') ||
+                    str_starts_with($ol, '#EXT-X-PROGRAM-DATE-TIME:') ||
+                    str_starts_with($ol, '#EXT-X-DISCONTINUITY')
+                ) {
+                    $inSegments = true;
+                    $curMeta[] = $ol;
+                } elseif (!$inSegments) {
+                    $headerLines[] = $ol;
+                } elseif (str_starts_with($ol, '#')) {
+                    $curMeta[] = $ol;
+                } else {
+                    $curMeta[] = $ol;
+                    $segments[] = $curMeta;
+                    $curMeta = [];
+                }
+            }
+            $keepSegments = 3;
+            $dropCount = max(0, count($segments) - $keepSegments);
+            if ($dropCount > 0) {
+                $segments = array_slice($segments, $dropCount);
+                foreach ($headerLines as &$hl) {
+                    if (preg_match('/^#EXT-X-MEDIA-SEQUENCE:(\d+)/', $hl, $sm)) {
+                        $hl = '#EXT-X-MEDIA-SEQUENCE:' . ((int)$sm[1] + $dropCount);
+                        break;
+                    }
+                }
+                unset($hl);
+            }
+            $rebuilt = $headerLines;
+            foreach ($segments as $segLines) {
+                foreach ($segLines as $sl) {
+                    $rebuilt[] = $sl;
+                }
+            }
+            $outLines = $rebuilt;
+        }
         $body = implode("\n", $outLines) . "\n";
     }
     header('Content-Length: ' . strlen($body));
