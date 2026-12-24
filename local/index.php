@@ -3173,26 +3173,26 @@ $assetsBase = $isSubdomain ? 'https://loewixcctv.com/assets' : '../assets';
       <form id="form-login" onsubmit="handleLogin(event)">
         <div class="form-group" style="margin-bottom: 1rem;">
           <label for="login-email">Email / Username</label>
-          <input type="text" id="login-email" class="form-control" placeholder="admin@loewixcctv.com" value="admin@loewixcctv.com" required autofocus>
+          <input type="text" id="login-email" name="email" class="form-control" placeholder="Masukkan email atau username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
         </div>
 
         <div class="form-group" style="margin-bottom: 1.35rem;">
           <label for="login-password">Password</label>
           <div class="input-group">
-            <input type="password" id="login-password" class="form-control" placeholder="Masukkan kata sandi" value="admin123" required>
+            <input type="password" id="login-password" name="password" class="form-control" placeholder="Masukkan kata sandi" autocomplete="current-password" required>
             <button type="button" class="btn btn-secondary" onclick="togglePasswordVisibility('login-password', this)" aria-label="Tampilkan Password">
-              <i class="fas fa-eye"></i>
+              <i class="fas fa-eye" aria-hidden="true"></i>
             </button>
           </div>
         </div>
 
         <button type="submit" class="btn btn-primary" id="btn-login-submit" style="width: 100%; min-block-size: 40px;">
-          <i class="fas fa-sign-in-alt"></i> Masuk ke Konsol
+          <i class="fas fa-sign-in-alt" aria-hidden="true"></i> Masuk ke Konsol
         </button>
       </form>
 
       <div class="login-default-note">
-        Default: admin@loewixcctv.com &nbsp;|&nbsp; admin123
+        <i class="fas fa-lock mr-1" aria-hidden="true"></i> Akses terbatas untuk administrator resmi PT. Loewix Indonesia
       </div>
     </div>
   </main>
